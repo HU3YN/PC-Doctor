@@ -206,7 +206,23 @@ both heavier. Needs a real AMD or Intel GPU to test; the owner's is NVIDIA.
 | Cases | `eval/make_case.py` turns a run zip into a labeled case in one command (eval/README.md has the command for the 25 October run) |
 | Release | The release workflow ran as a manual dry run (no release published): fetch, build, SHA-256 and attestation all worked; a local rebuild of the same commit gave the same SHA-256 (`4e093d64...`), and the stored attestation names this repository, the workflow and the commit. A `collector-v` tag now fails unless it matches `$script:CollectorVersion`, which is still 0.1.0: bump it as part of the release |
 
+### Done on 2026-11-29 (the owner's first game capture)
+
+The owner attached a 5-minute GTA V capture made from a git copy; results in
+results.md ("Third real run"). Memory Integrity is on (owner's answer).
+
+| Item | What was done |
+|---|---|
+| Monitor | Confirmed: XG27ACDNG at 59 Hz, Windows offers 360 Hz at 2560x1440 - a setting. The game was capped at ~60 fps by it |
+| Temperature driver | Never offered: a git copy lacks the files. Fixed: after a yes the collector fetches them (`Get-TemperatureTools.ps1`); CI's Windows job now tests that path |
+| nvidia-smi | Not used and nothing logged. Fixed (unverified on NVIDIA): WHQL-signed nvidia-smi with NVIDIA as company accepted, driver store searched, refusals logged; the Rust collector the same |
+| Load check | Called a 60 fps-capped game idle and waited 3 min. Fixed: a program drawing with the GPU counts |
+| RAM | Real bank labels seen (A / B); rule `memory.single_channel` uses them (rules 2026.11.4) |
+| Stutter | The 1% low (11 fps) came from four ~2 s gaps; being changed to report long gaps separately. **Asked the owner what happened at 1:47, 3:37, 3:53 and 4:02** |
+
 ### Known gaps
+- **The four ~2 s gaps in the GTA V capture:** freezes, or alt-tab/loading?
+  The owner's answer decides how the analyzer should judge such gaps.
 - **CPU temperature on real hardware is unproven:** the VM reports 0 C. The
   owner's next capture (answer y at the prompt) is the test; Memory
   Integrity on and anti-cheat games are untested.
@@ -260,7 +276,9 @@ Frames are done (2026-11-17): PresentMon is in the zip, the game is picked
 after the capture (the busiest presenting program), and the capture waits
 for load at the start. Left:
 
-1. **Built (2026-11-24).** What is left needs the owner's PC: a capture
+1. **Built (2026-11-24); the first game capture (2026-11-29) never offered
+   the driver (git copy without the files - fixed).** What is left needs the
+   owner's PC: `git pull`, set the monitor to 360 Hz first, then a capture
    with a game running, answering y to the driver question. Check
    `sensors.csv` `cpu_temp_c` is real (a Ryzen 7 9800X3D at load: tens of
    degrees, not 0), `capture.temperature_driver.removed` is true, and
