@@ -29,7 +29,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `storage.ssd_worn` | Storage (SSD / HDD) | An SSD has used most of its rated write life. | disk reliability counters (needs administrator) |
 | `storage.drive_hot` | Thermal / cooling | A drive runs hot enough to slow itself down or wear faster. | disk reliability counters (needs administrator) |
 | `storage.low_space` | Storage (SSD / HDD) | A volume is almost full. | volume sizes from the collector |
-| `memory.single_channel` | Memory (RAM) | Only one memory module is fitted, so the RAM runs in single-channel mode. | memory modules from the collector |
+| `memory.single_channel` | Memory (RAM) | Only one memory module is fitted, or the sticks all sit on one channel, so the RAM runs in single-channel mode. | memory modules from the collector |
 | `memory.slow_speed` | Memory (RAM) | The RAM runs slower than it is rated for - the XMP/EXPO profile is probably off. | memory module speeds from the collector |
 | `memory.mixed_modules` | Memory (RAM) | The memory modules are different sizes or different models. | memory modules from the collector |
 | `memory.ram_exhausted` | Memory (RAM) | The PC ran out of free memory during the run. | RAM usage from sensors |

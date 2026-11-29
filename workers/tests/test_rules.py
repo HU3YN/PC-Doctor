@@ -537,8 +537,9 @@ def specs(modules, **extra):
     }
 
 
-def module(gb=16, rated=3600, configured=3600, part="KIT-A", kind="DDR4"):
+def module(gb=16, rated=3600, configured=3600, part="KIT-A", kind="DDR4", bank=None):
     return {
+        "bank": bank,
         "capacity_bytes": gb * GB,
         "speed_mhz": rated,
         "configured_speed_mhz": configured,
@@ -559,6 +560,47 @@ def test_single_channel():
     one_slot = specs([module()])
     one_slot["memory"]["slots_total"] = 1
     assert system.single_channel(make_run(specs=one_slot), T) == []
+
+
+def _banks(*banks):
+    return make_run(specs=specs([module(bank=b) for b in banks]))
+
+
+def test_single_channel_same_channel_fires():
+    finding = one(system.single_channel(_banks("P0 CHANNEL A", "P0 CHANNEL A"), T))
+    assert finding.severity is Severity.WARNING
+    assert "look like" in finding.title
+    assert "A2 and B2" in " ".join(finding.next_checks)
+    assert finding.evidence["modules"] == 2
+    assert one(system.single_channel(_banks("ChannelA-DIMM0", "ChannelA-DIMM1"), T))
+    laptop = make_run(
+        specs=specs([module(bank="CHANNEL 0"), module(bank="CHANNEL 0")], system={"type": "laptop"})
+    )
+    assert one(system.single_channel(laptop, T)).severity is Severity.INFO
+
+
+def test_single_channel_owner_real_pair_passes():
+    assert system.single_channel(_banks("P0 CHANNEL A", "P0 CHANNEL B"), T) == []
+    assert (
+        system.single_channel(
+            _banks("P0 CHANNEL A", "P0 CHANNEL A", "P0 CHANNEL B", "P0 CHANNEL B"), T
+        )
+        == []
+    )
+    assert system.single_channel(_banks("P0 CHANNEL A", "P1 CHANNEL A"), T) == []
+
+
+def test_single_channel_ignores_unreliable_labels():
+    assert system.single_channel(_banks("BANK 0", "BANK 1"), T) == []
+    assert system.single_channel(_banks("BANK 0", "BANK 0"), T) == []
+    assert system.single_channel(_banks(None, None), T) == []
+    assert system.single_channel(_banks("", "  "), T) == []
+    assert system.single_channel(_banks("P0 CHANNEL A", None), T) == []
+    assert system.single_channel(_banks("P0 CHANNEL A", "BANK 1"), T) == []
+    assert system.single_channel(_banks("CHANNEL A", "CHANNEL 0"), T) == []
+    assert system.single_channel(_banks("CHANNEL AB", "CHANNEL AB"), T) == []
+    one_null = specs([module(bank=None)])
+    assert one(system.single_channel(make_run(specs=one_null), T)).evidence["modules"] == 1
 
 
 def test_single_module_written_as_an_object_not_a_list():

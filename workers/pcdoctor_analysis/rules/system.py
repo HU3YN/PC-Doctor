@@ -4,6 +4,7 @@ battery, and memory that fills up during the run."""
 from __future__ import annotations
 
 import math
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -66,19 +67,70 @@ def _is_laptop(run: RunData) -> bool:
     return isinstance(system, dict) and str(system.get("type", "")).lower() == "laptop"
 
 
+_CHANNEL_RE = re.compile(r"(?<![A-Z0-9])CHANNEL[\s_-]*([A-Z]|\d+)(?![A-Z0-9])")
+_SOCKET_RE = re.compile(r"(?<![A-Z0-9])P(\d+)(?![A-Z0-9])")
+
+
+def _channel_of(bank: Any) -> tuple[str, str] | None:
+    """(socket, channel) named by a bank label such as "P0 CHANNEL A", or None
+    when the label does not name a channel unambiguously. Labels that only say
+    "BANK 0" are ignored: on many boards that is not a channel."""
+    if not isinstance(bank, str):
+        return None
+    text = bank.upper()
+    matches = _CHANNEL_RE.findall(text)
+    if len(matches) != 1:
+        return None
+    sockets = _SOCKET_RE.findall(text)
+    return (sockets[0] if len(sockets) == 1 else "", matches[0])
+
+
+def _same_channel_finding(run: RunData, modules: list[dict[str, Any]]) -> list[Finding]:
+    """Two or more sticks that all report the same memory channel."""
+    channels = [_channel_of(m.get("bank")) for m in modules]
+    if None in channels or len(set(channels)) != 1:
+        return []
+    # Letters and digits are not comparable ("A" vs "0"), but one label style
+    # on every stick is what we require anyway, so a mix just never matches.
+    label = str(modules[0].get("bank")).strip()
+    laptop = _is_laptop(run)
+    return [
+        Finding(
+            code="memory.single_channel",
+            category="memory",
+            severity=Severity.INFO if laptop else Severity.WARNING,
+            title=f"All {len(modules)} RAM sticks look like they are on one channel",
+            summary=(
+                f"All {len(modules)} memory sticks report the same memory channel "
+                f'("{label}"), so they look like they are all on one channel, which is '
+                "usually a sign they are in the wrong slots. The RAM then runs with half "
+                "the memory bandwidth, which can cost noticeable performance - mostly "
+                "the 1% lows and stutter in games."
+            ),
+            next_checks=[
+                "Check the motherboard manual for the recommended slots for 2 sticks - "
+                "usually the second and fourth slot from the CPU, often labelled A2 and B2.",
+                "Move the sticks to those slots and look at the channel labels again.",
+            ],
+            evidence={"modules": len(modules), "channel": label},
+        )
+    ]
+
+
 @rule(
     "memory.single_channel",
     "memory",
     "RAM channel layout",
-    "Only one memory module is fitted, so the RAM runs in single-channel mode.",
+    "Only one memory module is fitted, or the sticks all sit on one channel, so the RAM runs "
+    "in single-channel mode.",
     "memory modules from the collector",
 )
 def single_channel(run: RunData, t: Thresholds) -> list[Finding] | None:
     modules = _modules(run)
     if not modules:
         return None
-    if len(modules) != 1:
-        return []
+    if len(modules) > 1:
+        return _same_channel_finding(run, modules)
     memory = run.specs.get("memory", {})
     slots = _number(memory.get("slots_total"))
     if slots is not None and slots < 2:
