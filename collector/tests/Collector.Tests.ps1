@@ -42,6 +42,12 @@ Describe 'Select-PCDoctorDrawingProcess' {
     It 'leaves out Windows shell processes' {
         Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_100_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 40) -ProcessNameOf $script:names | Should -BeNullOrEmpty
     }
+    It 'leaves out the console window PC Doctor itself runs in' {
+        foreach ($console in @('WindowsTerminal.exe', 'conhost.exe', 'OpenConsole.exe', 'powershell.exe', 'pwsh.exe', 'cmd.exe')) {
+            $nameOf = [scriptblock]::Create("param(`$ProcessId) '$console'")
+            Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_300_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 5) -ProcessNameOf $nameOf | Should -BeNullOrEmpty
+        }
+    }
     It 'ignores programs under 1% and keeps those at 1%' {
         Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 0.9) -ProcessNameOf $script:names | Should -BeNullOrEmpty
         (Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 1) -ProcessNameOf $script:names).name | Should -Be 'Other.exe'

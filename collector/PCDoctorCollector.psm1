@@ -28,7 +28,10 @@ $script:SensorColumns = @(
 $script:ShellProcesses = @(
     'dwm.exe', 'explorer.exe', 'searchhost.exe', 'searchapp.exe', 'shellexperiencehost.exe',
     'startmenuexperiencehost.exe', 'textinputhost.exe', 'applicationframehost.exe',
-    'systemsettings.exe', 'lockapp.exe', 'widgets.exe', 'taskmgr.exe', 'presentmon.exe'
+    'systemsettings.exe', 'lockapp.exe', 'widgets.exe', 'taskmgr.exe', 'presentmon.exe',
+    # The window PC Doctor itself runs in draws too (seen on GitHub's Windows
+    # runner, 2026-11-29: WindowsTerminal.exe counted as "a game drawing").
+    'windowsterminal.exe', 'openconsole.exe', 'conhost.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe'
 )
 
 # Which events are read from the System log. Ids were checked against the
