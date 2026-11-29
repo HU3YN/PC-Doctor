@@ -79,6 +79,29 @@ from Windows' counters and nvidia-smi.
 Still missing: a capture with PresentMon and LibreHardwareMonitor while a
 game runs, with the current collector.
 
+### Third real run: a 5-minute capture with a game (2026-11-29)
+
+Same PC, PowerShell collector from a git copy of the default branch
+(collector 0.1.0, rules 2026.11.3), as administrator, Windows PowerShell 5.1,
+GTA V running. PresentMon was fetched by the collector itself. No CPU
+temperature: the temperature driver was never offered, because a git copy
+did not have its files (fixed the same day). Memory Integrity is on (the
+owner's answer).
+
+| Check | Result |
+|---|---|
+| Frames | 14,811 frames from GTA5.exe over 251 s (the game stopped presenting 49 s before the 300 s capture ended); median frame time 16.1 ms (62 fps), 99th percentile 18.2 ms; four gaps of 1.9-2.6 s and a burst of 150-730 ms frames at 242-244 s. Present mode "Composed: Flip" |
+| Monitor | The ASUS XG27ACDNG ran at 59 Hz at 2560x1440 while Windows offered up to 360 Hz at that resolution - a setting, not the cable. The monitor's EDID list stops at 75 Hz, so the EDID alone would have missed it. The second screen (Samsung M80C, 3840x2160) ran at 60 Hz, its maximum offered there |
+| Sensors | From Windows only (no nvidia-smi was accepted - see below): GPU load median 9% (max 46%), GPU temperature 29-41 C through Windows' adapter counters (D3DKMT), CPU load median 17%, RAM 83-90% in use |
+| RAM | Both modules report slot "DIMM 1"; bank labels "P0 CHANNEL A" and "P0 CHANNEL B" - dual channel |
+| Collector overhead | 0.15% of the whole CPU (16 logical processors) over 300 s: the collector 6.1 CPU-seconds (peak working set 281 MB), PresentMon 0.8 CPU-seconds |
+| Analyzer | Two findings: the monitor at 60 Hz of 360 Hz (right), and stutter - "1% low 11 FPS against 59 FPS average", which the four ~2 s gaps produce on their own (about 31 fps without them); whether those gaps were freezes or alt-tab/loading is not known yet. 22 checks passed, 6 had no data |
+| What it changed | The collector fetches the temperature files itself after a yes; nvidia-smi signed through Microsoft's hardware program is accepted and refusals are logged; a game drawing at low load counts as "under load" (the load check had called it idle and waited 3 minutes); the RAM rule reads channel labels (rules 2026.11.4) |
+
+The GPU temperature came from Windows' own adapter counters, so on this
+NVIDIA card that source works; it could not be compared with nvidia-smi in
+this run.
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this
@@ -114,7 +137,7 @@ compared with, and must never be quoted as accuracy or speed.
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
 | Model accuracy vs. rules engine, same set (Phase 5) | | `ml/frames/evaluate.py --real-only` |
 | Model speed on CPU and GPU, PyTorch and ONNX Runtime (Phase 8) | | `ml/frames/benchmark.py`; name the machine and batch size |
-| Collector overhead, Rust vs. PowerShell (Phase 6) | | name the PC and game; `collector-rs/README.md` says how |
+| Collector overhead, Rust vs. PowerShell (Phase 6) | PowerShell: 0.15% of the CPU (third real run, above); Rust: not yet | name the PC and game; `collector-rs/README.md` says how |
 | Streaming ingest rate and DuckDB query time (Phase 6) | | name the dataset size and machine |
 | k6 load test: throughput and error rate (Phase 3) | | at a stated load; `deploy/loadtest/` |
 | Upload-to-diagnosis time (Phase 3) | | from Prometheus |
