@@ -82,6 +82,12 @@ class Thresholds:
     stutter_spikes_per_min_warn: float = 4.0
     stutter_low_ratio_warn: float = 0.45  # 1% low below this share of the average
     min_frames_for_stats: int = 300
+    # A frame longer than this is a "long gap" (alt-tab, loading screen, pause
+    # menu or a real freeze): reported on its own and left out of the stutter
+    # numbers, so a few of them cannot hide how smooth the rest was.
+    long_gap_ms: float = 1000.0
+    # Frames ending this long before the capture did = the game stopped presenting.
+    frames_stop_early_s: float = 15.0
     # --- bottleneck
     gpu_limited_load_pct: float = 95.0
     # Below this median GPU load, with no frame times, nothing was being played:

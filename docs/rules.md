@@ -22,7 +22,8 @@ A rule answers one of three ways, and the dashboard shows which:
 | `storage.io_errors` | Storage (SSD / HDD) | Windows logged bad blocks, drive resets, I/O retries or file-system corruption; names the drive, and for a USB drive or card says so and softens the advice. | the Windows event log |
 | `memory.diagnostic_failed` | Memory (RAM) | Windows Memory Diagnostic found bad memory. | a Windows Memory Diagnostic result in the event log |
 | `cpu.firmware_speed_limit` | Processor | The firmware is holding the processor below full speed. | the Windows event log |
-| `performance.stutter` | Performance | Uneven frame times: spikes, hitches, or 1% lows far below the average. | a PresentMon capture |
+| `performance.stutter` | Performance | Uneven frame times: spikes, hitches, or 1% lows far below the average. Frames over 1 second are left out of these numbers and reported separately; the text also says when frames stop well before the capture ends. | a PresentMon capture |
+| `performance.long_freezes` | Performance | Gaps of more than 1 second between frames: an alt-tab, a loading screen or pause menu, or a real freeze. Only raised when the stutter rule did not already report them. | a PresentMon capture |
 | `performance.gpu_limited` | Performance | The graphics card is the limit on frame rate (normal in most games). | GPU load from sensors, or GPU busy time from PresentMon |
 | `performance.cpu_limited` | Performance | The processor is the limit on frame rate while the graphics card waits. | GPU and CPU load from sensors |
 | `storage.disk_unhealthy` | Storage (SSD / HDD) | Windows reports a disk as unhealthy, or the disk has uncorrectable errors. | disk health from the collector |
@@ -66,7 +67,9 @@ captures, recording the score before and after each change.
 |---|---|---|
 | Frame spike | more than 2x the median of the previous 30 frames, and at least 8 ms longer | Relative to recent frames, so a slow scene is not a "spike"; the 8 ms floor ignores wobble nobody can feel at high FPS |
 | Hitch | a spike of 100 ms or more | Clearly felt as a freeze |
-| Stutter warning | 4+ spikes a minute, or 1% low under 45% of the average | |
+| Stutter warning | 4+ spikes a minute, or 1% low under 45% of the average | Judged without the long gaps below |
+| Long gap | a frame of more than 1 second | Usually an alt-tab, loading screen or pause menu, but can be a real freeze; reported with count, total, longest and times, never counted into the 1% low |
+| Frames stopped early | last frame 15+ seconds before the capture ended | The game was closed or in the background; said in the finding text |
 | GPU-limited | median GPU load 95%+ | |
 | CPU-limited | median GPU load under 85% while the busiest core is 85%+ | The GPU is waiting |
 | CPU hot | peak 90 °C+, or 85 °C+ for a quarter of the run; critical at 100 °C | Many CPUs throttle at 95-100 °C. Recent Ryzen and high-end Core chips run into the 90s by design, so this is read together with the throttling rule |

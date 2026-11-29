@@ -390,6 +390,13 @@ class FrameStats:
     gpu_busy_share: float | None  # share of frame time the GPU was working
     cpu_busy_share: float | None
     enough_frames: bool  # False = too short to trust the percentiles
+    # Frames longer than Thresholds.long_gap_ms. Every number above leaves them out.
+    long_gap_count: int = 0
+    long_gap_total_s: float = 0.0
+    long_gap_longest_ms: float = 0.0
+    long_gap_at_s: list[float] = field(default_factory=list)  # seconds from the first frame
+    long_gap_ms_list: list[float] = field(default_factory=list)
+    frames_end_s: float = 0.0  # when the last frame was presented, from the first frame
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -407,7 +414,21 @@ def _low_average_fps(sorted_desc: list[float], share: float) -> float:
 
 def compute_frame_stats(data: FrameData, thresholds: Thresholds | None = None) -> FrameStats:
     thresholds = thresholds or Thresholds()
-    ft = data.frame_times_ms
+    all_ft = data.frame_times_ms
+    long_idx = [i for i, v in enumerate(all_ft) if v > thresholds.long_gap_ms]
+    if len(long_idx) == len(all_ft):
+        long_idx = []  # nothing but long frames: nothing left to judge, so keep them all
+    if long_idx:
+        skip = set(long_idx)
+        keep = [i for i in range(len(all_ft)) if i not in skip]
+
+        def pick(values: list[float] | None) -> list[float] | None:
+            return None if values is None else [values[i] for i in keep if i < len(values)]
+
+        ft = [all_ft[i] for i in keep]
+        gpu_busy, cpu_busy = pick(data.gpu_busy_ms), pick(data.cpu_busy_ms)
+    else:
+        ft, gpu_busy, cpu_busy = all_ft, data.gpu_busy_ms, data.cpu_busy_ms
     n = len(ft)
     total_ms = sum(ft)
     ordered = sorted(ft)
@@ -443,7 +464,14 @@ def compute_frame_stats(data: FrameData, thresholds: Thresholds | None = None) -
         hitch_count=hitches,
         low_ratio=low_1 / avg_fps if avg_fps > 0 else 0.0,
         dropped_frames=data.dropped_frames,
-        gpu_busy_share=share(data.gpu_busy_ms),
-        cpu_busy_share=share(data.cpu_busy_ms),
+        gpu_busy_share=share(gpu_busy),
+        cpu_busy_share=share(cpu_busy),
         enough_frames=n >= thresholds.min_frames_for_stats,
+        long_gap_count=len(long_idx),
+        long_gap_total_s=sum(all_ft[i] for i in long_idx) / 1000.0,
+        long_gap_longest_ms=max((all_ft[i] for i in long_idx), default=0.0),
+        long_gap_at_s=[data.elapsed_s[i] for i in long_idx if i < len(data.elapsed_s)],
+        long_gap_ms_list=[all_ft[i] for i in long_idx],
+        frames_end_s=(data.elapsed_s[-1] if data.elapsed_s else 0.0)
+        + (all_ft[-1] / 1000.0 if all_ft else 0.0),
     )

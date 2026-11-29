@@ -36,7 +36,7 @@ def one(findings):
 def test_rule_codes_are_unique_and_namespaced():
     rules = all_rules()
     codes = [r.code for r in rules]
-    assert len(codes) == len(set(codes)) >= 30
+    assert len(codes) == len(set(codes)) >= 31
     assert all("." in code for code in codes)
     from pcdoctor_analysis.model import CATEGORIES
 
@@ -781,3 +781,58 @@ def test_every_finding_has_text_a_person_can_act_on():
                 assert finding.next_checks, finding.code
                 assert "\n" not in finding.title
     assert len(seen) >= 20
+
+
+# ---------------------------------------------------------- long gaps
+
+
+def _gap_run(*, stop_at_s=None, capture_s=300.0, gaps=(2200.0, 1900.0, 2200.0, 2600.0)):
+    """16 ms frames with long gaps at about 107, 217, 233 and 242 s."""
+    times = [16.0] * 6000  # ~96 s
+    frames = []
+    for gap in gaps:
+        frames += times[: 650 if gap == gaps[0] else 1000] + [gap]
+    run = make_run(frames=make_frames(frames + [16.0] * 1000))
+    run.manifest["capture"] = {"actual_seconds": capture_s}
+    return run
+
+
+def test_long_gaps_are_not_counted_into_the_stutter_numbers():
+    run = _gap_run()
+    assert performance.stutter(run, T) == []
+    finding = one(performance.long_freezes(run, T))
+    assert finding.code == "performance.long_freezes"
+    assert finding.severity is Severity.WARNING
+    assert finding.evidence["long_gap_count"] == 4
+    assert finding.evidence["long_gap_longest_s"] == 2.6
+    assert finding.evidence["long_gap_total_s"] == 8.9
+    assert finding.evidence["fps_1pct_low"] > 50
+    assert "4 gaps of 1.9 to 2.6 s" in finding.summary
+    assert "real freeze" in finding.summary
+
+
+def test_long_gaps_say_when_frames_stopped_early():
+    run = _gap_run(capture_s=600.0)
+    finding = one(performance.long_freezes(run, T))
+    assert "Frames stop at" in finding.summary
+    assert "closed or in the background" in finding.summary
+    assert finding.evidence["capture_s"] == 600.0
+
+
+def test_gaps_are_listed_on_the_stutter_finding_when_it_fires_anyway():
+    frames = ([10.0] * 150 + [120.0]) * 20 + [2000.0, 2000.0]
+    run = make_run(frames=make_frames(frames))
+    finding = one(performance.stutter(run, T))
+    assert "Also: 2 gaps of about 2 s" in finding.summary
+    assert finding.evidence["long_gap_count"] == 2
+    assert performance.long_freezes(run, T) == []
+
+
+def test_stuttery_series_still_fires_and_no_gaps_means_no_extra_text():
+    frames = ([10.0] * 100 + [40.0] * 12) * 30
+    run = make_run(frames=make_frames(frames))
+    finding = one(performance.stutter(run, T))
+    assert "Also:" not in finding.summary and "Frames stop" not in finding.summary
+    assert "long_gap_count" not in finding.evidence
+    assert performance.long_freezes(run, T) == []
+    assert performance.long_freezes(make_run(), T) is None
