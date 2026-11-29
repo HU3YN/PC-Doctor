@@ -65,7 +65,12 @@ Intel's signature.
 | CPU temperature | LibreHardwareMonitor, or the temporary driver below | Either start LibreHardwareMonitor yourself (**Options > Remote Web Server > Run**, leave it running; the collector uses it first), or answer yes when the collector offers the temporary driver |
 
 A graphics card's temperature needs nothing extra. An NVIDIA card's comes
-from the signed `nvidia-smi` that the driver installs. On AMD and Intel
+from `nvidia-smi`, which the driver installs. The collector runs it only if
+it is signed by NVIDIA, or signed through Microsoft's hardware program (the
+WHQL catalog) with "NVIDIA Corporation" as its company. It looks in
+`System32` and in the NVIDIA driver's folder in the driver store. When none
+is usable, `collector.log` lists what was found, with its signature, on lines
+starting `nvidia-smi:`. On AMD and Intel
 graphics (or when `nvidia-smi` gives nothing) the collector reads the GPU
 temperature, and the fan speed where the driver reports one, from Windows' own
 graphics-adapter counters - the source of Task Manager's GPU temperature
@@ -84,6 +89,11 @@ in Capture mode, it can read it through a driver:
   alone.
 - Otherwise it asks: "Install it for this capture? [y/N]". The default is no.
   Close games with anti-cheat first.
+- A copy from git has the pins but not the files. After a yes, the collector
+  fetches them itself (`Get-TemperatureTools.ps1`): PawnIO's installer from
+  github.com and the libraries from nuget.org, every file pinned by SHA-256.
+  Nothing about the PC is sent. `-NoDownload` switches this off. A release
+  zip already has the files and fetches nothing.
 - `-InstallTemperatureDriver` installs without asking (for unattended runs).
   `-NoTemperatureDriver` never offers it.
 

@@ -85,6 +85,15 @@ expected (pinned SHA-256) and Intel signed it. The request sends nothing
 about the PC. GitHub sees the PC's IP address, as it does for any download.
 `-NoDownload` switches this off; the capture then has no frame times.
 
+There is a second case, for the temperature driver. A git copy of the
+collector does not have the driver's installer and libraries. Only after you
+answer yes at the driver question, it fetches them: PawnIO's installer from
+github.com and the libraries from nuget.org (`Get-TemperatureTools.ps1`).
+Each file must match its pinned SHA-256, and the installer must also carry
+namazso's signature. The requests send nothing about the PC. GitHub and
+nuget.org see the PC's IP address, as for any download. Answer no and nothing
+is fetched.
+
 The master computer makes the same one download when `Start-PCDoctor.cmd`
 starts it without Docker (or when its Docker image is built), so that the
 collector it offers has PresentMon inside.
