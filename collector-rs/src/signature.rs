@@ -23,19 +23,55 @@ pub fn subject_names(subject: &str, publisher: &str) -> bool {
     })
 }
 
-/// The signature check's answer: "Valid|<subject>" or something else.
+/// The subject of the Microsoft certificate that signs WHQL-certified
+/// drivers and their files (current NVIDIA drivers' nvidia-smi.exe).
+pub const WHQL_PUBLISHER: &str = "Microsoft Windows Hardware Compatibility Publisher";
+
+/// What the check script answered: "Status|Subject|Company". An older answer
+/// without the company field still parses, with an empty company.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Answer<'a> {
+    pub status: &'a str,
+    pub subject: &'a str,
+    pub company: &'a str,
+}
+
+/// Split the three-field answer. Only the first line counts; the subject
+/// holds commas but never a '|'. None when there is no '|' at all.
+pub fn parse_answer(answer: &str) -> Option<Answer<'_>> {
+    let line = answer.lines().next()?.trim();
+    let (status, rest) = line.split_once('|')?;
+    let (subject, company) = rest.split_once('|').unwrap_or((rest, ""));
+    Some(Answer {
+        status: status.trim(),
+        subject: subject.trim(),
+        company: company.trim(),
+    })
+}
+
+/// The signature check's answer: "Valid|<subject>[|<company>]" or something else.
 pub fn signature_ok(answer: &str, publisher: &str) -> bool {
-    match answer.trim().split_once('|') {
-        Some((status, subject)) => status == "Valid" && subject_names(subject, publisher),
-        None => false,
-    }
+    parse_answer(answer).is_some_and(|a| a.status == "Valid" && subject_names(a.subject, publisher))
+}
+
+/// Valid signature by `publisher`, or a valid WHQL (Microsoft Windows
+/// Hardware Compatibility Publisher) signature on a file whose version
+/// resource names exactly `company`.
+pub fn signature_ok_or_whql(answer: &str, publisher: &str, company: &str) -> bool {
+    let Some(a) = parse_answer(answer) else {
+        return false;
+    };
+    a.status == "Valid"
+        && (subject_names(a.subject, publisher)
+            || (subject_names(a.subject, WHQL_PUBLISHER) && a.company == company))
 }
 
 const CHECK_SCRIPT: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:PCDOCTOR_CHECK_FILE; \
      $subject = ''; if ($s.SignerCertificate) { $subject = $s.SignerCertificate.Subject }; \
-     Write-Output ('{0}|{1}' -f $s.Status, $subject)";
+     $company = ''; try { $company = (Get-Item -LiteralPath $env:PCDOCTOR_CHECK_FILE).VersionInfo.CompanyName } catch { }; \
+     Write-Output ('{0}|{1}|{2}' -f $s.Status, $subject, $company)";
 
-/// Windows PowerShell's answer about `file`: "Valid|<subject>", or the
+/// Windows PowerShell's answer about `file`: "Valid|<subject>|<company>", or the
 /// reason it could not answer.
 pub fn signature_answer(file: &Path) -> String {
     let Some(root) = std::env::var_os("SystemRoot") else {
@@ -62,9 +98,51 @@ pub fn signed_by(file: &Path, publisher: &str) -> bool {
     signature_ok(&signature_answer(file), publisher)
 }
 
+/// Like `signed_by`, but also accepts the WHQL publisher when the file's
+/// CompanyName is exactly `company`.
+pub fn signed_by_or_whql_company(file: &Path, publisher: &str, company: &str) -> bool {
+    signature_ok_or_whql(&signature_answer(file), publisher, company)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NVIDIA: &str = "CN=NVIDIA Corporation, O=NVIDIA Corporation, L=Santa Clara, C=US";
+    const WHQL: &str = "CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, C=US";
+
+    #[test]
+    fn three_field_answers_and_whql() {
+        let ok = |a: &str| signature_ok_or_whql(a, "NVIDIA Corporation", "NVIDIA Corporation");
+        assert!(ok(&format!("Valid|{NVIDIA}|NVIDIA Corporation\r\n")));
+        assert!(ok(&format!("Valid|{NVIDIA}|")));
+        assert!(ok(&format!("Valid|{WHQL}|NVIDIA Corporation")));
+        assert!(!ok(&format!("Valid|{WHQL}|Evil Inc")));
+        assert!(!ok(&format!("Valid|{WHQL}|")));
+        assert!(!ok(&format!("Valid|{WHQL}")));
+        assert!(!ok(&format!("Valid|{WHQL}|NVIDIA Corporation Ltd")));
+        assert!(!ok("NotSigned||NVIDIA Corporation"));
+        assert!(!ok(&format!("HashMismatch|{WHQL}|NVIDIA Corporation")));
+        assert!(!ok("garbage"));
+        // Plain publisher check ignores the company; WHQL alone is not enough.
+        assert!(signature_ok(
+            &format!("Valid|{NVIDIA}|x"),
+            "NVIDIA Corporation"
+        ));
+        assert!(!signature_ok(
+            &format!("Valid|{WHQL}|NVIDIA Corporation"),
+            "NVIDIA Corporation"
+        ));
+        // Old two-field answer still parses.
+        assert_eq!(
+            parse_answer("Valid|CN=A, O=B").unwrap(),
+            Answer {
+                status: "Valid",
+                subject: "CN=A, O=B",
+                company: ""
+            }
+        );
+    }
 
     #[test]
     fn only_a_valid_signature_from_the_publisher_counts() {

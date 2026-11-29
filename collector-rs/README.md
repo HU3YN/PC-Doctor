@@ -154,6 +154,10 @@ Known differences from the PowerShell collector:
   load, and the manifest says `"source": "windows"`. It does not run
   `nvidia-smi` (the PowerShell collector does, after checking NVIDIA's
   signature), so an NVIDIA card's temperature and power are missing then.
+  When it does read `nvidia-smi` (System32 or the driver store), it requires
+  a valid signature from NVIDIA Corporation, or from Microsoft Windows
+  Hardware Compatibility Publisher (WHQL) on a file whose CompanyName is
+  exactly "NVIDIA Corporation".
   The counter code has only been compiled for Windows, never run there with
   a real PC: CI builds and tests it on windows-latest.
 - When several sensors could fill one column (e.g. two GPU fans), it takes the
