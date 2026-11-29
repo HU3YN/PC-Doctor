@@ -26,7 +26,7 @@ RUN pip install --require-hashes -r api/requirements.lock \
 
 # The Windows collector, offered for download from the dashboard.
 COPY collector/PCDoctor.cmd collector/Collect-PCDoctor.ps1 collector/PCDoctorCollector.psm1 \
-     collector/Get-Tools.ps1 collector/README.md collector/PresentMon-LICENSE.txt \
+     collector/Get-Tools.ps1 collector/Get-TemperatureTools.ps1 collector/README.md collector/PresentMon-LICENSE.txt \
      collector/temperature-tools.json collector/
 COPY collector/licences collector/licences
 # Intel's PresentMon, PawnIO's installer and LibreHardwareMonitorLib go inside

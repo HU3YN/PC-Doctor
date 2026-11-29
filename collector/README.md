@@ -132,7 +132,10 @@ still run `Get-Tools.ps1` by hand beforehand, but you do not have to.
 
 After the countdown the collector takes three load readings. The PC counts as
 under load when the graphics card is at 30% or more, or the CPU at 50% or
-more (the middle reading of the three). If it is idle, the collector says so
+more (the middle reading of the three), or when a program (not a Windows
+shell process) is drawing with the graphics card at 1% or more of its 3D
+engine - a game capped at 60 fps can sit at 5% load and still be running.
+If it is idle, the collector says so
 and waits up to 3 minutes for a game or stress test to start; press Enter to
 capture anyway. If the PC is still idle, the run carries a warning, because
 the performance checks then have nothing to judge. With `-NonInteractive`

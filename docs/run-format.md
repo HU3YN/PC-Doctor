@@ -38,16 +38,22 @@ means the same as `null`.
   collector saw just before the capture began - `busy` (`true`, `false`, or
   `null` when the PC gave no load reading), `gpu_load_pct` and `cpu_load_pct`
   (medians of three readings) and `waited_seconds` (how long it waited for a
-  game or stress test to start). "Busy" is a GPU at 30% or more, or a CPU at
-  50% or more.
+  game or stress test to start). "Busy" is a GPU at 30% or more, a CPU at
+  50% or more, or a program drawing with the GPU. `drawing_process` (added
+  2026-11-29) is the name of the busiest non-shell program using the GPU's
+  3D engine at 1% or more in most of the three readings (e.g. `GTA5.exe`),
+  or `null`; `drawing_3d_pct` is its 3D use in percent, or `null`. No other
+  program's name is stored.
 - `manifest.json` `capture.temperature_driver` (added 2026-11-24): present
   when the collector considered the temperature driver (PawnIO). `name`
   (`PawnIO`), `version`, `already_installed` (it was on the PC before the
   capture; then it is used and left alone), `asked` (the collector asked "Install
   it for this capture?"), `installed_by_collector` and `removed` (`true` once
   the collector removed it and checked nothing was left; `null` if it did not
-  install it). `capture.sensors.source` is `librehardwaremonitorlib` when the
-  sensors were read this way.
+  install it), and `files_fetched` (added 2026-11-29: `true` when a copy
+  without the files - from git - fetched them after the yes, through
+  Get-TemperatureTools.ps1). `capture.sensors.source` is
+  `librehardwaremonitorlib` when the sensors were read this way.
 - `specs.json` `displays` (added 2026-11-24): a list with one entry per screen
   attached to the desktop: `adapter`, `resolution` (e.g. `2560x1440`),
   `refresh_hz` (the current rate as an integer, the way Windows gives it - 59

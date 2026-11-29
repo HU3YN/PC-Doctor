@@ -1045,27 +1045,69 @@ function Get-PCDoctorGpuPerf {
     return @($readings)
 }
 
-function Find-PCDoctorNvidiaSmi {
-    # The NVIDIA driver puts nvidia-smi in System32, which only administrators
-    # can change, so look there first. The PATH is used only when not
-    # elevated. Either way it must be signed by NVIDIA.
-    param(
-        [switch]$Elevated,
-        [scriptblock]$IsTrusted = { param($file) Test-PCDoctorSignedBy -Path $file -Publisher 'NVIDIA Corporation' }
-    )
+function Get-PCDoctorNvidiaSmiCandidates {
+    # Where nvidia-smi can be: System32 (which only administrators can
+    # change), the NVIDIA display driver's folder in the driver store (also
+    # administrators only), and - only when not elevated - the PATH.
+    param([switch]$Elevated)
     $candidates = @()
     if ($env:SystemRoot) {
         $system = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
         if (Test-Path -LiteralPath $system -PathType Leaf) { $candidates += $system }
+        $store = Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository'
+        $candidates += @(Get-ChildItem -LiteralPath $store -Directory -Filter 'nv_dispi.inf_*' -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending |
+                ForEach-Object { Join-Path $_.FullName 'nvidia-smi.exe' } |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
     }
     if (-not $Elevated) {
         $command = Get-Command 'nvidia-smi.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($command) { $candidates += $command.Source }
     }
-    foreach ($candidate in $candidates) {
+    return $candidates
+}
+
+function Test-PCDoctorNvidiaSigned {
+    # Signed by NVIDIA - or, as NVIDIA's current drivers ship it, signed
+    # through Microsoft's hardware program (WHQL catalog) with NVIDIA named
+    # in the file's own version information.
+    param([string]$Path)
+    if (Test-PCDoctorSignedBy -Path $Path -Publisher 'NVIDIA Corporation') { return $true }
+    if (-not (Test-PCDoctorSignedBy -Path $Path -Publisher 'Microsoft Windows Hardware Compatibility Publisher')) { return $false }
+    try { return ([string](Get-Item -LiteralPath $Path).VersionInfo.CompanyName) -match '^\s*NVIDIA Corporation\s*$' } catch { return $false }
+}
+
+function Find-PCDoctorNvidiaSmi {
+    # The first nvidia-smi that passes the signature check, or $null.
+    param(
+        [switch]$Elevated,
+        [scriptblock]$IsTrusted = { param($file) Test-PCDoctorNvidiaSigned -Path $file },
+        [string[]]$Candidates
+    )
+    if (-not $PSBoundParameters.ContainsKey('Candidates')) { $Candidates = Get-PCDoctorNvidiaSmiCandidates -Elevated:$Elevated }
+    foreach ($candidate in @($Candidates)) {
         if (& $IsTrusted $candidate) { return $candidate }
     }
     return $null
+}
+
+function Get-PCDoctorNvidiaSmiReport {
+    # One line per place nvidia-smi was looked for, with its signature, for
+    # the log when none was used. Paths are under the Windows folder.
+    param([switch]$Elevated)
+    $candidates = @(Get-PCDoctorNvidiaSmiCandidates -Elevated:$Elevated)
+    if ($candidates.Count -eq 0) { return @('not found in System32, the driver store' + $(if ($Elevated) { '' } else { ' or the PATH' })) }
+    $lines = foreach ($candidate in $candidates) {
+        $status = 'unknown'; $subject = ''; $company = ''
+        try {
+            $signature = Get-AuthenticodeSignature -LiteralPath $candidate -ErrorAction Stop
+            $status = [string]$signature.Status
+            if ($signature.SignerCertificate) { $subject = [string]$signature.SignerCertificate.Subject }
+        } catch { $status = 'could not be checked' }
+        try { $company = [string](Get-Item -LiteralPath $candidate).VersionInfo.CompanyName } catch { }
+        Protect-PCDoctorText -Text ('{0}: signature {1} ({2}); company "{3}"' -f $candidate, $status, $subject, $company) -MaxLength 300
+    }
+    return @($lines)
 }
 
 function Get-PCDoctorWindowsSample {
@@ -1154,15 +1196,66 @@ function Get-PCDoctorWindowsSample {
     return $sample
 }
 
+function Select-PCDoctorDrawingProcess {
+    # Which program is drawing with the GPU? From Windows' GPU engine counters
+    # (instance names like pid_46056_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D):
+    # the 3D use of each process id, summed over its engines. Programs under
+    # the limit and Windows shell processes are left out; the busiest of the
+    # rest is returned as @{ name; pct }, or $null. A game capped at 60 fps can
+    # sit at 5% GPU load and still be drawing, which the load figures miss.
+    # ProcessNameOf maps a process id to its name (e.g. "GTA5.exe"), or $null.
+    param([object[]]$Engines, [scriptblock]$ProcessNameOf, [double]$MinPct = 1.0)
+    $byPid = @{}
+    foreach ($engine in @($Engines)) {
+        if (-not $engine -or $null -eq $engine.Name -or $null -eq $engine.UtilizationPercentage) { continue }
+        $engineName = [string]$engine.Name
+        if ($engineName -notmatch 'engtype_3D') { continue }
+        if ($engineName -notmatch '(?:^|_)pid_(\d+)_') { continue }
+        $id = [int]$Matches[1]
+        if (-not $byPid.ContainsKey($id)) { $byPid[$id] = 0.0 }
+        $byPid[$id] += [double]$engine.UtilizationPercentage
+    }
+    $best = $null
+    foreach ($id in $byPid.Keys) {
+        $pct = [math]::Min(100.0, [double]$byPid[$id])
+        if ($pct -lt $MinPct) { continue }
+        if ($best -and $pct -le $best.pct) { continue }
+        $name = $null
+        try { $name = & $ProcessNameOf $id } catch { }
+        if (-not $name) { continue }
+        $name = [string]$name
+        if ($script:ShellProcesses -contains $name.ToLowerInvariant()) { continue }
+        $best = @{ name = $name; pct = $pct }
+    }
+    return $best
+}
+
+function Get-PCDoctorDrawingProcess {
+    # The live reading for Select-PCDoctorDrawingProcess. $null when Windows
+    # has no GPU engine counters or nothing is drawing.
+    $engines = Get-PCDoctorCim -ClassName 'Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine' -Filter "Name LIKE '%engtype_3D%'"
+    if ($engines.Count -eq 0) { return $null }
+    return Select-PCDoctorDrawingProcess -Engines $engines -ProcessNameOf {
+        param($ProcessId)
+        $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+        if ($process) { return ($process.ProcessName + '.exe') }
+        return $null
+    }
+}
+
 function Test-PCDoctorUnderLoad {
     # Is a game or stress test running? Asked before a capture starts, so an
     # idle PC is noticed in the first seconds and not after five minutes.
     # A game loads the GPU; a CPU stress test loads only the CPU, so either
     # counts. The limits sit well above the analyzer's "idle" line (median GPU
     # load under 15%) so a run that passes here is not called idle later.
+    # A program drawing with the GPU counts whatever the load: a game capped
+    # at 60 fps on a fast card sits at 5%. DrawingProcesses holds one entry per
+    # reading (a Select-PCDoctorDrawingProcess result or $null); the program
+    # must show in most readings, so one busy second does not count.
     # Busy is $null when the PC gave no load reading at all: then nothing is
     # known and the capture should simply go ahead.
-    param([object[]]$Samples, [double]$GpuLoadPct = 30.0, [double]$CpuLoadPct = 50.0)
+    param([object[]]$Samples, [double]$GpuLoadPct = 30.0, [double]$CpuLoadPct = 50.0, [object[]]$DrawingProcesses)
     $medians = @{}
     foreach ($column in @('gpu_load_pct', 'cpu_load_pct')) {
         $values = @(foreach ($sample in @($Samples)) {
@@ -1179,7 +1272,18 @@ function Test-PCDoctorUnderLoad {
         $busy = (($null -ne $medians['gpu_load_pct'] -and $medians['gpu_load_pct'] -ge $GpuLoadPct) -or
             ($null -ne $medians['cpu_load_pct'] -and $medians['cpu_load_pct'] -ge $CpuLoadPct))
     }
-    return [ordered]@{ busy = $busy; gpu_load_pct = $medians['gpu_load_pct']; cpu_load_pct = $medians['cpu_load_pct'] }
+    $drawing = $null
+    $readings = @($DrawingProcesses)
+    $seen = @($readings | Where-Object { $_ })
+    if ($seen.Count -gt 0 -and $seen.Count * 2 -gt $readings.Count) {
+        foreach ($candidate in $seen) { if (-not $drawing -or $candidate.pct -gt $drawing.pct) { $drawing = $candidate } }
+        $busy = $true
+    }
+    return [ordered]@{
+        busy = $busy; gpu_load_pct = $medians['gpu_load_pct']; cpu_load_pct = $medians['cpu_load_pct']
+        drawing_process = $(if ($drawing) { $drawing.name } else { $null })
+        drawing_3d_pct = $(if ($drawing) { [math]::Round([double]$drawing.pct, 1) } else { $null })
+    }
 }
 
 function Format-PCDoctorLoad {
@@ -1188,7 +1292,11 @@ function Format-PCDoctorLoad {
     $parts = @()
     if ($null -ne $Verdict.gpu_load_pct) { $parts += ('GPU {0:0}%' -f $Verdict.gpu_load_pct) }
     if ($null -ne $Verdict.cpu_load_pct) { $parts += ('CPU {0:0}%' -f $Verdict.cpu_load_pct) }
-    return ($parts -join ', ')
+    $text = ($parts -join ', ')
+    if ($Verdict.drawing_process) {
+        $text = ('{0} drawing' -f $Verdict.drawing_process) + $(if ($text) { ', ' + $text } else { '' })
+    }
+    return $text
 }
 
 function Format-PCDoctorSensorRow {

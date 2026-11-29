@@ -51,6 +51,7 @@ COLLECTOR_FILES = (
     "Collect-PCDoctor.ps1",
     "PCDoctorCollector.psm1",
     "Get-Tools.ps1",
+    "Get-TemperatureTools.ps1",
     "README.md",
     "PresentMon-LICENSE.txt",  # Intel's licence: it must travel with their program
     "temperature-tools.json",  # the pins: the collector checks the files against them

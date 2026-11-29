@@ -417,14 +417,17 @@ jobs:
         with:
           python-version: "3.13"
 
-      # The temperature driver end to end on a real Windows: the collector
-      # installs PawnIO itself, reads the sensors through it, removes it, and
-      # nothing of it may be left (Invoke-IntegrationTest checks).
-      - name: Capture with the temperature driver (install, read, remove)
+      # The temperature driver end to end on a real Windows, as from a git
+      # copy: the collector fetches the pinned files itself
+      # (Get-TemperatureTools.ps1), installs PawnIO, reads the sensors through
+      # it, removes it, and nothing of it may be left (Invoke-IntegrationTest
+      # checks). On 2026-11-29 the owner's git copy never offered the driver
+      # because these files were missing.
+      - name: Capture with the temperature driver (fetch, install, read, remove)
         shell: powershell
         run: |
-          python api/pcdoctor_api/services/collector_build.py fetch-tools collector
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path collector/tools/lhm) { Remove-Item collector/tools/lhm -Recurse -Force }
+          if (Test-Path collector/tools/PawnIO_setup.exe) { Remove-Item collector/tools/PawnIO_setup.exe -Force }
           collector/tests/Invoke-IntegrationTest.ps1 -Mode Capture -Seconds 8 -Shell powershell -TemperatureDriver
 
       - name: The analyzer reads what the collector wrote

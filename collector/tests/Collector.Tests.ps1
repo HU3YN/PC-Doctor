@@ -29,6 +29,55 @@ Describe 'Protect-PCDoctorText' {
     }
 }
 
+Describe 'Select-PCDoctorDrawingProcess' {
+    BeforeAll {
+        $script:names = { param($ProcessId) @{ 46056 = 'GTA5.exe'; 100 = 'dwm.exe'; 200 = 'Other.exe' }[[int]$ProcessId] }
+        function script:Engine($n, $p) { [pscustomobject]@{ Name = $n; UtilizationPercentage = $p } }
+    }
+    It 'reads the pid from the instance name and names the program' {
+        $r = Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_46056_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D' 9) -ProcessNameOf $script:names
+        $r.name | Should -Be 'GTA5.exe'
+        $r.pct | Should -Be 9
+    }
+    It 'leaves out Windows shell processes' {
+        Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_100_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 40) -ProcessNameOf $script:names | Should -BeNullOrEmpty
+    }
+    It 'ignores programs under 1% and keeps those at 1%' {
+        Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 0.9) -ProcessNameOf $script:names | Should -BeNullOrEmpty
+        (Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 1) -ProcessNameOf $script:names).name | Should -Be 'Other.exe'
+    }
+    It 'sums the engines of one process and picks the busiest' {
+        $engines = @(
+            (Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 0.6),
+            (Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_1_engtype_3D' 0.6),
+            (Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 1.1),
+            (Engine 'pid_100_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 50))
+        $r = Select-PCDoctorDrawingProcess -Engines $engines -ProcessNameOf $script:names
+        $r.name | Should -Be 'GTA5.exe'
+        $r.pct | Should -Be 1.2
+    }
+    It 'gives nothing when there are no counters' {
+        Select-PCDoctorDrawingProcess -Engines @() -ProcessNameOf $script:names | Should -BeNullOrEmpty
+        Select-PCDoctorDrawingProcess -Engines $null -ProcessNameOf $script:names | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Test-PCDoctorUnderLoad with a drawing program' {
+    It 'is busy at low load when a game is drawing' {
+        $d = @{ name = 'GTA5.exe'; pct = 9 }
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 5; cpu_load_pct = 10 }, @{ gpu_load_pct = 4; cpu_load_pct = 12 }, @{ gpu_load_pct = 9; cpu_load_pct = 8 }) -DrawingProcesses @($d, $d, $null)
+        $v.busy | Should -BeTrue
+        $v.drawing_process | Should -Be 'GTA5.exe'
+        $v.drawing_3d_pct | Should -Be 9
+        Format-PCDoctorLoad $v | Should -Be 'GTA5.exe drawing, GPU 5%, CPU 10%'
+    }
+    It 'is not started by one drawing reading' {
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 5 }, @{ gpu_load_pct = 4 }, @{ gpu_load_pct = 3 }) -DrawingProcesses @($null, @{ name = 'X.exe'; pct = 5 }, $null)
+        $v.busy | Should -BeFalse
+        $v.drawing_process | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Test-PCDoctorUnderLoad' {
     It 'calls a desktop with nothing running idle' {
         $verdict = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 3; cpu_load_pct = 6 }, @{ gpu_load_pct = 2; cpu_load_pct = 9 }, @{ gpu_load_pct = 4; cpu_load_pct = 5 })
@@ -167,6 +216,22 @@ Describe 'Temperature reader output' {
         Stop-PCDoctorLhmReader -Reader $reader
         Test-Path $dir | Should -BeFalse
         { Stop-PCDoctorLhmReader -Reader $null } | Should -Not -Throw
+    }
+}
+
+Describe 'Choosing nvidia-smi' {
+    It 'takes the first place whose file passes the check' {
+        $places = @('C:\Windows\System32\nvidia-smi.exe', 'C:\Windows\System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\nvidia-smi.exe')
+        Find-PCDoctorNvidiaSmi -Candidates $places -IsTrusted { param($file) $file -like '*DriverStore*' } | Should -BeLike '*DriverStore*'
+        Find-PCDoctorNvidiaSmi -Candidates $places -IsTrusted { param($file) $file -and $false } | Should -BeNullOrEmpty
+        Find-PCDoctorNvidiaSmi -Candidates @() -IsTrusted { param($file) [bool]$file } | Should -BeNullOrEmpty
+    }
+    It 'says where it looked when there is none' {
+        $saved = $env:SystemRoot
+        try {
+            $env:SystemRoot = $null
+            @(Get-PCDoctorNvidiaSmiReport -Elevated)[0] | Should -Match 'not found in System32, the driver store$'
+        } finally { $env:SystemRoot = $saved }
     }
 }
 

@@ -120,6 +120,7 @@ if ($Mode -eq 'Capture') {
         $driver = $manifest.capture.temperature_driver
         Write-Host "  temperature driver: $($driver | ConvertTo-Json -Compress)"
         Assert-That ($driver.installed_by_collector -eq $true) 'temperature driver: installed by the collector'
+        Write-Host "  temperature files fetched by the collector: $($driver.files_fetched)"
         Assert-That ($driver.removed -eq $true) 'temperature driver: removed after the capture'
         Assert-That ($manifest.capture.sensors.source -eq 'librehardwaremonitorlib') "temperature driver: sensors came through it ($($manifest.capture.sensors.source))"
         Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'PCDoctorCollector.psm1') -Force -DisableNameChecking

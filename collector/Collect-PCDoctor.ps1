@@ -240,13 +240,26 @@ if ($Mode -eq 'Capture') {
         # No LibreHardwareMonitor running: read the sensors ourselves, through
         # the PawnIO driver - already on the PC, or installed now if allowed.
         $tempTools = $null
-        if (-not $NoTemperatureDriver) { $tempTools = Get-PCDoctorTemperatureTools -CollectorDir $scriptDir }
-        if ($tempTools -and $tempTools.Problem) { Add-Warning $tempTools.Problem; $tempTools = $null }
-        if ($tempTools -and $isAdmin) {
+        $canFetch = $false
+        if (-not $NoTemperatureDriver) {
+            $tempTools = Get-PCDoctorTemperatureTools -CollectorDir $scriptDir
+            # A copy from git has the pins but not the files: they can be
+            # fetched, but only once the person has said yes.
+            $canFetch = (-not $tempTools) -and (-not $NoDownload) -and
+                (Test-Path -LiteralPath (Join-Path $scriptDir 'temperature-tools.json')) -and
+                (Test-Path -LiteralPath (Join-Path $scriptDir 'Get-TemperatureTools.ps1'))
+        }
+        if ($tempTools -and $tempTools.Problem) { Add-Warning $tempTools.Problem; $tempTools = $null; $canFetch = $false }
+        $noTemperatureReason = $null
+        if ($NoTemperatureDriver) { $noTemperatureReason = 'it was switched off (-NoTemperatureDriver)' }
+        elseif (-not ($tempTools -or $canFetch)) { $noTemperatureReason = 'the temperature driver files are not in this folder (use the collector download from a release or a PC Doctor server)' }
+        elseif (-not $isAdmin) { $noTemperatureReason = 'reading it needs administrator rights: start PCDoctor.cmd and allow them' }
+        if (($tempTools -or $canFetch) -and $isAdmin) {
             $already = Test-PCDoctorPawnIOInstalled
             $temperatureDriver = [ordered]@{
-                name = 'PawnIO'; version = $tempTools.Version; already_installed = $already
-                asked = $false; installed_by_collector = $false; removed = $null; package = $null; installer_path = $tempTools.Installer
+                name = 'PawnIO'; version = $(if ($tempTools) { $tempTools.Version }); already_installed = $already
+                asked = $false; installed_by_collector = $false; removed = $null; package = $null
+                installer_path = $(if ($tempTools) { $tempTools.Installer }); files_fetched = $false
             }
             $useDriver = $already
             if (-not $already) {
@@ -260,7 +273,26 @@ if ($Mode -eq 'Capture') {
                     Write-Host '  and remove it when the capture ends. Close games with anti-cheat first.' -ForegroundColor Cyan
                     $answer = Read-Host '  Install it for this capture? [y/N]'
                     $useDriver = ([string]$answer).Trim() -match '^(y|yes)$'
+                    if (-not $useDriver) { $noTemperatureReason = 'the temperature driver was not allowed' }
+                } else {
+                    $noTemperatureReason = 'the temperature driver is only installed when you say yes (or with -InstallTemperatureDriver)'
                 }
+            }
+            if ($useDriver -and -not $tempTools) {
+                Write-Step 'Fetching the temperature driver files (about 5 MB; every file is checked) ...'
+                try { & (Join-Path $scriptDir 'Get-TemperatureTools.ps1') *>&1 | ForEach-Object { $log.Add("Get-TemperatureTools: $_") } } catch { $log.Add("Get-TemperatureTools: $($_.Exception.Message)") }
+                $tempTools = Get-PCDoctorTemperatureTools -CollectorDir $scriptDir
+                if ($tempTools -and $tempTools.Problem) { Add-Warning $tempTools.Problem; $tempTools = $null }
+                if ($tempTools) {
+                    $temperatureDriver.version = $tempTools.Version
+                    $temperatureDriver.installer_path = $tempTools.Installer
+                    $temperatureDriver.files_fetched = $true
+                } else {
+                    $noTemperatureReason = 'the temperature driver files could not be fetched (see collector.log)'
+                    $useDriver = $false
+                }
+            }
+            if (-not $already) {
                 if ($useDriver) {
                     Write-Step "Installing the temperature driver (PawnIO $($tempTools.Version)) ..."
                     $package = Install-PCDoctorPawnIO -Installer $tempTools.Installer
@@ -268,7 +300,7 @@ if ($Mode -eq 'Capture') {
                         $temperatureDriver.installed_by_collector = $true
                         $temperatureDriver.package = $package
                     } else {
-                        Add-Warning 'The temperature driver (PawnIO) could not be installed, so there is no CPU temperature in this run.'
+                        $noTemperatureReason = 'the temperature driver (PawnIO) could not be installed'
                         $useDriver = $false
                     }
                 }
@@ -293,7 +325,7 @@ if ($Mode -eq 'Capture') {
                         Write-Step ('  Sensor groups this PC could not open: ' + (Protect-PCDoctorText -Text ([System.IO.File]::ReadAllText($skippedFile)) -MaxLength 300))
                     }
                 } else {
-                    Add-Warning ('The temperature reader gave no sensors ({0}), so there is no CPU temperature in this run.' -f (Get-PCDoctorLhmReaderProblem -Reader $lhmReader))
+                    $noTemperatureReason = 'the temperature reader gave no sensors ({0})' -f (Get-PCDoctorLhmReaderProblem -Reader $lhmReader)
                     Stop-TemperatureDriver
                 }
             }
@@ -311,8 +343,12 @@ if ($Mode -eq 'Capture') {
                     $(if ($null -ne $check['gpu_temp_c']) { '{0:0.0} C' -f $check['gpu_temp_c'] } else { 'none' }),
                     $(if ($windowsTemps.Count) { $windowsTemps -join ', ' } else { 'none' })))
             }
-            if (-not ($temperatureDriver -and $temperatureDriver.installed_by_collector)) {
-                Add-Warning 'There is no CPU temperature in this run: allow the temperature driver when asked (as administrator), or start LibreHardwareMonitor with Options > Remote Web Server > Run.'
+            if (-not $noTemperatureReason) { $noTemperatureReason = 'no temperature source answered' }
+            Add-Warning "There is no CPU temperature in this run: $noTemperatureReason. LibreHardwareMonitor with Options > Remote Web Server > Run also works."
+            if (-not $nvidiaSmi) {
+                # Why no nvidia-smi, for the log: on 2026-11-29 the owner's PC
+                # (RTX 5080) gave no nvidia-smi reading with nothing logged.
+                foreach ($line in @(Get-PCDoctorNvidiaSmiReport -Elevated:$isAdmin)) { $log.Add("nvidia-smi: $line") }
             }
         }
     }
@@ -339,8 +375,9 @@ if ($Mode -eq 'Capture') {
         }
     }
     $loadSamples = New-Object System.Collections.Generic.List[object]
-    foreach ($i in 1..3) { $loadSamples.Add((& $readSample)); Start-Sleep -Milliseconds 700 }
-    $load = Test-PCDoctorUnderLoad -Samples $loadSamples
+    $drawingReadings = New-Object System.Collections.Generic.List[object]
+    foreach ($i in 1..3) { $loadSamples.Add((& $readSample)); $drawingReadings.Add((Get-PCDoctorDrawingProcess)); Start-Sleep -Milliseconds 700 }
+    $load = Test-PCDoctorUnderLoad -Samples $loadSamples -DrawingProcesses $drawingReadings.ToArray()
     $waited = 0
     if ($load.busy -eq $false -and $interactive) {
         Write-Host ''
@@ -355,15 +392,16 @@ if ($Mode -eq 'Capture') {
             # Three fresh readings in a row, so one busy second (a loading
             # screen, a window opening) does not start the capture.
             $loadSamples.Clear()
-            foreach ($i in 1..3) { $loadSamples.Add((& $readSample)); Start-Sleep -Milliseconds 700 }
-            $load = Test-PCDoctorUnderLoad -Samples $loadSamples
+            $drawingReadings.Clear()
+            foreach ($i in 1..3) { $loadSamples.Add((& $readSample)); $drawingReadings.Add((Get-PCDoctorDrawingProcess)); Start-Sleep -Milliseconds 700 }
+            $load = Test-PCDoctorUnderLoad -Samples $loadSamples -DrawingProcesses $drawingReadings.ToArray()
             Write-Host ("`r  Waiting for load: {0}        " -f (Format-PCDoctorLoad $load)) -NoNewline
         }
         Write-Host ''
         $waited = [int]$waitWatch.Elapsed.TotalSeconds
     }
     if ($load.busy -eq $false) {
-        Add-Warning ("The PC looked idle when the capture started ({0}). Without a game or stress test running, the performance checks have nothing to judge." -f (Format-PCDoctorLoad $load))
+        Add-Warning ("The PC looked idle when the capture started ({0}; no game was drawing and the loads were low). Without a game or stress test running, the performance checks have nothing to judge." -f (Format-PCDoctorLoad $load))
     } elseif ($load.busy) {
         Write-Step ("Under load ({0}): capturing." -f (Format-PCDoctorLoad $load))
     }
@@ -463,7 +501,7 @@ if ($Mode -eq 'Capture') {
     $driverRecord = $null
     if ($temperatureDriver) {
         $driverRecord = [ordered]@{}
-        foreach ($key in @('name', 'version', 'already_installed', 'asked', 'installed_by_collector', 'removed')) { $driverRecord[$key] = $temperatureDriver[$key] }
+        foreach ($key in @('name', 'version', 'already_installed', 'asked', 'files_fetched', 'installed_by_collector', 'removed')) { $driverRecord[$key] = $temperatureDriver[$key] }
     }
     $overhead = $null
     try {
@@ -496,7 +534,7 @@ if ($Mode -eq 'Capture') {
         requested_seconds = $Seconds
         actual_seconds    = $actualSeconds
         target_process    = $targetProcess
-        load_at_start     = [ordered]@{ busy = $load.busy; gpu_load_pct = $load.gpu_load_pct; cpu_load_pct = $load.cpu_load_pct; waited_seconds = $waited }
+        load_at_start     = [ordered]@{ busy = $load.busy; gpu_load_pct = $load.gpu_load_pct; cpu_load_pct = $load.cpu_load_pct; drawing_process = $load.drawing_process; drawing_3d_pct = $load.drawing_3d_pct; waited_seconds = $waited }
         presentmon        = $pmInfo
         temperature_driver = $driverRecord
         overhead          = $overhead
