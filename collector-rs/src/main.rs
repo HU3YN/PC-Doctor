@@ -19,6 +19,7 @@ use pcdoctor_capture::live;
 use pcdoctor_capture::manifest::{
     round1, Capture, CollectorInfo, Manifest, PresentMonInfo, SensorsInfo,
 };
+use pcdoctor_capture::overhead;
 use pcdoctor_capture::presentmon::{presentmon_arguments, version_from_file_name, FrameFilter};
 use pcdoctor_capture::resources::{self, ResourceUsage};
 use pcdoctor_capture::run::{self, remove_if_exists};
@@ -260,6 +261,7 @@ fn capture(args: &Args) -> Result<(), String> {
     log.step(&format!("Capturing for {} seconds ...", args.seconds));
     let mut rows = vec![sensors::header()];
     let mut samples_with_data = 0u64;
+    let self_start = resources::current();
     let clock = Instant::now();
     let duration = Duration::from_secs(args.seconds);
     let interval = Duration::from_secs_f64(args.interval);
@@ -315,6 +317,7 @@ fn capture(args: &Args) -> Result<(), String> {
         std::thread::sleep(wait);
     }
     let actual_seconds = round1(clock.elapsed().as_secs_f64());
+    let self_end = resources::current();
     // Frames PresentMon wrote just before it stopped still go to the live
     // view; finish_frames reads the very last ones for the file.
     if let Some(source) = frames.as_mut() {
@@ -374,6 +377,29 @@ fn capture(args: &Args) -> Result<(), String> {
         None => PresentMonInfo::default(),
     };
 
+    // ---- overhead: this process and the PresentMon it started
+    let processors = overhead::logical_processors();
+    let entry = |start: Option<f64>, end: Option<resources::Reading>| {
+        overhead::entry(
+            start,
+            end.map(|r| r.cpu_seconds),
+            actual_seconds,
+            processors,
+            end.and_then(|r| r.peak_memory_bytes),
+        )
+    };
+    let overhead = overhead::build(
+        actual_seconds,
+        processors,
+        entry(
+            self_start.as_ref().map(|u| u.cpu_seconds),
+            self_end.as_ref().map(resources::Reading::from),
+        ),
+        entry(Some(0.0), presentmon_info.usage),
+        None,
+    );
+    log.step(&overhead::summary_line(&overhead));
+
     // ---- manifest, log, zip
     let usage = resources::current();
     let manifest = Manifest {
@@ -392,6 +418,7 @@ fn capture(args: &Args) -> Result<(), String> {
             actual_seconds,
             target_process,
             presentmon: presentmon_info,
+            overhead: Some(overhead),
             sensors: sensors_info,
         },
         event_window_days: None,
@@ -576,6 +603,7 @@ fn finish_frames(
     if let Some(child) = source.child.as_mut() {
         log.step("Waiting for PresentMon to finish ...");
         info.exit_code = wait_or_kill(child, log);
+        info.usage = resources::child_reading(child);
     }
     let last_read = if source.tail.is_open() || source.child.is_some() {
         feed(&mut source, true, None)

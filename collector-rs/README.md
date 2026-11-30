@@ -116,6 +116,19 @@ measure it fairly:
   running for both, PresentMon 2.6.0 for both. Note the PC (CPU, GPU, RAM,
   Windows build) with the numbers. A low-end PC (4 cores) shows differences
   best; a fast one shows whether they matter at all.
+- **Overhead in the manifest.** Both collectors write `capture.overhead`
+  (same shape, see `docs/run-format.md`): over the capture's actual length,
+  `collector` (this process) and `presentmon` (the PresentMon started with
+  `--start-presentmon`, whole lifetime) each give `cpu_seconds`, `avg_core_pct`
+  (% of one core), `avg_total_pct` (% of the whole CPU, i.e. divided by
+  `logical_processors`) and `peak_working_set_mb`; `total_avg_total_pct` is
+  their sum, also printed as "PC Doctor itself used about N% of the CPU during
+  the capture." `temperature_reader` is always `null` here (no helper
+  process), and `presentmon` is `null` when it was not started by this
+  program (`--presentmon-csv`). Numbers are rounded like the PowerShell
+  collector's (2 decimals, halves to even). On Windows they come from
+  `GetProcessTimes` / `GetProcessMemoryInfo`; on Linux/macOS (tests only) from
+  `getrusage`, where the PresentMon figure is the children's total.
 - **Collector CPU time and peak memory.** Rust: `collector_resources` in the
   manifest (`cpu_seconds`, `peak_memory_bytes` = peak working set). PowerShell:
   run it with `-NonInteractive` and read the `powershell.exe` process's

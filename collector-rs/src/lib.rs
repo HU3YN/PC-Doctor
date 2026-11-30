@@ -10,6 +10,7 @@
 //! - [`manifest`]: the `manifest.json` structure
 //! - [`run`]: run folder name, file writing and the zip
 //! - [`resources`]: this process's own CPU time and peak memory
+//! - [`overhead`]: the manifest's `capture.overhead` arithmetic
 //! - [`privacy`]: scrubbing the one piece of free text (the label)
 //!
 //! READ-ONLY BY DESIGN: nothing here changes a setting or installs anything.
@@ -20,6 +21,7 @@ pub mod lhm;
 pub mod live;
 pub mod manifest;
 pub mod nvidia;
+pub mod overhead;
 pub mod presentmon;
 pub mod privacy;
 pub mod resources;

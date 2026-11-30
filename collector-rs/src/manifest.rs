@@ -8,7 +8,8 @@
 
 use serde::Serialize;
 
-use crate::resources::ResourceUsage;
+use crate::overhead::Overhead;
+use crate::resources::{Reading, ResourceUsage};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Manifest {
@@ -46,6 +47,9 @@ pub struct Capture {
     /// line when no frame of it was seen. The analyzer uses it to pick rows.
     pub target_process: Option<String>,
     pub presentmon: PresentMonInfo,
+    /// What this collector and the PresentMon it started cost; `null` when
+    /// nothing could be measured.
+    pub overhead: Option<Overhead>,
     pub sensors: SensorsInfo,
 }
 
@@ -61,6 +65,10 @@ pub struct PresentMonInfo {
     pub other_frames_removed: u64,
     /// `v1`, `v2`, `v2_metrics` or `unknown` (see presentmon::HeaderStyle).
     pub columns: Option<String>,
+    /// CPU time and peak memory of the PresentMon we started, read after it
+    /// exited. Not written to the manifest; it feeds `capture.overhead`.
+    #[serde(skip)]
+    pub usage: Option<Reading>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,6 +112,7 @@ mod tests {
                     file: Some("presentmon.csv".into()),
                     ..PresentMonInfo::default()
                 },
+                overhead: None,
                 sensors: SensorsInfo {
                     source: Some("librehardwaremonitor".into()),
                     interval_seconds: 1.0,
@@ -150,6 +159,7 @@ mod tests {
             "actual_seconds",
             "target_process",
             "presentmon",
+            "overhead",
             "sensors",
         ] {
             assert!(capture.get(key).is_some(), "capture lacks {key}");

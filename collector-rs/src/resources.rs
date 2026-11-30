@@ -18,6 +18,31 @@ pub struct ResourceUsage {
     pub peak_memory_kind: String,
 }
 
+/// A bare CPU-time and peak-memory reading of one process (this one, or a
+/// child), the input of `overhead`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Reading {
+    pub cpu_seconds: f64,
+    pub peak_memory_bytes: Option<u64>,
+}
+
+impl From<&ResourceUsage> for Reading {
+    fn from(usage: &ResourceUsage) -> Self {
+        Reading {
+            cpu_seconds: usage.cpu_seconds,
+            peak_memory_bytes: usage.peak_memory_bytes,
+        }
+    }
+}
+
+/// CPU time and peak memory of a child process we started. Call it after the
+/// child has exited: on Unix this is `getrusage(RUSAGE_CHILDREN)`, which only
+/// counts children that were waited for (PresentMon is the only child); on
+/// Windows the child's handle still answers once it has exited.
+pub fn child_reading(child: &std::process::Child) -> Option<Reading> {
+    imp::child_reading(child)
+}
+
 /// Usage of this process up to now, or `None` if the OS would not say.
 pub fn current() -> Option<ResourceUsage> {
     imp::current()
@@ -27,12 +52,21 @@ pub fn current() -> Option<ResourceUsage> {
 mod imp {
     use super::ResourceUsage;
 
+    pub fn child_reading(_child: &std::process::Child) -> Option<super::Reading> {
+        let usage = rusage(libc::RUSAGE_CHILDREN)?;
+        Some((&usage).into())
+    }
+
     pub fn current() -> Option<ResourceUsage> {
+        rusage(libc::RUSAGE_SELF)
+    }
+
+    fn rusage(who: libc::c_int) -> Option<ResourceUsage> {
         // SAFETY: getrusage only writes into the struct we pass; an all-zero
         // rusage is a valid value to start from.
         let usage = unsafe {
             let mut usage: libc::rusage = std::mem::zeroed();
-            if libc::getrusage(libc::RUSAGE_SELF, &mut usage) != 0 {
+            if libc::getrusage(who, &mut usage) != 0 {
                 return None;
             }
             usage
@@ -56,7 +90,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::ResourceUsage;
-    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
     use windows_sys::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
@@ -68,16 +102,26 @@ mod imp {
         ticks as f64 / 1e7
     }
 
+    pub fn child_reading(child: &std::process::Child) -> Option<super::Reading> {
+        use std::os::windows::io::AsRawHandle;
+        let usage = of_process(child.as_raw_handle() as HANDLE)?;
+        Some((&usage).into())
+    }
+
     pub fn current() -> Option<ResourceUsage> {
+        // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
+        of_process(unsafe { GetCurrentProcess() })
+    }
+
+    fn of_process(process: HANDLE) -> Option<ResourceUsage> {
         let empty = FILETIME {
             dwLowDateTime: 0,
             dwHighDateTime: 0,
         };
         let (mut created, mut exited, mut kernel, mut user) = (empty, empty, empty, empty);
-        // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no
-        // closing; both calls only write into the structs we pass.
+        // SAFETY: `process` is a valid handle for the call; both calls only
+        // write into the structs we pass.
         unsafe {
-            let process = GetCurrentProcess();
             if GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) == 0 {
                 return None;
             }
@@ -103,6 +147,10 @@ mod imp {
 #[cfg(not(any(unix, windows)))]
 mod imp {
     pub fn current() -> Option<super::ResourceUsage> {
+        None
+    }
+
+    pub fn child_reading(_child: &std::process::Child) -> Option<super::Reading> {
         None
     }
 }
