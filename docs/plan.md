@@ -218,11 +218,15 @@ results.md ("Third real run"). Memory Integrity is on (owner's answer).
 | nvidia-smi | Not used and nothing logged. Fixed (unverified on NVIDIA): WHQL-signed nvidia-smi with NVIDIA as company accepted, driver store searched, refusals logged; the Rust collector the same |
 | Load check | Called a 60 fps-capped game idle and waited 3 min. Fixed: a program drawing with the GPU counts |
 | RAM | Real bank labels seen (A / B); rule `memory.single_channel` uses them (rules 2026.11.4) |
-| Stutter | The 1% low (11 fps) came from four ~2 s gaps; being changed to report long gaps separately. **Asked the owner what happened at 1:47, 3:37, 3:53 and 4:02** |
+| Stutter | The 1% low (11 fps) came from four ~2 s gaps; being changed to report long gaps separately. Owner's answer (2026-11-30): alt-tabs |
 
 ### Known gaps
-- **The four ~2 s gaps in the GTA V capture:** freezes, or alt-tab/loading?
-  The owner's answer decides how the analyzer should judge such gaps.
+- **Answered 2026-11-30:** the four ~2 s gaps in the GTA V capture were
+  alt-tabs. The collector is gaining a per-second "game in the foreground"
+  yes/no so the analyzer can tell an alt-tab from a freeze by itself.
+- **Owner's next capture (reminder set for 2026-11-30 18:00 Pacific):** set
+  the XG27ACDNG to 360 Hz first; then a capture with GTA V, answering y to
+  the temperature driver.
 - **CPU temperature on real hardware is unproven:** the VM reports 0 C. The
   owner's next capture (answer y at the prompt) is the test; Memory
   Integrity on and anti-cheat games are untested.

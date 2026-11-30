@@ -95,7 +95,7 @@ owner's answer).
 | Sensors | From Windows only (no nvidia-smi was accepted - see below): GPU load median 9% (max 46%), GPU temperature 29-41 C through Windows' adapter counters (D3DKMT), CPU load median 17%, RAM 83-90% in use |
 | RAM | Both modules report slot "DIMM 1"; bank labels "P0 CHANNEL A" and "P0 CHANNEL B" - dual channel |
 | Collector overhead | 0.15% of the whole CPU (16 logical processors) over 300 s: the collector 6.1 CPU-seconds (peak working set 281 MB), PresentMon 0.8 CPU-seconds |
-| Analyzer | Two findings: the monitor at 60 Hz of 360 Hz (right), and stutter - "1% low 11 FPS against 59 FPS average", which the four ~2 s gaps produce on their own (about 31 fps without them); whether those gaps were freezes or alt-tab/loading is not known yet. 22 checks passed, 6 had no data |
+| Analyzer | Two findings: the monitor at 60 Hz of 360 Hz (right), and stutter - "1% low 11 FPS against 59 FPS average", which the four ~2 s gaps produce on their own (about 31 fps without them). The owner's account (2026-11-30): the gaps were alt-tabs - so the stutter finding was wrong for this run (fixed in rules 2026.11.5: long gaps are reported apart from stutter). 22 checks passed, 6 had no data |
 | What it changed | The collector fetches the temperature files itself after a yes; nvidia-smi signed through Microsoft's hardware program is accepted and refusals are logged; a game drawing at low load counts as "under load" (the load check had called it idle and waited 3 minutes); the RAM rule reads channel labels (rules 2026.11.4) |
 
 The GPU temperature came from Windows' own adapter counters, so on this
