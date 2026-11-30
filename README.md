@@ -22,7 +22,7 @@ account yet - [what is verified](docs/results.md) and
 |  collector           | --------> |  dashboard (React + TypeScript)       |
 |  read-only PowerShell|  USB or   |     |                                 |
 |  (or the Rust        |  upload   |  API (FastAPI) -> rules engine        |
-|  capture collector)  |           |     |              (31 fault types)   |
+|  capture collector)  |           |     |              (32 fault types)   |
 |  specs, events,      |  live     |  PostgreSQL: runs, findings, work log |
 |  disks, frame times, | --------> |  optional: Go upload service, Redis   |
 |  sensors             |  NDJSON   |  queue + worker, Prometheus, Grafana  |
@@ -165,9 +165,10 @@ deletes it - use **Work log > Backup** first). Without Docker, see
 
 ## What it can find
 
-31 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
+32 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
 
-- **Performance:** stutter and hitches, GPU-limited and CPU-limited games
+- **Performance:** stutter and hitches, long freezes (alt-tabs told apart),
+  GPU-limited and CPU-limited games, frames going through the desktop compositor
 - **Heat:** hot CPU or GPU, thermal throttling, thermal shutdowns, hot drives
 - **Stability:** blue screens (with the stop code explained), hardware errors
   (WHEA), unexpected shutdowns, graphics driver resets

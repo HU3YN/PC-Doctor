@@ -14,7 +14,10 @@ from .presentmon import FrameData
 from .sensors import SensorData
 
 
-def frame_series(data: FrameData, max_points: int = 1200) -> dict[str, list[float]]:
+def frame_series(
+    data: FrameData, max_points: int = 1200, offset_s: float = 0.0
+) -> dict[str, list[float]]:
+    """``offset_s`` moves the frames onto the capture clock (the sensors' clock)."""
     n = len(data.frame_times_ms)
     if n == 0:
         return {"t": [], "avg_ms": [], "max_ms": []}
@@ -24,7 +27,7 @@ def frame_series(data: FrameData, max_points: int = 1200) -> dict[str, list[floa
     worst: list[float] = []
     for start in range(0, n, step):
         chunk = data.frame_times_ms[start : start + step]
-        t.append(round(data.elapsed_s[start], 3))
+        t.append(round(offset_s + data.elapsed_s[start], 3))
         avg.append(round(sum(chunk) / len(chunk), 3))
         worst.append(round(max(chunk), 3))
     return {"t": t, "avg_ms": avg, "max_ms": worst}

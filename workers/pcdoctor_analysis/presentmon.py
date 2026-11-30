@@ -37,6 +37,7 @@ GPU_BUSY_COLUMNS = ("msgpubusy", "gpubusy", "msgpuactive")
 CPU_BUSY_COLUMNS = ("mscpubusy", "cpubusy")
 DISPLAYED_COLUMNS = ("displayedtime", "msuntildisplayed")
 DROPPED_COLUMNS = ("dropped",)
+PRESENT_MODE_COLUMNS = ("presentmode",)
 
 # Windows shell processes that present frames but are never the thing being
 # tested. Compared case-insensitively.
@@ -82,6 +83,15 @@ class FrameData:
     cpu_busy_ms: list[float] | None = None
     dropped_frames: int | None = None
     other_applications: int = 0  # how many other presenting processes were in the file
+    # Seconds from when PresentMon started recording to the first frame above,
+    # read from the timestamp column; None when the file has no usable one.
+    # PresentMon's documentation gives TimeInSeconds / TimeInMs as "relative
+    # to when PresentMon started recording", and the collector starts
+    # PresentMon together with the sensor log.
+    start_s: float | None = None
+    # How many of the frames used each PresentMode ("Composed: Flip",
+    # "Hardware: Independent Flip", ...); None when the column is missing.
+    present_modes: dict[str, int] | None = None
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -167,6 +177,7 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     i_cpu = col(CPU_BUSY_COLUMNS)
     i_disp = col(DISPLAYED_COLUMNS)
     i_drop = col(DROPPED_COLUMNS)
+    i_mode = col(PRESENT_MODE_COLUMNS)
 
     # One pass: keep the rows, grouped by (application, pid, swap chain).
     groups: dict[tuple[str, str, str], list[list[str]]] = {}
@@ -212,6 +223,7 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     times: list[float | None] = []
     gpu_busy: list[float] = []
     cpu_busy: list[float] = []
+    modes: Counter[str] = Counter()
     dropped = 0
     dropped_known = i_disp is not None or i_drop is not None
     skipped = 0
@@ -227,6 +239,8 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
             gpu_busy.append(_to_float(row[i_gpu]) or 0.0)
         if i_cpu is not None and i_cpu < len(row):
             cpu_busy.append(_to_float(row[i_cpu]) or 0.0)
+        if i_mode is not None and i_mode < len(row):
+            modes[row[i_mode].strip()[:64]] += 1
         if i_drop is not None and i_drop < len(row):
             if row[i_drop].strip() == "1":
                 dropped += 1
@@ -238,10 +252,13 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     if skipped > 1:
         notes.append(f"{skipped} rows without a usable frame time were skipped.")
 
+    elapsed, start = _elapsed_seconds(frame_times, times)
     return FrameData(
         application=chosen_app,
         frame_times_ms=frame_times,
-        elapsed_s=_elapsed_seconds(frame_times, times),
+        elapsed_s=elapsed,
+        start_s=start,
+        present_modes=dict(modes) if i_mode is not None else None,
         gpu_busy_ms=gpu_busy if len(gpu_busy) == len(frame_times) else None,
         cpu_busy_ms=cpu_busy if len(cpu_busy) == len(frame_times) else None,
         dropped_frames=dropped if dropped_known else None,
@@ -269,12 +286,17 @@ def _choose_application(
     return max(pool, key=lambda a: pool[a])
 
 
-def _elapsed_seconds(frame_times_ms: list[float], times: list[float | None]) -> list[float]:
-    """Elapsed time of each frame, in seconds from the first frame.
+def _elapsed_seconds(
+    frame_times_ms: list[float], times: list[float | None]
+) -> tuple[list[float], float | None]:
+    """When each frame was presented, in seconds from the first frame, and
+    the first frame's own timestamp in seconds (None when not known).
 
-    The timestamp column is used only when it is complete, increasing, and
-    agrees with the frame times (as seconds or as milliseconds). Otherwise the
-    frame times are summed, which is always self-consistent.
+    A frame's time is the moment it was presented, so its frame time is the
+    gap that ends there. The timestamp column is used only when it is
+    complete, increasing, and agrees with the frame times (as seconds or as
+    milliseconds). Otherwise the frame times are summed, which is always
+    self-consistent.
     """
     total_s = sum(frame_times_ms) / 1000.0
     n = len(frame_times_ms)
@@ -287,13 +309,14 @@ def _elapsed_seconds(frame_times_ms: list[float], times: list[float | None]) -> 
             for scale in (1.0, 0.001):  # column in seconds, or in milliseconds
                 if expected > 0 and abs(span * scale - expected) <= 0.2 * expected + 0.05:
                     start = ts[0]
-                    return [(t - start) * scale for t in ts]
+                    return [(t - start) * scale for t in ts], start * scale
     elapsed: list[float] = []
     running = 0.0
-    for ft in frame_times_ms:
+    for i, ft in enumerate(frame_times_ms):
+        if i:
+            running += ft / 1000.0
         elapsed.append(running)
-        running += ft / 1000.0
-    return elapsed
+    return elapsed, None
 
 
 # --------------------------------------------------------------------- stats
@@ -394,7 +417,8 @@ class FrameStats:
     long_gap_count: int = 0
     long_gap_total_s: float = 0.0
     long_gap_longest_ms: float = 0.0
-    long_gap_at_s: list[float] = field(default_factory=list)  # seconds from the first frame
+    # When each long gap ended (its frame was presented), from the first frame.
+    long_gap_at_s: list[float] = field(default_factory=list)
     long_gap_ms_list: list[float] = field(default_factory=list)
     frames_end_s: float = 0.0  # when the last frame was presented, from the first frame
 
@@ -472,6 +496,5 @@ def compute_frame_stats(data: FrameData, thresholds: Thresholds | None = None) -
         long_gap_longest_ms=max((all_ft[i] for i in long_idx), default=0.0),
         long_gap_at_s=[data.elapsed_s[i] for i in long_idx if i < len(data.elapsed_s)],
         long_gap_ms_list=[all_ft[i] for i in long_idx],
-        frames_end_s=(data.elapsed_s[-1] if data.elapsed_s else 0.0)
-        + (all_ft[-1] / 1000.0 if all_ft else 0.0),
+        frames_end_s=data.elapsed_s[-1] if data.elapsed_s else 0.0,
     )

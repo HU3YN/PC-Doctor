@@ -23,7 +23,8 @@ A rule answers one of three ways, and the dashboard shows which:
 | `memory.diagnostic_failed` | Memory (RAM) | Windows Memory Diagnostic found bad memory. | a Windows Memory Diagnostic result in the event log |
 | `cpu.firmware_speed_limit` | Processor | The firmware is holding the processor below full speed. | the Windows event log |
 | `performance.stutter` | Performance | Uneven frame times: spikes, hitches, or 1% lows far below the average. Frames over 1 second are left out of these numbers and reported separately; the text also says when frames stop well before the capture ends. | a PresentMon capture |
-| `performance.long_freezes` | Performance | Gaps of more than 1 second between frames: an alt-tab, a loading screen or pause menu, or a real freeze. Only raised when the stutter rule did not already report them. | a PresentMon capture |
+| `performance.long_freezes` | Performance | Gaps of more than 1 second between frames that were not alt-tabs: a loading screen or pause menu, or a real freeze. A warning only when the collector saw the game in the foreground through the gap; otherwise information. Gaps while another window had the foreground are left out (see "Long gaps and alt-tabs" below). | a PresentMon capture; the `game_foreground` column of sensors.csv to tell alt-tabs apart |
+| `performance.composed_presentation` | Performance | 80% or more of the game's frames went through Windows' desktop compositor (PresentMon `PresentMode` starting with "Composed:"): windowed, or borderless without independent flip. Some added input lag; a setting, not a fault (info only). | the PresentMode column of a PresentMon capture |
 | `performance.gpu_limited` | Performance | The graphics card is the limit on frame rate (normal in most games). | GPU load from sensors, or GPU busy time from PresentMon |
 | `performance.cpu_limited` | Performance | The processor is the limit on frame rate while the graphics card waits. | GPU and CPU load from sensors |
 | `storage.disk_unhealthy` | Storage (SSD / HDD) | Windows reports a disk as unhealthy, or the disk has uncorrectable errors. | disk health from the collector |
@@ -45,6 +46,35 @@ A rule answers one of three ways, and the dashboard shows which:
 | `thermal.gpu_hot` | Thermal / cooling | The graphics card runs too hot under load. | GPU temperature from sensors |
 | `thermal.gpu_throttling` | Thermal / cooling | The graphics card cuts its clock speed when it gets hot. | GPU temperature, clock speed and load from sensors |
 | `thermal.shutdown` | Thermal / cooling | Windows shut the PC down because a temperature sensor hit its critical limit. | the Windows event log |
+
+## Long gaps and alt-tabs
+
+A gap of more than a second between frames is what an alt-tab looks like, and
+also what a real freeze looks like. On the owner's GTA V capture (2026-11-29)
+all four 1.9-2.6 s gaps were alt-tabs, so an unexplained gap is no longer a
+warning.
+
+- **Clock.** PresentMon and the sensor log share no clock. Both start with the
+  capture, and PresentMon's timestamp column counts from when it started
+  recording, so the first frame's timestamp is taken as its time into the
+  capture (the same clock as `elapsed_s` in sensors.csv). On the GTA V capture
+  each gap lines up with sensor samples where the GPU load drops to 0-2%. To
+  allow for a couple of seconds of offset, each gap is checked with 2 s of
+  slack on both sides.
+- **With the `game_foreground` column** (newer collectors, one flag per 1 s
+  sample): any sample in that window where another window had the foreground
+  makes the gap an alt-tab, and it is not counted as a freeze. A gap where every
+  sample says the game had the foreground is a likely freeze and raises a
+  **warning** naming only those gaps. If every gap was an alt-tab the rule
+  passes and the report gets a short note instead (or the stutter finding
+  mentions them, when it fires).
+- **Without the column** (older runs), or with unknown samples: the same
+  hedged text as before, at **info** severity. The real case shows an
+  ambiguous gap is usually an alt-tab, so it should not turn the verdict to
+  "warning" on its own; the warning is kept for when the record proves the game
+  was on screen.
+- Gap times and "frames start / stop at" are given on the capture clock, and
+  the frame-time chart is shifted onto the same clock as the sensor charts.
 
 ## Severity
 
@@ -69,7 +99,8 @@ captures, recording the score before and after each change.
 | Hitch | a spike of 100 ms or more | Clearly felt as a freeze |
 | Stutter warning | 4+ spikes a minute, or 1% low under 45% of the average | Judged without the long gaps below |
 | Long gap | a frame of more than 1 second | Usually an alt-tab, loading screen or pause menu, but can be a real freeze; reported with count, total, longest and times, never counted into the 1% low |
-| Frames stopped early | last frame 15+ seconds before the capture ended | The game was closed or in the background; said in the finding text |
+| Frames stopped early | last frame 15+ seconds before the capture ended (or first frame 15+ seconds after it began) | The game was closed or in the background; said in the finding text, and "you switched away" when the foreground record shows another window |
+| Composed frames | 80%+ of the frames with a known PresentMode are "Composed: ..." | "Hardware Composed: Independent Flip" (a multiplane overlay) does not count; "Other" and empty values are left out |
 | GPU-limited | median GPU load 95%+ | |
 | CPU-limited | median GPU load under 85% while the busiest core is 85%+ | The GPU is waiting |
 | CPU hot | peak 90 °C+, or 85 °C+ for a quarter of the run; critical at 100 °C | Many CPUs throttle at 95-100 °C. Recent Ryzen and high-end Core chips run into the 90s by design, so this is read together with the throttling rule |

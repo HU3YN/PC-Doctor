@@ -126,10 +126,22 @@ def test_elapsed_time_uses_the_timestamp_column_in_seconds_or_milliseconds():
     assert millis.elapsed_s == pytest.approx([0, 0.01, 0.02, 0.03, 0.04])
 
 
+def test_first_frame_time_and_present_modes_are_kept():
+    header = DEFAULT_2X.replace("TimeInSeconds", "TimeInMs") + ",PresentMode"
+    rows = [f"g.exe,1,0xA,{45000 + i * 10.0},10.0,8,4,12,Composed: Flip" for i in range(4)]
+    rows.append("g.exe,1,0xA,45040,10.0,8,4,12,Hardware: Independent Flip")
+    data = parse_presentmon_csv(csv_text(header, rows))
+    assert data.start_s == pytest.approx(45.0)
+    assert data.present_modes == {"Composed: Flip": 4, "Hardware: Independent Flip": 1}
+    plain = parse_presentmon_csv(csv_text(DEFAULT_2X, rows_for("g.exe", 5)))
+    assert plain.present_modes is None
+
+
 def test_elapsed_time_falls_back_to_summing_when_the_timestamps_make_no_sense():
     rows = [f"g.exe,1,0xA,{9999 - i},10.0,8,4,12" for i in range(4)]  # going backwards
     data = parse_presentmon_csv(csv_text(DEFAULT_2X, rows))
     assert data.elapsed_s == pytest.approx([0, 0.01, 0.02, 0.03])
+    assert data.start_s is None
 
 
 def test_percentile_interpolates():

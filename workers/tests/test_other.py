@@ -87,6 +87,19 @@ def test_sensor_csv_parsing(tmp_path):
     assert stats["cpu_temp_c"]["max"] == 56.5 and stats["cpu_temp_c"]["unit"] == "°C"
 
 
+def test_sensor_csv_reads_the_game_foreground_flag(tmp_path):
+    path = tmp_path / "sensors.csv"
+    path.write_text(
+        "elapsed_s,gpu_load_pct,game_foreground\n0,90,1\n1,5,0\n2,90,\n3,90,yes\n",
+        encoding="utf-8",
+    )
+    assert parse_sensors_csv(path).foreground == [True, False, None, None]
+    path.write_text("elapsed_s,gpu_load_pct,game_foreground\n0,90,\n1,90,\n")
+    assert parse_sensors_csv(path).foreground is None  # never known: as if missing
+    path.write_text("elapsed_s,gpu_load_pct\n0,90\n")
+    assert parse_sensors_csv(path).foreground is None
+
+
 # ----------------------------------------------------------------- series
 
 

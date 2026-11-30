@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .sensors import SENSOR_COLUMNS
+from .sensors import FOREGROUND_COLUMN, SENSOR_COLUMNS
 
 BASE_TIME = datetime(2026, 11, 1, 18, 0, 0, tzinfo=UTC)
 GB = 1024**3
@@ -301,18 +301,33 @@ def _frames_csv(
     spike_ms: tuple[float, float] = (45.0, 140.0),
     gpu_busy_share: float = 0.92,
     app: str = "SampleGame.exe",
+    start_s: float = 0.0,
+    gaps: tuple[tuple[float, float], ...] = (),
+    present_mode: str = "Hardware: Independent Flip",
 ) -> str:
-    """A PresentMon-style CSV. ``fps`` gives the target frame rate at time t."""
+    """A PresentMon-style CSV. ``fps`` gives the target frame rate at time t.
+
+    Frames run from ``start_s`` to ``seconds`` into the capture (the time
+    column counts from the capture start, as PresentMon's does from when it
+    started recording). ``gaps`` are (time, milliseconds): no frame for that
+    long from that time on, as after an alt-tab or a freeze.
+    """
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(PRESENTMON_HEADER)
-    t = 0.0
-    next_spike = rng.uniform(0.5, 1.5) * spike_every_s if spike_every_s else math.inf
+    t = start_s
+    pending = sorted(gaps)
+    next_spike = t + rng.uniform(0.5, 1.5) * spike_every_s if spike_every_s else math.inf
     while t < seconds:
         frame_ms = 1000.0 / fps(t) * math.exp(rng.gauss(0.0, jitter))
         if t >= next_spike:
             frame_ms = rng.uniform(*spike_ms)
             next_spike = t + rng.uniform(0.4, 1.6) * (spike_every_s or 1.0)
+        if pending and t >= pending[0][0]:
+            frame_ms = pending.pop(0)[1]
+        # A row is written when its frame is presented: the time column is
+        # the end of the frame time, as in PresentMon.
+        t += frame_ms / 1000.0
         gpu_busy = frame_ms * min(0.99, gpu_busy_share * rng.uniform(0.97, 1.03))
         cpu_busy = frame_ms * rng.uniform(0.35, 0.55)
         writer.writerow(
@@ -324,7 +339,7 @@ def _frames_csv(
                 0,
                 512,
                 1,
-                "Hardware: Independent Flip",
+                present_mode,
                 f"{t:.6f}",
                 f"{frame_ms:.4f}",
                 f"{frame_ms:.4f}",
@@ -342,18 +357,28 @@ def _frames_csv(
                 f"{frame_ms - gpu_busy:.4f}",
             ]
         )
-        t += frame_ms / 1000.0
     return out.getvalue()
 
 
-def _sensors_csv(seconds: int, sample: Callable[[int], dict[str, float]]) -> str:
+def _sensors_csv(
+    seconds: int,
+    sample: Callable[[int], dict[str, float]],
+    foreground: Callable[[int], int | None] | None = None,
+) -> str:
+    """``foreground`` gives the game_foreground flag per second (1, 0 or None
+    for unknown); without it the column is left out, as older collectors do."""
     out = io.StringIO()
     columns = ["elapsed_s", *SENSOR_COLUMNS]
+    if foreground is not None:
+        columns.append(FOREGROUND_COLUMN)
     writer = csv.DictWriter(out, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     for second in range(seconds):
         row = {key: f"{value:.1f}" for key, value in sample(second).items()}
         row["elapsed_s"] = str(second)
+        if foreground is not None:
+            flag = foreground(second)
+            row[FOREGROUND_COLUMN] = "" if flag is None else str(flag)
         writer.writerow(row)
     return out.getvalue()
 
@@ -793,6 +818,56 @@ def tired_laptop(seed: int = 8) -> SampleRun:
             [_disk("SKHynix_HFS512GDE9X081N", size_gb=476, wear=31, hours=9800)],
             [_volume("C", 475, 96, True)],
         ),
+    )
+
+
+def gap_capture(
+    *,
+    seconds: int = 300,
+    frames_from_s: float = 0.0,
+    frames_until_s: float | None = None,
+    gaps: tuple[tuple[float, float], ...] = (),
+    foreground: Callable[[int], int | None] | None = None,
+    present_mode: str = "Hardware: Independent Flip",
+    seed: int = 11,
+) -> SampleRun:
+    """A smooth 60 FPS capture with long gaps in the frames, for the
+    long-gap, alt-tab and presentation tests. Not one of SCENARIOS.
+
+    ``foreground`` gives the game_foreground flag per second (None leaves the
+    column out, as older collectors did).
+    """
+    rng = random.Random(seed)
+
+    def sample(s: int) -> dict[str, float]:
+        return {
+            "cpu_load_pct": 30 + rng.uniform(-3, 3),
+            "cpu_core_max_load_pct": 55 + rng.uniform(-5, 5),
+            "gpu_load_pct": 70 + rng.uniform(-3, 3),
+            "ram_used_pct": 50 + rng.uniform(-1, 1),
+        }
+
+    frames = _frames_csv(
+        rng,
+        int(frames_until_s if frames_until_s is not None else seconds),
+        lambda t: 60.0,
+        jitter=0.02,
+        start_s=frames_from_s,
+        gaps=gaps,
+        present_mode=present_mode,
+    )
+    return _assemble(
+        "gap_capture",
+        "Capture with long gaps",
+        "A smooth game capture with long gaps in the frames.",
+        [],
+        mode="capture",
+        specs=_specs(),
+        events=_events(),
+        disks=_disks(),
+        frames=frames,
+        sensors=_sensors_csv(seconds, sample, foreground),
+        seconds=seconds,
     )
 
 

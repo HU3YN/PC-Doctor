@@ -88,6 +88,9 @@ class Thresholds:
     long_gap_ms: float = 1000.0
     # Frames ending this long before the capture did = the game stopped presenting.
     frames_stop_early_s: float = 15.0
+    # This share of the game's frames presented through the desktop compositor
+    # ("Composed: ..." in PresentMon) = windowed / borderless without flip.
+    composed_share: float = 0.8
     # --- bottleneck
     gpu_limited_load_pct: float = 95.0
     # Below this median GPU load, with no frame times, nothing was being played:

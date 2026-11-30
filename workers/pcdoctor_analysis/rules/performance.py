@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from statistics import median
 from typing import Any
 
@@ -34,53 +35,173 @@ def _capture_seconds(run: RunData) -> float | None:
     return None
 
 
-def _long_gap_text(stats: FrameStats) -> str:
-    """One honest sentence about frames over Thresholds.long_gap_ms. Empty if none."""
-    if not stats.long_gap_count:
-        return ""
-    lengths = [ms / 1000.0 for ms in stats.long_gap_ms_list]
+# How far either side of a gap to look at the foreground flag, in seconds.
+# The frame and sensor clocks both start at the capture start (see
+# frames_offset_s), but not to the millisecond; this absorbs an offset of a
+# couple of seconds and the 1-second sampling.
+_FOREGROUND_SLACK_S = 2.0
+
+
+def frames_offset_s(run: RunData) -> float:
+    """Seconds from the capture start to the first analysed frame.
+
+    There is no shared clock between PresentMon and the sensor log. Both are
+    started together by the collector, and PresentMon's timestamp column
+    (TimeInSeconds / TimeInMs) counts from when it started recording, so the
+    first frame's timestamp is taken as its time into the capture, the same
+    clock as sensors.csv's elapsed_s. On the owner's GTA V capture this lines
+    up: each of the four long gaps sits on 1-2 sensor samples where the GPU
+    load drops to 0-2%. Without a timestamp, or when the number does not fit
+    in the capture, the frames are assumed to start with the capture (0).
+    """
+    frames = run.frames
+    if frames is None or frames.start_s is None or frames.start_s < 0:
+        return 0.0
+    total = _capture_seconds(run)
+    span = frames.elapsed_s[-1] if frames.elapsed_s else 0.0
+    if total is not None and frames.start_s + span > total + 2 * _FOREGROUND_SLACK_S:
+        return 0.0
+    return frames.start_s
+
+
+def _foreground_in(run: RunData, low: float, high: float) -> str:
+    """Whether the game had the foreground window between two capture times.
+
+    "away" when any sample says another window had it, "on_screen" when every
+    sample in the window says the game had it, "unknown" otherwise (an older
+    collector without the column, or no samples there).
+    """
+    sensors = run.sensors
+    flags = sensors.foreground if sensors is not None else None
+    if not flags:
+        return "unknown"
+    seen = [f for t, f in zip(sensors.elapsed_s, flags, strict=False) if low <= t <= high]
+    if any(f is False for f in seen):
+        return "away"
+    if seen and all(f is True for f in seen):
+        return "on_screen"
+    return "unknown"
+
+
+def _has_foreground(run: RunData) -> bool:
+    return run.sensors is not None and bool(run.sensors.foreground)
+
+
+@dataclass
+class _Gap:
+    start_s: float  # time into the capture
+    length_s: float
+    where: str  # "on_screen" | "away" | "unknown", see _foreground_in
+
+
+def _gaps(run: RunData, stats: FrameStats) -> list[_Gap]:
+    offset = frames_offset_s(run)
+    out = []
+    for ended, ms in zip(stats.long_gap_at_s, stats.long_gap_ms_list, strict=False):
+        end = offset + ended
+        start = end - ms / 1000.0
+        where = _foreground_in(run, start - _FOREGROUND_SLACK_S, end + _FOREGROUND_SLACK_S)
+        out.append(_Gap(start, ms / 1000.0, where))
+    return out
+
+
+def _describe(gaps: list[_Gap]) -> str:
+    """ "4 gaps of 1.9 to 2.6 s, at 2:30, 4:20, 4:35 and 4:44" """
+    lengths = [g.length_s for g in gaps]
     low, high = min(lengths), max(lengths)
-    if stats.long_gap_count == 1:
+    if len(gaps) == 1:
         size = f"one gap of {high:.1f} s"
     elif round(low) == round(high):
-        size = f"{stats.long_gap_count} gaps of about {round(high):.0f} s"
+        size = f"{len(gaps)} gaps of about {round(high):.0f} s"
     else:
-        size = f"{stats.long_gap_count} gaps of {low:.1f} to {high:.1f} s"
-    shown = [_clock(x) for x in stats.long_gap_at_s[:8]]
-    if len(stats.long_gap_at_s) > 8:
-        shown.append(f"{len(stats.long_gap_at_s) - 8} more")
-    where = f", at {_join(shown)}" if shown else ""
-    return (
-        f"Also: {size}{where} - an alt-tab, a loading screen or a pause menu looks like this, "
-        "and so does a real freeze; if the game froze then, that is the bigger problem. "
-        "These are left out of the numbers above."
-    )
+        size = f"{len(gaps)} gaps of {low:.1f} to {high:.1f} s"
+    shown = [_clock(g.start_s) for g in gaps[:8]]
+    if len(gaps) > 8:
+        shown.append(f"{len(gaps) - 8} more")
+    return f"{size}, at {_join(shown)}"
 
 
-def _stopped_text(run: RunData, stats: FrameStats, t: Thresholds) -> str:
-    """Notes that the game stopped presenting well before the capture ended."""
+def _gap_sentences(gaps: list[_Gap]) -> list[str]:
+    """One sentence per kind of gap, likely freezes first. Empty if none."""
+    on = [g for g in gaps if g.where == "on_screen"]
+    unknown = [g for g in gaps if g.where == "unknown"]
+    away = [g for g in gaps if g.where == "away"]
+    out = []
+    if on:
+        out.append(
+            f"{_describe(on)}, while the game was on screen (it had the foreground window), "
+            "so this was likely a real freeze rather than an alt-tab - though a loading screen "
+            "can look the same."
+        )
+    if unknown:
+        out.append(
+            f"{_describe(unknown)} - an alt-tab, a loading screen or a pause menu looks like "
+            "this, and so does a real freeze; if the game froze then, that is the bigger problem."
+        )
+    if away:
+        out.append(
+            f"{_describe(away)}, while another window had the foreground (an alt-tab), so "
+            f"{'it is' if len(away) == 1 else 'they are'} not counted as a freeze."
+        )
+    return [x[0].upper() + x[1:] for x in out]
+
+
+def _edge_text(run: RunData, stats: FrameStats, t: Thresholds) -> list[str]:
+    """Says when frames start well after the capture began, or stop well before
+    it ended, and - when the collector recorded it - whether another window
+    had the foreground then."""
+    out: list[str] = []
+    offset = frames_offset_s(run)
+    if offset >= t.frames_stop_early_s:
+        if _foreground_in(run, 0.0, offset) == "away":
+            why = "another window had the foreground before that"
+        else:
+            why = (
+                f"for the first {offset:.0f} s the game was not drawing (not started yet, "
+                "loading, or in the background)"
+            )
+        out.append(f"Frames start only at {_clock(offset)} - {why}.")
     total = _capture_seconds(run)
     if total is None or stats.frames_end_s <= 0:
-        return ""
-    left = total - stats.frames_end_s
+        return out
+    end = offset + stats.frames_end_s
+    left = total - end
     if left < t.frames_stop_early_s:
-        return ""
-    return (
-        f"Frames stop at {_clock(stats.frames_end_s)} - the game was closed or in the "
-        f"background for the last {left:.0f} s."
-    )
+        return out
+    after = _foreground_in(run, end, total)
+    if after == "away":
+        why = f"you switched away from the game for the last {left:.0f} s"
+    elif after == "on_screen" and _foreground_in(run, end + _FOREGROUND_SLACK_S, total) == (
+        "on_screen"
+    ):
+        why = (
+            f"the game still had the foreground for the last {left:.0f} s but drew no new "
+            "frames, so it may have hung (or showed a still screen)"
+        )
+    else:
+        why = f"the game was closed or in the background for the last {left:.0f} s"
+    out.append(f"Frames stop at {_clock(end)} - {why}.")
+    return out
 
 
 def _gap_evidence(run: RunData, stats: FrameStats, t: Thresholds) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if stats.long_gap_count:
+        gaps = _gaps(run, stats)
         out["long_gap_count"] = stats.long_gap_count
         out["long_gap_total_s"] = round(stats.long_gap_total_s, 1)
         out["long_gap_longest_s"] = round(stats.long_gap_longest_ms / 1000.0, 1)
-        out["long_gap_at_s"] = [round(x, 1) for x in stats.long_gap_at_s]
+        out["long_gap_at_s"] = [round(g.start_s, 1) for g in gaps]
+        if _has_foreground(run):
+            out["long_gap_on_screen_count"] = sum(g.where == "on_screen" for g in gaps)
+            out["long_gap_alt_tab_count"] = sum(g.where == "away" for g in gaps)
+    offset = frames_offset_s(run)
+    if offset >= t.frames_stop_early_s:
+        out["frames_start_s"] = round(offset, 1)
     total = _capture_seconds(run)
-    if total is not None and total - stats.frames_end_s >= t.frames_stop_early_s:
-        out["frames_end_s"] = round(stats.frames_end_s, 1)
+    end = offset + stats.frames_end_s
+    if total is not None and total - end >= t.frames_stop_early_s:
+        out["frames_end_s"] = round(end, 1)
         out["capture_s"] = round(total, 1)
     return out
 
@@ -123,9 +244,13 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
             f"the worst frame took {stats.frame_time_max_ms:.0f} ms."
         )
     parts.append("That is what the player feels as stutter, even when the FPS counter looks fine.")
-    for extra in (_long_gap_text(stats), _stopped_text(run, stats, t)):
-        if extra:
-            parts.append(extra)
+    gaps = _gaps(run, stats)
+    if gaps:
+        sentences = _gap_sentences(gaps)
+        sentences[0] = "Also: " + sentences[0][0].lower() + sentences[0][1:]
+        parts.extend(sentences)
+        parts.append("These are left out of the numbers above.")
+    parts.extend(_edge_text(run, stats, t))
 
     checks = [
         "Look at the other findings first: full RAM or VRAM, overheating, a single RAM stick "
@@ -135,7 +260,7 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
         "Make sure the game is on an SSD and the drive is healthy and not nearly full.",
         "Update the GPU driver and chipset driver; turn XMP/EXPO on if RAM runs at default speed.",
     ]
-    if stats.long_gap_count:
+    if any(g.where == "unknown" for g in gaps):
         checks.append(_FREEZE_CHECKS[0])
     return [
         Finding(
@@ -167,53 +292,171 @@ _FREEZE_CHECKS = [
     "If the game really froze: check the drive the game is on (health, free space) and how "
     "much RAM was in use at those moments.",
 ]
+_ON_SCREEN_CHECKS = [
+    "Think back to those times: if a loading screen was showing, this is harmless.",
+    "Otherwise treat it as a freeze: check the drive the game is on (health, free space), "
+    "how much RAM was in use then, and the other findings.",
+    "Play the same part again and see whether it freezes at the same spot.",
+]
+
+
+def long_gap_note(run: RunData, t: Thresholds) -> str | None:
+    """A short note for the report when every long gap was an alt-tab, so
+    performance.long_freezes stays quiet but the reader still learns why the
+    frames had holes. None otherwise (or when the stutter finding says it)."""
+    if run.frames is None:
+        return None
+    stats = compute_frame_stats(run.frames, t)
+    gaps = _gaps(run, stats)
+    if not gaps or any(g.where != "away" for g in gaps):
+        return None
+    if stats.enough_frames and _stutters(stats, t):
+        return None  # the stutter finding already says it
+    return " ".join(
+        [
+            "The frames had "
+            + _describe(gaps)
+            + ", each while another window had the foreground (alt-tabs), so they are not "
+            "counted as freezes and are left out of the frame-time numbers.",
+            *_edge_text(run, stats, t),
+        ]
+    )
 
 
 @rule(
     "performance.long_freezes",
     "performance",
     "Long gaps in the frames",
-    "Frames more than 1 second apart: an alt-tab, a loading screen or pause menu, or a real "
-    "freeze. Left out of the stutter numbers and reported here instead.",
-    "a PresentMon capture",
+    "Frames more than 1 second apart while the game was not alt-tabbed away: a loading "
+    "screen or pause menu, or a real freeze. A warning only when the game provably had the "
+    "foreground window; left out of the stutter numbers and reported here instead.",
+    "a PresentMon capture (and the foreground flag in sensors.csv to tell alt-tabs apart)",
 )
 def long_freezes(run: RunData, t: Thresholds) -> list[Finding] | None:
     if run.frames is None:
         return None
     stats = compute_frame_stats(run.frames, t)
-    if not stats.long_gap_count:
-        return []
-    if stats.enough_frames and _stutters(stats, t):
+    gaps = _gaps(run, stats)
+    on = [g for g in gaps if g.where == "on_screen"]
+    unknown = [g for g in gaps if g.where == "unknown"]
+    away = [g for g in gaps if g.where == "away"]
+    shown = on or unknown
+    if not shown:
+        return []  # no gaps, or every one was an alt-tab (see long_gap_note)
+    if not on and stats.enough_frames and _stutters(stats, t):
         return []  # performance.stutter already carries the gaps in its text
-    text = _long_gap_text(stats).removeprefix("Also: ")
-    head = text[0].upper() + text[1:]
-    parts = [head.replace(" These are left out of the numbers above.", "")]
+    parts = _gap_sentences(shown)
+    if on and unknown:
+        parts.append(
+            f"{len(unknown)} more gap(s) could not be matched to the foreground record "
+            "(left out here)."
+        )
+    if away:
+        parts.append(
+            f"{len(away)} other gap(s) came while another window had the foreground "
+            "(alt-tabs, not counted)."
+        )
     if stats.enough_frames:
         # "Smooth" only when the slowest 1% is close to the average; the
         # owner's GTA V capture had 61 FPS average but 31 for the slowest 1%.
         smooth = stats.avg_fps > 0 and stats.fps_1pct_low >= 0.8 * stats.avg_fps
         parts.append(
-            ("Without them the frames were smooth: " if smooth else "Without them: ")
+            ("Without the gaps the frames were smooth: " if smooth else "Without the gaps: ")
             + f"{stats.avg_fps:.0f} FPS average, {stats.fps_1pct_low:.0f} FPS for the slowest 1%."
         )
-    stopped = _stopped_text(run, stats, t)
-    if stopped:
-        parts.append(stopped)
-    count = stats.long_gap_count
+    parts.extend(_edge_text(run, stats, t))
+    count = len(shown)
+    longest = max(g.length_s for g in shown)
+    if on:
+        # The collector saw the game in the foreground through the gap: an
+        # alt-tab is ruled out, so this is a likely freeze.
+        severity = Severity.WARNING
+        title = (
+            f"{count} likely freeze{'s' if count != 1 else ''} with the game on screen "
+            f"(longest {longest:.1f} s)"
+        )
+        checks = list(_ON_SCREEN_CHECKS)
+    else:
+        # Not known whether the game was on screen. On the owner's real
+        # capture every such gap was an alt-tab, so this is information,
+        # not a warning.
+        severity = Severity.INFO
+        title = (
+            f"{count} long gap{'s' if count != 1 else ''} in the frames (longest {longest:.1f} s)"
+        )
+        checks = list(_FREEZE_CHECKS)
     return [
         Finding(
             code="performance.long_freezes",
             category="performance",
-            severity=Severity.WARNING,
-            title=f"{count} long gap{'s' if count != 1 else ''} in the frames "
-            f"(longest {stats.long_gap_longest_ms / 1000.0:.1f} s)",
+            severity=severity,
+            title=title,
             summary=" ".join(parts),
-            next_checks=list(_FREEZE_CHECKS),
+            next_checks=checks,
             evidence={
                 "application": stats.application,
                 "avg_fps": round(stats.avg_fps, 1),
                 "fps_1pct_low": round(stats.fps_1pct_low, 1),
+                "freeze_at_s": [round(g.start_s, 1) for g in on],
                 **_gap_evidence(run, stats, t),
+            },
+        )
+    ]
+
+
+_COMPOSED_PREFIX = "composed"
+# Values PresentMon writes that say nothing about the path the frames took.
+_UNKNOWN_MODES = frozenset({"", "na", "other", "unknown"})
+
+
+@rule(
+    "performance.composed_presentation",
+    "performance",
+    "Frames through the desktop compositor",
+    "Most of the game's frames went through Windows' desktop compositor (windowed or "
+    "borderless without independent flip), which adds some input lag.",
+    "the PresentMode column of a PresentMon capture",
+)
+def composed_presentation(run: RunData, t: Thresholds) -> list[Finding] | None:
+    frames = run.frames
+    if frames is None or frames.present_modes is None:
+        return None
+    known = {m: n for m, n in frames.present_modes.items() if m.lower() not in _UNKNOWN_MODES}
+    total = sum(known.values())
+    if total < t.min_frames_for_stats:
+        return None
+    # "Composed: Flip", "Composed: Copy with GPU GDI", "Composed: Copy with CPU
+    # GDI", "Composed: Composition Atlas". "Hardware Composed: Independent
+    # Flip" (a multiplane overlay) starts with "Hardware" and is not counted.
+    composed = {m: n for m, n in known.items() if m.lower().startswith(_COMPOSED_PREFIX)}
+    share = sum(composed.values()) / total
+    if share < t.composed_share:
+        return []
+    main = max(composed, key=lambda m: composed[m])
+    return [
+        Finding(
+            code="performance.composed_presentation",
+            category="performance",
+            severity=Severity.INFO,
+            title=f'The game\'s frames went through the Windows compositor ({share:.0%} "{main}")',
+            summary=(
+                f"PresentMon saw {share:.0%} of {frames.application or 'the game'}'s frames "
+                f'presented as "{main}": they went through Windows\' desktop compositor '
+                "instead of straight to the screen. That usually means the game ran in a "
+                "window, or borderless without independent flip. It likely adds some input lag "
+                "and can limit frame pacing; it is a setting, not a fault."
+            ),
+            next_checks=[
+                "Use exclusive fullscreen in the game's settings, or borderless fullscreen.",
+                'Keep "Optimizations for windowed games" on: Settings > System > Display > '
+                "Graphics > Default graphics settings.",
+                "Close overlays (recording, chat, performance overlays) - they can stop the "
+                "game from getting independent flip.",
+            ],
+            evidence={
+                "application": frames.application,
+                "composed_share_pct": round(share * 100.0, 1),
+                "present_modes": dict(sorted(known.items(), key=lambda kv: -kv[1])[:6]),
             },
         )
     ]

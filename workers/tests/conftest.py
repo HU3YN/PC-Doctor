@@ -10,10 +10,11 @@ from pcdoctor_analysis.sensors import SensorData
 
 
 def make_frames(frame_times: list[float], **kwargs: Any) -> FrameData:
-    elapsed, running = [], 0.0
-    for ft in frame_times:
+    elapsed, running = [], 0.0  # when each frame was presented, from the first one
+    for i, ft in enumerate(frame_times):
+        if i:
+            running += ft / 1000.0
         elapsed.append(running)
-        running += ft / 1000.0
     return FrameData(
         application="game.exe", frame_times_ms=frame_times, elapsed_s=elapsed, **kwargs
     )

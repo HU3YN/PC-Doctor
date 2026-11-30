@@ -99,17 +99,21 @@ def analyze_run(run: RunData, thresholds: Thresholds | None = None) -> AnalysisR
     findings, checks, errors = run_rules(run, thresholds)
     notes = list(run.notes) + errors
 
+    from .rules.performance import frames_offset_s, idle_capture, long_gap_note
+
     frame_stats = None
     series: dict[str, Any] = {}
     if run.frames is not None:
         stats = compute_frame_stats(run.frames, thresholds)
         frame_stats = stats.to_dict()
-        series["frames"] = frame_series(run.frames)
+        series["frames"] = frame_series(run.frames, offset_s=frames_offset_s(run))
         if not stats.enough_frames:
             notes.append(
                 f"Only {stats.frames} frames were captured, too few to judge stutter reliably."
             )
-    from .rules.performance import idle_capture
+        gap_note = long_gap_note(run, thresholds)
+        if gap_note:
+            notes.append(gap_note)
 
     idle = idle_capture(run, thresholds)
     if idle is not None:

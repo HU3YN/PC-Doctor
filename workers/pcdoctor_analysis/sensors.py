@@ -53,11 +53,20 @@ VALID_RANGES: dict[str, tuple[float, float]] = {
 }
 
 
+# Not a number but a flag: 1 = the captured game had the foreground window
+# at that sample, 0 = another window did, empty = unknown. Older collectors
+# do not write it.
+FOREGROUND_COLUMN = "game_foreground"
+
+
 @dataclass
 class SensorData:
     elapsed_s: list[float]
     series: dict[str, list[float | None]]  # column -> one value per sample
     notes: list[str] = field(default_factory=list)
+    # One entry per sample: True / False / None (unknown). None as a whole
+    # when the column is missing or never has a value.
+    foreground: list[bool | None] | None = None
 
     def values(self, column: str) -> list[float]:
         """All readings of a column, without the gaps."""
@@ -96,8 +105,18 @@ def parse_sensors_csv(path: str | Path) -> SensorData:
         raise ValueError(f"the file is damaged: {error}") from None
 
 
+def _flag(text: str | None) -> bool | None:
+    value = _number(text)
+    if value == 1:
+        return True
+    if value == 0:
+        return False
+    return None
+
+
 def _parse_sensors(path: str | Path) -> SensorData:
     elapsed: list[float] = []
+    foreground: list[bool | None] = []
     series: dict[str, list[float | None]] = {}
     dropped: dict[str, int] = {}
     with open(path, newline="", encoding="utf-8-sig", errors="replace") as handle:
@@ -106,12 +125,15 @@ def _parse_sensors(path: str | Path) -> SensorData:
         # A column named twice is read once (DictReader keeps one value
         # per name), so every series has one value per sample.
         known = list(dict.fromkeys(f for f in fields if f in SENSOR_COLUMNS))
+        has_foreground = FOREGROUND_COLUMN in fields
         for column in known:
             series[column] = []
         for row_number, row in enumerate(reader):
             row = {(k or "").strip(): v for k, v in row.items()}
             t = _number(row.get("elapsed_s"))
             elapsed.append(t if t is not None else float(row_number))
+            if has_foreground:
+                foreground.append(_flag(row.get(FOREGROUND_COLUMN)))
             for column in known:
                 value = _number(row.get(column))
                 if value is not None:
@@ -126,7 +148,12 @@ def _parse_sensors(path: str | Path) -> SensorData:
     ]
     # Drop columns that never had a reading so "has data" checks stay simple.
     series = {c: v for c, v in series.items() if any(x is not None for x in v)}
-    return SensorData(elapsed_s=elapsed, series=series, notes=notes)
+    return SensorData(
+        elapsed_s=elapsed,
+        series=series,
+        notes=notes,
+        foreground=foreground if any(f is not None for f in foreground) else None,
+    )
 
 
 def summarize(data: SensorData) -> dict[str, dict[str, Any]]:

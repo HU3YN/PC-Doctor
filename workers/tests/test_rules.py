@@ -36,7 +36,7 @@ def one(findings):
 def test_rule_codes_are_unique_and_namespaced():
     rules = all_rules()
     codes = [r.code for r in rules]
-    assert len(codes) == len(set(codes)) >= 31
+    assert len(codes) == len(set(codes)) >= 32
     assert all("." in code for code in codes)
     from pcdoctor_analysis.model import CATEGORIES
 
@@ -802,7 +802,8 @@ def test_long_gaps_are_not_counted_into_the_stutter_numbers():
     assert performance.stutter(run, T) == []
     finding = one(performance.long_freezes(run, T))
     assert finding.code == "performance.long_freezes"
-    assert finding.severity is Severity.WARNING
+    # No foreground record: could be alt-tabs, so information only.
+    assert finding.severity is Severity.INFO
     assert finding.evidence["long_gap_count"] == 4
     assert finding.evidence["long_gap_longest_s"] == 2.6
     assert finding.evidence["long_gap_total_s"] == 8.9
@@ -836,3 +837,174 @@ def test_stuttery_series_still_fires_and_no_gaps_means_no_extra_text():
     assert "long_gap_count" not in finding.evidence
     assert performance.long_freezes(run, T) == []
     assert performance.long_freezes(make_run(), T) is None
+
+
+# ------------------------------------------- alt-tabs and the foreground flag
+
+# Gaps like the owner's GTA V capture: 1.9-2.6 s, at about 2:30, 4:20, 4:35, 4:44.
+REAL_GAPS = ((150.0, 2200.0), (260.0, 1950.0), (275.0, 2180.0), (284.0, 2560.0))
+
+
+def _analyze(sample, tmp_path):
+    from pcdoctor_analysis.analyze import analyze_run_dir
+
+    return analyze_run_dir(sample.write(tmp_path / "run"))
+
+
+def _code(result, code):
+    return [f for f in result.findings if f.code == code]
+
+
+def _away_during(*spans):
+    """game_foreground per second: 0 inside any (start, end) span, else 1."""
+    return lambda s: 0 if any(a <= s <= b for a, b in spans) else 1
+
+
+def test_gaps_that_were_all_alt_tabs_are_not_freezes(tmp_path):
+    from pcdoctor_analysis import synth
+
+    spans = [(a, a + ms / 1000.0) for a, ms in REAL_GAPS]
+    sample = synth.gap_capture(gaps=REAL_GAPS, foreground=_away_during(*spans))
+    result = _analyze(sample, tmp_path)
+    assert _code(result, "performance.long_freezes") == []
+    status = {c.code: c.status for c in result.checks}
+    assert status["performance.long_freezes"] == "passed"
+    note = next(n for n in result.notes if "alt-tab" in n)
+    assert "4 gaps of 1.9 to 2.6 s, at 2:30, 4:20, 4:35 and 4:44" in note
+    assert "not counted as freezes" in note
+    assert result.verdict == "ok"
+
+
+def test_alt_tab_detection_allows_a_couple_of_seconds_of_clock_offset(tmp_path):
+    from pcdoctor_analysis import synth
+
+    # The window was switched 2 s after the frames say the gap ended.
+    sample = synth.gap_capture(gaps=((150.0, 2000.0),), foreground=_away_during((154, 154)))
+    assert _code(_analyze(sample, tmp_path), "performance.long_freezes") == []
+
+
+def test_one_gap_with_the_game_on_screen_is_a_likely_freeze(tmp_path):
+    from pcdoctor_analysis import synth
+
+    spans = [(a, a + ms / 1000.0) for a, ms in REAL_GAPS[1:]]
+    sample = synth.gap_capture(gaps=REAL_GAPS, foreground=_away_during(*spans))
+    result = _analyze(sample, tmp_path)
+    finding = one(_code(result, "performance.long_freezes"))
+    assert finding.severity is Severity.WARNING
+    assert finding.title == "1 likely freeze with the game on screen (longest 2.2 s)"
+    assert "One gap of 2.2 s, at 2:30, while the game was on screen" in finding.summary
+    assert "likely a real freeze" in finding.summary
+    assert "3 other gaps came while another window had the foreground" in finding.summary
+    assert "4:20" not in finding.summary
+    assert finding.evidence["freeze_at_s"] == [150.0]
+    assert finding.evidence["long_gap_alt_tab_count"] == 3
+    assert finding.evidence["long_gap_on_screen_count"] == 1
+    assert result.verdict == "warning"
+
+
+def test_without_the_foreground_column_gaps_stay_hedged_info(tmp_path):
+    from pcdoctor_analysis import synth
+
+    result = _analyze(synth.gap_capture(gaps=REAL_GAPS), tmp_path)
+    finding = one(_code(result, "performance.long_freezes"))
+    assert finding.severity is Severity.INFO
+    assert "an alt-tab, a loading screen or a pause menu looks like this" in finding.summary
+    assert "at 2:30, 4:20, 4:35 and 4:44" in finding.summary
+    assert "long_gap_alt_tab_count" not in finding.evidence
+    assert result.verdict == "ok"
+
+
+def test_unknown_foreground_samples_are_not_proof_of_a_freeze(tmp_path):
+    from pcdoctor_analysis import synth
+
+    flags = lambda s: None if 145 <= s <= 160 else 1  # noqa: E731
+    result = _analyze(synth.gap_capture(gaps=REAL_GAPS[:1], foreground=flags), tmp_path)
+    assert one(_code(result, "performance.long_freezes")).severity is Severity.INFO
+
+
+def test_frames_stopping_with_the_game_in_the_background_say_switched_away(tmp_path):
+    from pcdoctor_analysis import synth
+
+    sample = synth.gap_capture(
+        gaps=((100.0, 2000.0),),
+        frames_until_s=251.0,
+        foreground=lambda s: 0 if s >= 252 else 1,
+    )
+    finding = one(_code(_analyze(sample, tmp_path), "performance.long_freezes"))
+    assert finding.severity is Severity.WARNING  # the 1:40 gap was on screen
+    assert "Frames stop at 4:11 - you switched away from the game for the last 49 s" in (
+        finding.summary
+    )
+    assert "closed or in the background" not in finding.summary
+
+
+def test_frames_stopping_with_every_gap_an_alt_tab_go_into_the_note(tmp_path):
+    from pcdoctor_analysis import synth
+
+    sample = synth.gap_capture(
+        gaps=((100.0, 2000.0),),
+        frames_until_s=251.0,
+        foreground=lambda s: 0 if s >= 252 or 99 <= s <= 102 else 1,
+    )
+    result = _analyze(sample, tmp_path)
+    assert _code(result, "performance.long_freezes") == []
+    note = next(n for n in result.notes if "alt-tab" in n)
+    assert "you switched away from the game for the last 49 s" in note
+
+
+def test_frames_starting_late_are_placed_on_the_capture_clock(tmp_path):
+    from pcdoctor_analysis import synth
+
+    # Like the owner's capture: the game's first frame came 45 s in.
+    sample = synth.gap_capture(gaps=REAL_GAPS, frames_from_s=45.0)
+    result = _analyze(sample, tmp_path)
+    finding = one(_code(result, "performance.long_freezes"))
+    assert "at 2:30, 4:20, 4:35 and 4:44" in finding.summary
+    assert "Frames start only at 0:45" in finding.summary
+    assert "Frames stop" not in finding.summary
+    assert finding.evidence["frames_start_s"] == pytest.approx(45.0, abs=0.1)
+    assert result.series["frames"]["t"][0] == pytest.approx(45.0, abs=0.1)
+
+
+# ------------------------------------------------------ composed presentation
+
+
+def test_composed_presentation_fires_on_mostly_composed_frames(tmp_path):
+    from pcdoctor_analysis import synth
+
+    sample = synth.gap_capture(seconds=60, present_mode="Composed: Flip")
+    result = _analyze(sample, tmp_path)
+    finding = one(_code(result, "performance.composed_presentation"))
+    assert finding.severity is Severity.INFO
+    assert '"Composed: Flip"' in finding.summary
+    assert "desktop compositor" in finding.summary
+    assert any("Optimizations for windowed games" in c for c in finding.next_checks)
+    assert finding.evidence["composed_share_pct"] == 100.0
+
+
+def test_composed_presentation_threshold_and_mode_names():
+    def run_with(modes):
+        frames = make_frames([16.0] * 400, present_modes=modes)
+        return make_run(frames=frames)
+
+    rule = performance.composed_presentation
+    assert one(rule(run_with({"Composed: Copy with GPU GDI": 320, "Hardware: Legacy Flip": 80}), T))
+    assert rule(run_with({"Composed: Flip": 310, "Hardware: Independent Flip": 90}), T) == []
+    # A multiplane overlay is not the compositor, despite the word.
+    assert rule(run_with({"Hardware Composed: Independent Flip": 400}), T) == []
+    # Unknown values do not count either way.
+    assert rule(run_with({"Other": 400}), T) is None
+
+
+def test_composed_presentation_passes_on_independent_flip(tmp_path):
+    from pcdoctor_analysis import synth
+
+    result = _analyze(synth.gap_capture(seconds=60), tmp_path)
+    assert _code(result, "performance.composed_presentation") == []
+    status = {c.code: c.status for c in result.checks}
+    assert status["performance.composed_presentation"] == "passed"
+
+
+def test_composed_presentation_needs_the_present_mode_column():
+    assert performance.composed_presentation(make_run(frames=make_frames([16.0] * 400)), T) is None
+    assert performance.composed_presentation(make_run(), T) is None
