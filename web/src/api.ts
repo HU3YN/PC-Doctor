@@ -130,6 +130,54 @@ export interface FrameStats {
   enough_frames: boolean;
 }
 
+export interface DisplayInfo {
+  adapter?: string | null;
+  resolution?: string | null;
+  refresh_hz?: number | null;
+  max_refresh_hz_at_resolution?: number | null;
+  max_refresh_hz?: number | null;
+  monitor?: string | null;
+  monitor_max_refresh_hz?: number | null;
+}
+
+export interface OverheadProcess {
+  cpu_seconds?: number | null;
+  avg_core_pct?: number | null;
+  avg_total_pct?: number | null;
+  peak_working_set_mb?: number | null;
+}
+
+/** Optional facts from the collector's manifest and specs; old runs lack them. */
+export interface CaptureFacts {
+  displays?: DisplayInfo[];
+  overhead?: {
+    seconds?: number | null;
+    logical_processors?: number | null;
+    total_avg_total_pct?: number | null;
+    collector?: OverheadProcess | null;
+    presentmon?: OverheadProcess | null;
+    temperature_reader?: OverheadProcess | null;
+  };
+  temperature_driver?: {
+    name?: string | null;
+    version?: string | null;
+    already_installed?: boolean | null;
+    asked?: boolean | null;
+    installed_by_collector?: boolean | null;
+    removed?: boolean | null;
+    files_fetched?: boolean | null;
+  };
+  load_at_start?: {
+    busy?: boolean | null;
+    gpu_load_pct?: number | null;
+    cpu_load_pct?: number | null;
+    waited_seconds?: number | null;
+    drawing_process?: string | null;
+    drawing_3d_pct?: number | null;
+  };
+  sensors_source?: string;
+}
+
 export interface RunDetail extends RunSummary {
   notes: string;
   collector_version: string;
@@ -145,6 +193,7 @@ export interface RunDetail extends RunSummary {
   has_sensors: boolean;
   similar_cases: SimilarCase[];
   work_log: WorkLogBrief[];
+  capture_facts?: CaptureFacts;
 }
 
 export interface Series {

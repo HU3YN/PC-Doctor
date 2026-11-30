@@ -111,6 +111,8 @@ class RunDetail(RunSummary):
     has_sensors: bool
     similar_cases: list[SimilarCase]
     work_log: list[WorkLogBrief]  # entries logged from this run
+    # Optional facts from the collector's manifest/specs (docs/run-format.md).
+    capture_facts: dict[str, Any] = {}
 
 
 class RunUploaded(BaseModel):

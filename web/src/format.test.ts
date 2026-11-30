@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDuration, formatEvidence, formatMinutes, formatNumber, humanizeKey, splitList } from "./format";
+import { formatDuration, formatEvidence, formatMinutes, formatNumber, hzText, humanizeKey, splitList } from "./format";
 
 describe("formatNumber", () => {
   it("keeps one decimal under 100 and none above", () => {
@@ -46,5 +46,18 @@ describe("evidence", () => {
     expect(formatEvidence(["a", "b"])).toBe("a, b");
     expect(formatEvidence(true)).toBe("yes");
     expect(formatEvidence(null)).toBe("-");
+  });
+});
+
+describe("hzText", () => {
+  it("names the rates the way people say them", () => {
+    expect(hzText(59)).toBe("60 Hz");
+    expect(hzText(119)).toBe("120 Hz");
+    expect(hzText(239)).toBe("240 Hz");
+    expect(hzText(143)).toBe("144 Hz");
+    expect(hzText(164)).toBe("165 Hz");
+    expect(hzText(60)).toBe("60 Hz");
+    expect(hzText(144)).toBe("144 Hz");
+    expect(hzText(59.94)).toBe("60 Hz");
   });
 });

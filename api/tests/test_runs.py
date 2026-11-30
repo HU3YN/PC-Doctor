@@ -196,3 +196,36 @@ def test_unknown_run_is_404(client):
         ("post", "/api/runs/nope/reanalyze"),
     ]:
         assert getattr(client, method)(path).status_code == 404
+
+
+def test_capture_facts_are_exposed_field_by_field_and_empty_for_old_runs(client):
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["capture"] = {
+        "overhead": {"seconds": 60, "total_avg_total_pct": 1.5, "collector": None, "secret": "x"},
+        "temperature_driver": {"name": "PawnIO", "version": "2.2.0.0", "removed": True},
+        "load_at_start": {"busy": True, "drawing_process": "GTA5.exe", "user": "bob"},
+        "sensors": {"source": "librehardwaremonitor"},
+    }
+    files["manifest.json"] = json.dumps(manifest).encode()
+    specs = json.loads(files["specs.json"])
+    specs["displays"] = [{"adapter": "GPU", "refresh_hz": 59, "resolution": "2560x1440", "x": 1}]
+    files["specs.json"] = json.dumps(specs).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    facts = client.get(f"/api/runs/{run_id}").json()["capture_facts"]
+    assert facts["displays"][0]["refresh_hz"] == 59 and "x" not in facts["displays"][0]
+    assert facts["overhead"]["total_avg_total_pct"] == 1.5 and "secret" not in facts["overhead"]
+    assert facts["temperature_driver"]["removed"] is True
+    assert facts["load_at_start"]["drawing_process"] == "GTA5.exe"
+    assert "user" not in facts["load_at_start"]
+    assert facts["sensors_source"] == "librehardwaremonitor"
+
+    old = synth.build("failing_disk")
+    old_files = {n: t.encode() for n, t in old.files.items()}
+    old_files["manifest.json"] = b"{}"
+    old_files["specs.json"] = b"{}"
+    old_id = post(client, zip_of(old_files)).json()["run"]["id"]
+    assert client.get(f"/api/runs/{old_id}").json()["capture_facts"] == {}

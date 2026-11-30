@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import zipfile
+from pathlib import PurePosixPath
 from typing import Annotated, Any
 
 from fastapi import (
@@ -86,6 +89,91 @@ def similarity_query_for(run: Run) -> SimilarityQuery:
     )
 
 
+_FACT_FILE_LIMIT = 1024 * 1024
+_DISPLAY_KEYS = (
+    "adapter",
+    "resolution",
+    "refresh_hz",
+    "max_refresh_hz_at_resolution",
+    "max_refresh_hz",
+    "monitor",
+    "monitor_max_refresh_hz",
+)
+_OVERHEAD_PROCESSES = ("collector", "presentmon", "temperature_reader")
+_OVERHEAD_KEYS = ("cpu_seconds", "avg_core_pct", "avg_total_pct", "peak_working_set_mb")
+
+
+def _scalar(value: Any) -> Any:
+    return value if isinstance(value, (str, int, float, bool)) else None
+
+
+def _subset(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
+    source = source if isinstance(source, dict) else {}
+    return {k: _scalar(source.get(k)) for k in keys}
+
+
+def _zip_json(archive: zipfile.ZipFile, wanted: str) -> dict[str, Any]:
+    for info in archive.infolist():
+        path = PurePosixPath(info.filename.replace("\\", "/"))
+        if info.is_dir() or path.name.lower() != wanted or len(path.parts) > 2:
+            continue
+        if info.file_size > _FACT_FILE_LIMIT:
+            return {}
+        try:
+            body = json.loads(archive.read(info))
+        except (ValueError, zipfile.BadZipFile, RuntimeError):
+            return {}
+        return body if isinstance(body, dict) else {}
+    return {}
+
+
+def capture_facts(path: Any) -> dict[str, Any]:
+    """The few optional facts the run page shows beside the diagnosis: the
+    screens, what the collector cost, the temperature driver, the load at the
+    start and where the sensors came from. Read from the stored zip, field by
+    field, so nothing else (and nothing identifying) leaves the server. Runs
+    from older collectors lack them, and a missing or damaged file gives {}."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            manifest = _zip_json(archive, "manifest.json")
+            specs = _zip_json(archive, "specs.json")
+    except (OSError, zipfile.BadZipFile):
+        return {}
+    facts: dict[str, Any] = {}
+    displays = specs.get("displays")
+    if isinstance(displays, list):
+        facts["displays"] = [
+            _subset(d, _DISPLAY_KEYS) for d in displays[:16] if isinstance(d, dict)
+        ]
+    capture = manifest.get("capture")
+    capture = capture if isinstance(capture, dict) else {}
+    overhead = capture.get("overhead")
+    if isinstance(overhead, dict):
+        body = _subset(overhead, ("seconds", "logical_processors", "total_avg_total_pct"))
+        for name in _OVERHEAD_PROCESSES:
+            part = overhead.get(name)
+            body[name] = _subset(part, _OVERHEAD_KEYS) if isinstance(part, dict) else None
+        facts["overhead"] = body
+    driver = capture.get("temperature_driver")
+    if isinstance(driver, dict):
+        facts["temperature_driver"] = _subset(
+            driver,
+            ("name", "version", "already_installed", "asked", "installed_by_collector")
+            + ("removed", "files_fetched"),
+        )
+    load = capture.get("load_at_start")
+    if isinstance(load, dict):
+        facts["load_at_start"] = _subset(
+            load,
+            ("busy", "gpu_load_pct", "cpu_load_pct", "waited_seconds")
+            + ("drawing_process", "drawing_3d_pct"),
+        )
+    sensors = capture.get("sensors")
+    if isinstance(sensors, dict) and isinstance(sensors.get("source"), str):
+        facts["sensors_source"] = sensors["source"][:60]
+    return facts
+
+
 def detail(db: Session, run: Run) -> RunDetail:
     result: dict[str, Any] = run.result or {}
     series = result.get("series") or {}
@@ -122,6 +210,7 @@ def detail(db: Session, run: Run) -> RunDetail:
         has_sensors=bool((series.get("sensors") or {}).get("t")),
         similar_cases=similar,
         work_log=[WorkLogBrief.model_validate(e) for e in logged],
+        capture_facts=capture_facts(get_settings().runs_dir / run.file_name),
     )
 
 

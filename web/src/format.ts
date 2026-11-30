@@ -93,3 +93,11 @@ export function today(): string {
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
 }
+
+/** Windows' name for a refresh rate, as people say it: 59 -> "60 Hz", 143 -> "144 Hz".
+ *  Mirrors `_hz_text` in workers/pcdoctor_analysis/rules/system.py. */
+export function hzText(value: number): string {
+  let hz = Math.round(value);
+  if (hz % 10 === 9 || hz === 143 || hz === 164) hz += 1;
+  return `${hz} Hz`;
+}

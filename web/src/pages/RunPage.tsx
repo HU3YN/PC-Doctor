@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
 import { CaseCard, Chips, ErrorNotice, Icon, Loading, SeverityBadge, SimilarCases } from "../components/Bits";
+import { CaptureFacts } from "../components/CaptureFacts";
 import { RunCharts } from "../components/Charts";
 import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeKey } from "../format";
 
@@ -552,6 +553,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           <SensorTable run={data} />
         </section>
       )}
+
+      <CaptureFacts facts={data.capture_facts} />
 
       <Checks checks={data.checks} />
 
