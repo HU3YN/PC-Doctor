@@ -70,10 +70,20 @@ means the same as `null`.
 `cpu_temp_c`, `cpu_load_pct`, `cpu_core_max_load_pct`, `cpu_clock_mhz`,
 `cpu_perf_pct` (speed relative to rated speed, from Windows), `cpu_power_w`,
 `gpu_temp_c`, `gpu_hotspot_c`, `gpu_load_pct`, `gpu_clock_mhz`, `gpu_power_w`,
-`gpu_fan_rpm`, `gpu_vram_used_pct`, `ram_used_pct`.
+`gpu_fan_rpm`, `gpu_vram_used_pct`, `ram_used_pct`, then, always last,
+`game_foreground` (added 2026-11-30): `1` if the captured game
+(`capture.target_process`) owned the foreground window at that sample, `0` if
+another window (or none) did, empty if unknown (no target process, or the
+foreground could not be read). A gap in the frames while it is `0` is the
+player alt-tabbing, not a freeze. Files from before 2026-11-30 lack the column.
 
 Decimals always use a dot. Readings outside a sane range (a temperature of 0
 or 255) are ignored by the analyzer.
+- `manifest.json` `capture.foreground` (added 2026-11-30): counts for the
+  `game_foreground` column of `sensors.csv`: `samples_known` (cells that are
+  `0` or `1`) and `samples_game_foreground` (cells that are `1`). The game is
+  matched by the process IDs in PresentMon's kept rows, or by its name when
+  there are none; no name of another program is stored.
 - `manifest.json` `capture.overhead` (added 2026-11-24): what the collector
   itself cost during the capture. `seconds` (the capture's actual length),
   `logical_processors`, then `collector`, `presentmon` and `temperature_reader`

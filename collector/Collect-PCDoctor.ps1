@@ -430,19 +430,25 @@ if ($Mode -eq 'Capture') {
     }
 
     Write-Step "Capturing for $Seconds seconds ..."
+    # Data rows only; the header and the game_foreground column are added once
+    # PresentMon has said which program was the game.
     $rows = New-Object System.Collections.Generic.List[string]
-    $rows.Add((Get-PCDoctorSensorHeader))
+    # Per sample, the process ID owning the foreground window ($null: unknown).
+    # Only IDs are held, never names, and they are not written out.
+    $foregroundIds = New-Object System.Collections.Generic.List[object]
     $interval = 1.0
     $selfProcess = $null
     try { $selfProcess = [System.Diagnostics.Process]::GetCurrentProcess() } catch { }
     $selfStart = Get-PCDoctorProcessUsage -Process $selfProcess
     $lhmStart = $(if ($lhmReader) { Get-PCDoctorProcessUsage -Process $lhmReader.Process } else { $null })
+    $null = Get-PCDoctorForegroundProcessId   # compiles the helper before the clock starts
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $tick = 0
     while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
         $elapsed = $watch.Elapsed.TotalSeconds
         $sample = & $readSample
         $rows.Add((Format-PCDoctorSensorRow -ElapsedSeconds $elapsed -Sample $sample))
+        $foregroundIds.Add((Get-PCDoctorForegroundProcessId))
         if ($interactive) {
             $percent = [int][math]::Min(100, 100 * $watch.Elapsed.TotalSeconds / $Seconds)
             Write-Progress -Activity 'PC Doctor capture' -Status ("{0:0} of {1} seconds" -f $watch.Elapsed.TotalSeconds, $Seconds) -PercentComplete $percent
@@ -456,12 +462,19 @@ if ($Mode -eq 'Capture') {
     $selfEnd = $(if ($selfProcess) { try { $selfProcess.Refresh() } catch { } ; Get-PCDoctorProcessUsage -Process $selfProcess } else { $null })
     $lhmEnd = $(if ($lhmReader) { Get-PCDoctorProcessUsage -Process $lhmReader.Process } else { $null })
     if ($interactive) { Write-Progress -Activity 'PC Doctor capture' -Completed }
-    [System.IO.File]::WriteAllLines((Join-Path $runDir 'sensors.csv'), $rows, (New-Object System.Text.UTF8Encoding($false)))
-    $sampleCount = $rows.Count - 1
+    $sampleCount = $rows.Count
+    # Written now, with game_foreground still empty, so the sensors are kept
+    # even if the run is stopped while PresentMon finishes; rewritten below
+    # once the game is known.
+    $earlyLines = New-Object System.Collections.Generic.List[string]
+    $earlyLines.Add((Get-PCDoctorSensorHeader))
+    $earlyLines.AddRange([string[]](Add-PCDoctorForegroundColumn -Rows $rows.ToArray() -Flags @()))
+    [System.IO.File]::WriteAllLines((Join-Path $runDir 'sensors.csv'), $earlyLines, (New-Object System.Text.UTF8Encoding($false)))
 
     $pmEnd = $null
     $pmInfo = [ordered]@{ used = $false; version = $pmVersion; file = $null; exit_code = $null; frames = 0; other_processes_removed = 0 }
     $targetProcess = $(if ($Process) { $Process } else { $null })
+    $targetIds = @()
     if ($pmProcess) {
         Write-Step 'Waiting for PresentMon to finish ...'
         if (-not $pmProcess.WaitForExit(30000)) {
@@ -487,6 +500,7 @@ if ($Mode -eq 'Capture') {
                 $pmInfo.frames = $kept.frames
                 $pmInfo.other_processes_removed = $kept.other_processes_removed
                 $targetProcess = $kept.application
+                $targetIds = @($kept.process_ids)
                 Write-Step ("Frame times: {0} frames from {1}" -f $kept.frames, $kept.application)
             } else {
                 Remove-Item -LiteralPath (Join-Path $runDir 'presentmon.csv') -Force -ErrorAction SilentlyContinue
@@ -496,6 +510,23 @@ if ($Mode -eq 'Capture') {
             Add-Warning 'PresentMon wrote no frame-time file. Nothing was drawing to the screen during the capture, or it lacked administrator rights.'
         }
     }
+
+    # sensors.csv, with game_foreground: was the game's window in front at
+    # each sample? Matched by PresentMon's process IDs, or else by name (the
+    # names are compared here and dropped).
+    $foregroundFlags = ConvertTo-PCDoctorForegroundFlags -ProcessIds $foregroundIds.ToArray() -TargetIds $targetIds `
+        -TargetName $targetProcess -ProcessNameOf {
+            param($ProcessId)
+            $found = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+            if ($found) { return $found.ProcessName }
+            return $null
+        }
+    $foregroundIds.Clear()
+    $sensorLines = New-Object System.Collections.Generic.List[string]
+    $sensorLines.Add((Get-PCDoctorSensorHeader))
+    $sensorLines.AddRange([string[]](Add-PCDoctorForegroundColumn -Rows $rows.ToArray() -Flags $foregroundFlags))
+    [System.IO.File]::WriteAllLines((Join-Path $runDir 'sensors.csv'), $sensorLines, (New-Object System.Text.UTF8Encoding($false)))
+    $foregroundSummary = Get-PCDoctorForegroundSummary -Flags $foregroundFlags
 
     Stop-TemperatureDriver
     $driverRecord = $null
@@ -536,6 +567,7 @@ if ($Mode -eq 'Capture') {
         target_process    = $targetProcess
         load_at_start     = [ordered]@{ busy = $load.busy; gpu_load_pct = $load.gpu_load_pct; cpu_load_pct = $load.cpu_load_pct; drawing_process = $load.drawing_process; drawing_3d_pct = $load.drawing_3d_pct; waited_seconds = $waited }
         presentmon        = $pmInfo
+        foreground        = $foregroundSummary
         temperature_driver = $driverRecord
         overhead          = $overhead
         sensors           = [ordered]@{

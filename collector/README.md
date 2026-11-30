@@ -154,7 +154,9 @@ nothing waits. The readings are saved in `manifest.json` under
 
 You do not pick the game. After the capture, the collector keeps the frames
 of the busiest program on screen that is not part of the Windows shell
-(`-Process game.exe` names it yourself).
+(`-Process game.exe` names it yourself). It also stores, per second, only a
+yes/no for whether the game's window was in front, so alt-tabbing is not
+mistaken for a freeze.
 
 ## From the command line
 

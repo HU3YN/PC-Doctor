@@ -421,8 +421,64 @@ Describe 'sensors.csv rows' {
         $sample['ram_used_pct'] = 55
         $row = Format-PCDoctorSensorRow -ElapsedSeconds 2.5 -Sample $sample
         $row | Should -Be '2.50,71.46,,,,,,,,,,,,,55'
-        (Get-PCDoctorSensorHeader).Split(',').Count | Should -Be $row.Split(',').Count
-        (Get-PCDoctorSensorHeader) | Should -Match '^elapsed_s,cpu_temp_c,'
+        # The header also names game_foreground, appended after the capture.
+        (Get-PCDoctorSensorHeader).Split(',').Count | Should -Be ($row.Split(',').Count + 1)
+        (Get-PCDoctorSensorHeader) | Should -Match '^elapsed_s,cpu_temp_c,cpu_load_pct,'
+        (Get-PCDoctorSensorHeader).Split(',')[-1] | Should -Be 'game_foreground'
+        (Get-PCDoctorSensorColumns) | Should -Not -Contain 'game_foreground'
+    }
+    It 'appends game_foreground so every row has every header column' {
+        $rows = Add-PCDoctorForegroundColumn -Rows @('0.00,1', '1.00,2', '2.00,3') -Flags @('1', '0', '')
+        $rows | Should -Be @('0.00,1,1', '1.00,2,0', '2.00,3,')
+        # Fewer flags than rows: the rest are unknown, never shifted.
+        $short = Add-PCDoctorForegroundColumn -Rows @('a', 'b') -Flags @('1')
+        $short | Should -Be @('a,1', 'b,')
+        $none = Add-PCDoctorForegroundColumn -Rows @() -Flags @()
+        $none.Count | Should -Be 0
+        $sample = @{}
+        foreach ($column in (Get-PCDoctorSensorColumns)) { $sample[$column] = $null }
+        $row = Format-PCDoctorSensorRow -ElapsedSeconds 1 -Sample $sample
+        $full = Add-PCDoctorForegroundColumn -Rows @($row) -Flags @('1')
+        $full[0].Split(',').Count | Should -Be (Get-PCDoctorSensorHeader).Split(',').Count
+    }
+}
+
+Describe 'game_foreground' {
+    It 'marks samples by the game''s process IDs' {
+        $flags = ConvertTo-PCDoctorForegroundFlags -ProcessIds @(20, 20, 99, $null, 0, 21) -TargetIds @(20, 21)
+        $flags | Should -Be @('1', '1', '0', '', '0', '1')
+    }
+    It 'leaves every sample unknown when there is no game' {
+        $flags = ConvertTo-PCDoctorForegroundFlags -ProcessIds @(20, 99, $null) -TargetIds @()
+        $flags | Should -Be @('', '', '')
+    }
+    It 'returns nothing for no samples' {
+        $flags = ConvertTo-PCDoctorForegroundFlags -ProcessIds @() -TargetIds @(20)
+        $flags.Count | Should -Be 0
+    }
+    It 'falls back to the game''s name, looking each process up once' {
+        $script:lookups = 0
+        $nameOf = { param($ProcessId) $script:lookups++; @{ 20 = 'GTA5'; 99 = 'Discord' }[[int]$ProcessId] }
+        $flags = ConvertTo-PCDoctorForegroundFlags -ProcessIds @(20, 99, 20, 55, $null, 0) -TargetName 'GTA5.exe' -ProcessNameOf $nameOf
+        $flags | Should -Be @('1', '0', '1', '', '', '0')
+        $script:lookups | Should -Be 3
+        $flags = ConvertTo-PCDoctorForegroundFlags -ProcessIds @(20) -TargetName 'gta5' -ProcessNameOf $nameOf
+        $flags | Should -Be @('1')
+    }
+    It 'prefers process IDs over the name' {
+        $nameOf = { param($ProcessId) if ($ProcessId) { 'GTA5' } }
+        $flags = ConvertTo-PCDoctorForegroundFlags -ProcessIds @(20, 30) -TargetIds @(20) -TargetName 'GTA5.exe' -ProcessNameOf $nameOf
+        $flags | Should -Be @('1', '0')
+    }
+    It 'counts the known and the game samples for the manifest' {
+        $summary = Get-PCDoctorForegroundSummary -Flags @('1', '0', '', '1')
+        $summary.samples_known | Should -Be 3
+        $summary.samples_game_foreground | Should -Be 2
+        (Get-PCDoctorForegroundSummary -Flags @()).samples_known | Should -Be 0
+    }
+    It 'reads a process ID or answers unknown, and never throws' {
+        $id = Get-PCDoctorForegroundProcessId
+        if ($null -ne $id) { $id | Should -BeGreaterOrEqual 0 }
     }
 }
 
@@ -442,6 +498,7 @@ Describe 'Select-PCDoctorPresentMonRows' {
         $result.application | Should -Be 'Game.exe'
         $result.frames | Should -Be 25
         $result.other_processes_removed | Should -Be 2
+        $result.process_ids | Should -Be @(20)
         $kept = Get-Content -LiteralPath $out
         $kept.Count | Should -Be 26
         $kept[0] | Should -Match '^Application,'

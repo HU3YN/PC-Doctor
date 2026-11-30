@@ -101,7 +101,13 @@ if ($Mode -eq 'Capture') {
     Assert-That ($rows.Count -ge 3) "sensors.csv: has samples ($($rows.Count - 1))"
     $columns = $rows[0].Split(',')
     $last = $rows[-1].Split(',')
-    Assert-That ($last.Count -eq $columns.Count) 'sensors.csv: every row has every column'
+    Assert-That ($columns[-1] -eq 'game_foreground') 'sensors.csv: the last column is game_foreground'
+    $shortRows = @($rows | Select-Object -Skip 1 | Where-Object { $_.Split(',').Count -ne $columns.Count })
+    Assert-That ($last.Count -eq $columns.Count -and $shortRows.Count -eq 0) 'sensors.csv: every row has every column'
+    $foregroundCells = @($rows | Select-Object -Skip 1 | ForEach-Object { $_.Split(',')[-1] })
+    Assert-That (@($foregroundCells | Where-Object { $_ -notmatch '^[01]?$' }).Count -eq 0) 'sensors.csv: game_foreground is 1, 0 or empty'
+    $foreground = $manifest.capture.foreground
+    Assert-That ($null -ne $foreground -and $foreground.samples_known -eq @($foregroundCells | Where-Object { $_ -ne '' }).Count -and $foreground.samples_game_foreground -eq @($foregroundCells | Where-Object { $_ -eq '1' }).Count) "manifest: capture.foreground matches the file ($($foreground | ConvertTo-Json -Compress))"
     $cpuLoad = $last[[array]::IndexOf($columns, 'cpu_load_pct')]
     $ram = $last[[array]::IndexOf($columns, 'ram_used_pct')]
     Assert-That ($cpuLoad -match '^\d+(\.\d+)?$') "sensors.csv: CPU load is a number ($cpuLoad)"

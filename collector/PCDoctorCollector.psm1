@@ -16,6 +16,7 @@ $ProgressPreference = 'SilentlyContinue'
 $script:CollectorVersion = '0.1.0'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
+$script:ForegroundUnavailable = $false
 
 # Column order of sensors.csv. The analyzer reads columns by name.
 $script:SensorColumns = @(
@@ -1316,7 +1317,106 @@ function Format-PCDoctorSensorRow {
     return ($cells -join ',')
 }
 
-function Get-PCDoctorSensorHeader { 'elapsed_s,' + ($script:SensorColumns -join ',') }
+# sensors.csv ends with one more column, game_foreground, filled in only after
+# the capture, once it is known which program was the game (see below). It is
+# not in $script:SensorColumns because no sensor reads it.
+function Get-PCDoctorSensorHeader { 'elapsed_s,' + ($script:SensorColumns -join ',') + ',game_foreground' }
+
+# ------------------------------------------------- foreground window
+# Was the game the window in front at each sample, or was the player
+# alt-tabbed out? A gap in the frames means something else then. Only the
+# process ID owning the foreground window is read during the capture; after it,
+# each sample becomes 1 (the game), 0 (something else) or empty (unknown). The
+# names of other programs are never stored.
+$script:ForegroundSource = @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class PCDoctorForeground {
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    // The process owning the foreground window; 0 when no window is in front.
+    public static long ProcessId() {
+        IntPtr window = GetForegroundWindow();
+        if (window == IntPtr.Zero) { return 0; }
+        uint processId;
+        GetWindowThreadProcessId(window, out processId);
+        return processId;
+    }
+}
+'@
+
+function Get-PCDoctorForegroundProcessId {
+    # The process ID owning the foreground window (0 when none), or $null
+    # when it cannot be read (not Windows, no desktop, compile failure). A
+    # failed compile is not retried: this runs once per sample.
+    if ($script:ForegroundUnavailable) { return $null }
+    try {
+        if (-not ('PCDoctorForeground' -as [type])) { Add-Type -TypeDefinition $script:ForegroundSource -ErrorAction Stop }
+    } catch { $script:ForegroundUnavailable = $true; return $null }
+    try { return [long][PCDoctorForeground]::ProcessId() } catch { return $null }
+}
+
+function ConvertTo-PCDoctorForegroundFlags {
+    # One cell per sample: '1' when the game owned the foreground window, '0'
+    # when another window (or none) did, '' when unknown. The game is known by
+    # its process IDs (from PresentMon's rows) or, failing that, by its name:
+    # then ProcessNameOf turns an ID into a name, which is compared here and
+    # forgotten. With neither, every cell is ''.
+    param(
+        [object[]]$ProcessIds,
+        [object[]]$TargetIds,
+        [string]$TargetName,
+        [scriptblock]$ProcessNameOf
+    )
+    $flags = New-Object System.Collections.Generic.List[string]
+    $ids = @{}
+    foreach ($id in @($TargetIds)) { if ($null -ne $id -and [long]$id -gt 0) { $ids[[long]$id] = $true } }
+    $byName = ($ids.Count -eq 0 -and $TargetName -and $ProcessNameOf)
+    $wanted = $(if ($TargetName) { $TargetName.Trim() -replace '(?i)\.exe$', '' } else { '' })
+    $names = @{}
+    foreach ($id in $ProcessIds) {
+        if ($null -eq $id -or ($ids.Count -eq 0 -and -not $byName)) { $flags.Add(''); continue }
+        $id = [long]$id
+        if ($id -le 0) { $flags.Add('0'); continue }
+        if ($ids.Count -gt 0) { $flags.Add($(if ($ids.ContainsKey($id)) { '1' } else { '0' })); continue }
+        if (-not $names.ContainsKey($id)) {
+            $name = $null
+            try { $name = & $ProcessNameOf $id } catch { }
+            $names[$id] = $(if ($name) { ([string]$name).Trim() -replace '(?i)\.exe$', '' } else { $null })
+        }
+        $name = $names[$id]
+        if (-not $name) { $flags.Add('') }
+        elseif ($name -ieq $wanted) { $flags.Add('1') }
+        else { $flags.Add('0') }
+    }
+    $names.Clear()
+    return , $flags.ToArray()
+}
+
+function Add-PCDoctorForegroundColumn {
+    # Appends game_foreground to each sensors.csv data row (header excluded).
+    # A missing flag (fewer flags than rows) is written as empty.
+    param([string[]]$Rows, [string[]]$Flags)
+    $result = New-Object System.Collections.Generic.List[string]
+    for ($i = 0; $i -lt @($Rows).Count; $i++) {
+        $flag = $(if ($Flags -and $i -lt $Flags.Count -and $null -ne $Flags[$i]) { $Flags[$i] } else { '' })
+        $result.Add($Rows[$i] + ',' + $flag)
+    }
+    return , $result.ToArray()
+}
+
+function Get-PCDoctorForegroundSummary {
+    # The counts kept in the manifest as capture.foreground.
+    param([string[]]$Flags)
+    $known = @($Flags | Where-Object { $_ -eq '0' -or $_ -eq '1' }).Count
+    $game = @($Flags | Where-Object { $_ -eq '1' }).Count
+    return [ordered]@{ samples_known = $known; samples_game_foreground = $game }
+}
 
 # ------------------------------------------------- CPU temperature driver
 # Windows offers no CPU temperature to a plain program. With the owner's
@@ -1647,7 +1747,9 @@ function Select-PCDoctorPresentMonRows {
     # of the Windows shell - so the names of other running programs never leave
     # the PC. Returns what was kept.
     param([string]$Path, [string]$Destination, [string]$Process)
-    $result = [ordered]@{ application = $null; frames = 0; other_processes_removed = 0 }
+    # process_ids: the kept rows' ProcessID values, used only in memory to
+    # tell when the game was the window in front (never written out).
+    $result = [ordered]@{ application = $null; frames = 0; other_processes_removed = 0; process_ids = @() }
     if (-not (Test-Path -LiteralPath $Path)) { return $result }
 
     $counts = @{}
@@ -1657,8 +1759,11 @@ function Select-PCDoctorPresentMonRows {
         if ($null -eq $header) { return $result }
         $columns = @($header.Split(','))
         $appIndex = -1
+        $pidIndex = -1
         for ($i = 0; $i -lt $columns.Count; $i++) {
-            if ($columns[$i].Trim().Trim([char]0xFEFF) -ieq 'Application') { $appIndex = $i; break }
+            $name = $columns[$i].Trim().Trim([char]0xFEFF)
+            if ($appIndex -lt 0 -and $name -ieq 'Application') { $appIndex = $i }
+            if ($pidIndex -lt 0 -and $name -ieq 'ProcessID') { $pidIndex = $i }
         }
         if ($appIndex -lt 0) {
             # Not a layout we know: keep the file as it is rather than lose data.
@@ -1689,12 +1794,20 @@ function Select-PCDoctorPresentMonRows {
 
     $reader = New-Object System.IO.StreamReader($Path)
     $writer = New-Object System.IO.StreamWriter($Destination, $false, (New-Object System.Text.UTF8Encoding($false)))
+    $processIds = @{}
     try {
         $writer.WriteLine($reader.ReadLine())
         while ($null -ne ($line = $reader.ReadLine())) {
             if ($line.Length -eq 0) { continue }
             $app = ($line.Split(',', $appIndex + 2)[$appIndex]).Trim()
-            if ($app -eq $chosen) { $writer.WriteLine($line) }
+            if ($app -eq $chosen) {
+                $writer.WriteLine($line)
+                if ($pidIndex -ge 0) {
+                    $cells = $line.Split(',', $pidIndex + 2)
+                    $id = 0L
+                    if ($cells.Count -gt $pidIndex -and [long]::TryParse($cells[$pidIndex].Trim(), [ref]$id) -and $id -gt 0) { $processIds[$id] = $true }
+                }
+            }
         }
     } finally {
         $writer.Close()
@@ -1703,6 +1816,7 @@ function Select-PCDoctorPresentMonRows {
     $result.application = $chosen
     $result.frames = $counts[$chosen]
     $result.other_processes_removed = $counts.Count - 1
+    $result.process_ids = @($processIds.Keys | Sort-Object)
     return $result
 }
 

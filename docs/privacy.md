@@ -61,6 +61,9 @@ the module.
   that draws to the screen; the collector keeps the rows of the one program
   being tested and deletes the rest before the run is saved. Only a count of
   how many others were removed is kept.
+  During a capture the collector also notes which program's window is in
+  front, but stores only a yes/no per second for whether it was the game's
+  (`game_foreground` in `sensors.csv`), never the other program's name.
 - **No volume labels** (people name drives after themselves).
 
 As a second line of defence, any text taken from Windows (event messages) is
