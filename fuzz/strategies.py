@@ -16,7 +16,9 @@ Two ideas do most of the work:
 
 from __future__ import annotations
 
+import copy
 import json
+import math
 import struct
 import zlib
 from dataclasses import dataclass
@@ -171,6 +173,218 @@ def mutated_document(draw: st.DrawFn, name: str) -> Any:
     return document
 
 
+# Numbers that JSON text can carry in Python (json.dumps writes NaN/Infinity)
+# and that rule code doing arithmetic or int() on them can trip over.
+SPECIAL_NUMBERS = st.sampled_from(
+    [math.nan, math.inf, -math.inf, 1e308, -1e308, 0, -1, 2**63, 10**400, 0.5]
+)
+# "Not what the field should hold": wrong types, empty, unicode, nested junk.
+junk = st.one_of(
+    hostile_scalar,
+    SPECIAL_NUMBERS,
+    st.sampled_from(["", " ", "\u00e9\u4e2d\U0001f600", "\u202e", [], {}, [[]], [{}]]),
+    json_value,
+)
+
+
+def _field(valid: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
+    """Mostly plausible values, often hostile ones, the field sometimes absent."""
+    return st.one_of(valid, valid, junk)
+
+
+_hz = _field(st.one_of(st.none(), st.integers(0, 500), st.floats(0, 500)))
+_text = _field(st.one_of(st.none(), st.text(max_size=50)))
+_pct = _field(st.one_of(st.none(), st.floats(0, 100), st.integers(0, 100)))
+_flag = _field(st.one_of(st.none(), st.booleans()))
+_count = _field(st.one_of(st.none(), st.integers(0, 10_000)))
+
+BANKS = (
+    "P0 CHANNEL A",
+    "P0 CHANNEL B",
+    "P1 CHANNEL C",
+    "BANK 0",
+    "BANK 1",
+    "BANK 2",
+    "ChannelA-DIMM0",
+    "Channel B",
+    "A",
+    "Unknown",
+    "Not Specified",
+    "To Be Filled By O.E.M.",
+    "0",
+    "x" * 41,
+)
+_bank = _field(st.one_of(st.none(), st.sampled_from(BANKS), st.text(max_size=45)))
+_bus = _field(
+    st.one_of(
+        st.none(),
+        st.sampled_from(["USB", "SD", "NVMe", "SATA", "SAS", "RAID", "Unknown"]),
+        st.sampled_from(["usb", " Usb ", "nvme", "sd\x00", "MMC", "17"]),
+        st.text(max_size=20),
+    )
+)
+_disk_number = _field(st.one_of(st.none(), st.integers(-3, 40)))
+
+
+@st.composite
+def _display(draw: st.DrawFn) -> Any:
+    entry = {
+        "adapter": draw(_text),
+        "resolution": draw(
+            _field(st.sampled_from(["2560x1440", "1920x1080", "0x0", "x", "3840x2160"]))
+        ),
+        "refresh_hz": draw(_hz),
+        "max_refresh_hz_at_resolution": draw(_hz),
+        "max_refresh_hz": draw(_hz),
+        "monitor": draw(_text),
+        "monitor_max_refresh_hz": draw(_hz),
+    }
+    for key in list(entry):
+        if draw(st.integers(0, 9)) == 0:
+            del entry[key]
+    return entry
+
+
+@st.composite
+def _load_at_start(draw: st.DrawFn) -> Any:
+    return {
+        "busy": draw(_flag),
+        "gpu_load_pct": draw(_pct),
+        "cpu_load_pct": draw(_pct),
+        "waited_seconds": draw(_field(st.one_of(st.none(), st.floats(0, 600)))),
+        "drawing_process": draw(
+            _field(
+                st.one_of(
+                    st.none(),
+                    st.sampled_from(["GTA5.exe", "dwm.exe"]),
+                    st.text(max_size=30),
+                )
+            )
+        ),
+        "drawing_3d_pct": draw(_pct),
+    }
+
+
+@st.composite
+def _process_cost(draw: st.DrawFn) -> Any:
+    if draw(st.integers(0, 5)) == 0:
+        return draw(st.one_of(st.none(), junk))
+    return {
+        "cpu_seconds": draw(_pct),
+        "avg_core_pct": draw(_pct),
+        "avg_total_pct": draw(_pct),
+        "peak_working_set_mb": draw(_pct),
+    }
+
+
+@st.composite
+def _overhead(draw: st.DrawFn) -> Any:
+    return {
+        "seconds": draw(_pct),
+        "logical_processors": draw(_count),
+        "collector": draw(_process_cost()),
+        "presentmon": draw(_process_cost()),
+        "temperature_reader": draw(_process_cost()),
+        "total_avg_total_pct": draw(_pct),
+    }
+
+
+@st.composite
+def _temperature_driver(draw: st.DrawFn) -> Any:
+    return {
+        "name": draw(_text),
+        "version": draw(_text),
+        "already_installed": draw(_flag),
+        "asked": draw(_flag),
+        "installed_by_collector": draw(_flag),
+        "removed": draw(_flag),
+        "files_fetched": draw(_flag),
+    }
+
+
+@st.composite
+def _foreground(draw: st.DrawFn) -> Any:
+    return {
+        "samples_known": draw(_count),
+        "samples_game_foreground": draw(_count),
+    }
+
+
+def _as_dict(parent: Any, key: str) -> dict:
+    """parent[key] as a dict, replacing it if it is missing or the wrong type."""
+    if not isinstance(parent.get(key), dict):
+        parent[key] = {}
+    return parent[key]
+
+
+def _as_list_of_dicts(parent: Any, key: str, make: Any = None) -> list:
+    if not isinstance(parent.get(key), list):
+        parent[key] = []
+    items = parent[key]
+    if not items and make is not None:
+        items.append(make())
+    return [item for item in items if isinstance(item, dict)]
+
+
+@st.composite
+def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
+    """Set the later-added optional fields (docs/run-format.md) on a document.
+
+    Each is either missing, plausible, or hostile (wrong type, NaN, huge,
+    empty, unicode, nested junk). Fields on a document of the wrong shape are
+    left alone, so a broken parent is covered by the other mutations.
+    """
+    document = copy.deepcopy(document)
+    if not isinstance(document, dict):
+        return document
+    if name == "specs.json":
+        if draw(st.booleans()):
+            document["displays"] = draw(
+                st.one_of(st.lists(_display(), max_size=4), junk)
+            )
+        memory = _as_dict(document, "memory")
+        modules = _as_list_of_dicts(
+            memory, "modules", lambda: {"slot": "DIMM 1", "capacity_bytes": 2**33}
+        )
+        for _ in range(draw(st.integers(0, 3))):
+            modules.append(dict(modules[0]) if modules else {"slot": "DIMM 1"})
+        memory["modules"] = modules
+        for module in modules:
+            if draw(st.booleans()):
+                module["bank"] = draw(_bank)
+            if draw(st.integers(0, 3)) == 0:
+                module["slot"] = draw(_text)
+        if draw(st.integers(0, 6)) == 0:
+            memory["modules"] = draw(junk)
+    elif name == "disks.json":
+        disks = _as_list_of_dicts(
+            document, "physical_disks", lambda: {"name": "Disk", "media_type": "SSD"}
+        )
+        for _ in range(draw(st.integers(0, 2))):
+            disks.append({"name": draw(_text)})
+        document["physical_disks"] = disks
+        for disk in disks:
+            if draw(st.booleans()):
+                disk["bus_type"] = draw(_bus)
+            if draw(st.booleans()):
+                disk["number"] = draw(_disk_number)
+        if draw(st.integers(0, 6)) == 0:
+            document["physical_disks"] = draw(junk)
+    elif name == "manifest.json":
+        capture = _as_dict(document, "capture")
+        if draw(st.booleans()):
+            capture["load_at_start"] = draw(st.one_of(_load_at_start(), junk))
+        if draw(st.booleans()):
+            capture["temperature_driver"] = draw(st.one_of(_temperature_driver(), junk))
+        if draw(st.booleans()):
+            capture["overhead"] = draw(st.one_of(_overhead(), junk))
+        if draw(st.booleans()):
+            capture["foreground"] = draw(st.one_of(_foreground(), junk))
+        if draw(st.integers(0, 8)) == 0:
+            document["capture"] = draw(junk)
+    return document
+
+
 def dump_json(value: Any) -> bytes:
     """JSON text as bytes. Half-surrogates are kept as \\udXXX escapes."""
     return json.dumps(value).encode("utf-8")
@@ -199,11 +413,28 @@ BROKEN_JSON: tuple[bytes, ...] = (
 )
 
 
+@st.composite
+def optional_fields_document(draw: st.DrawFn, name: str) -> Any:
+    """A seed document with the later-added optional fields set, then mutated a little."""
+    document = draw(st.sampled_from(seed_documents()[name]))
+    document = draw(with_optional_fields(name, document))
+    if draw(st.integers(0, 3)) == 0:  # sometimes also a plain hostile swap
+        paths = _paths(document)
+        document = _replace(
+            document,
+            draw(st.sampled_from(paths)),
+            draw(st.one_of(hostile_scalar, json_value)),
+        )
+    return document
+
+
 def json_file(name: str) -> st.SearchStrategy[bytes]:
     """Bytes for one JSON file of a run: mutated seed, random JSON, or junk."""
     return st.one_of(
         mutated_document(name).map(dump_json),
         mutated_document(name).map(dump_json),  # listed twice: the most useful kind
+        optional_fields_document(name).map(dump_json),
+        optional_fields_document(name).map(dump_json),
         json_value.map(dump_json),
         st.sampled_from(BROKEN_JSON),
         st.binary(max_size=200),
@@ -247,6 +478,12 @@ HOSTILE_CELLS: tuple[str, ...] = (
     "\r",
     "game.exe",
     "dwm.exe",
+    "1",
+    "true",
+    "False",
+    "yes",
+    "2",
+    "-1",
     "=cmd|' /C calc'!A0",  # spreadsheet formula injection
 )
 
@@ -272,6 +509,9 @@ PRESENTMON_COLUMNS = (
     "DisplayedTime",
     "Dropped",
     "application",
+    "PresentMode",
+    "presentmode",
+    "AllowsTearing",
     " MsBetweenPresents ",
     "",
 )
@@ -291,6 +531,8 @@ SENSOR_COLUMNS = (
     "gpu_fan_rpm",
     "gpu_vram_used_pct",
     "ram_used_pct",
+    "game_foreground",
+    " Game_Foreground ",
     " cpu_temp_c",
     "CPU_TEMP_C",
     "",
@@ -351,8 +593,134 @@ def mutated_csv(draw: st.DrawFn, name: str) -> str:
 OVERSIZE_FIELD = '"' + "a" * 140_000 + '"'
 
 
+PRESENT_MODES = (
+    "Hardware: Independent Flip",
+    "Hardware: Legacy Flip",
+    "Hardware: Legacy Copy to front buffer",
+    "Composed: Flip",
+    "Composed: Copy with GPU GDI",
+    "Composed: Copy with CPU GDI",
+    "Composed: Composition Atlas",
+    "Hardware Composed: Independent Flip",
+    "Unknown",
+    "",
+    " ",
+    "composed: flip",
+    "Composed:",
+    "Hardware: " + "x" * 300,
+    "\u00e9\u4e2d\U0001f600",
+    "\x00",
+    "0",
+    "NaN",
+)
+present_mode = st.one_of(
+    st.sampled_from(PRESENT_MODES), st.sampled_from(HOSTILE_CELLS), st.text(max_size=30)
+)
+# Frame gaps: a hitch, a stall, a hang, then garbage.
+GAP_CELLS = (
+    "1000.0001",
+    "1500",
+    "5000",
+    "60000",
+    "3600000",
+    "1e9",
+    "1e308",
+    "nan",
+    "NaN",
+    "inf",
+    "-inf",
+    "Infinity",
+    "-5",
+    "-1000",
+    "0",
+    "-0",
+    "",
+    "abc",
+)
+gap_cell = st.one_of(st.sampled_from(GAP_CELLS), st.floats().map(repr))
+
+
+@st.composite
+def presentmon_modes_and_gaps(draw: st.DrawFn) -> str:
+    """A seed capture with its PresentMode column set to odd values, very long
+    (or NaN, inf, negative) frame gaps put in, and the frames cut off early."""
+    lines = draw(st.sampled_from(seed_csv("presentmon.csv"))).splitlines()
+    table = [line.split(",") for line in lines]
+    header = table[0]
+    if draw(st.integers(0, 9)) == 0 and "PresentMode" in header:
+        header[header.index("PresentMode")] = draw(
+            st.sampled_from(["presentmode", "Present Mode", "Mode", ""])
+        )
+    mode_at = header.index("PresentMode") if "PresentMode" in header else None
+    gap_columns = [
+        header.index(c)
+        for c in ("MsBetweenPresents", "MsBetweenDisplayChange", "MsBetweenAppStart")
+        if c in header
+    ]
+    rows = table[1:]
+    if mode_at is not None:
+        for row in rows:  # mostly one mode per capture, sometimes a mix
+            if len(row) > mode_at and draw(st.integers(0, 4)) == 0:
+                row[mode_at] = draw(present_mode)
+        if rows and draw(st.booleans()):
+            chosen = draw(present_mode)
+            for row in rows:
+                if len(row) > mode_at:
+                    row[mode_at] = chosen
+    for _ in range(draw(st.integers(0, 4))):
+        if rows and gap_columns:
+            row = rows[draw(st.integers(0, len(rows) - 1))]
+            column = draw(st.sampled_from(gap_columns))
+            if len(row) > column:
+                row[column] = draw(gap_cell)
+    if rows and draw(st.booleans()):  # the frames stop early
+        rows = rows[: draw(st.integers(0, len(rows)))]
+    table = [header, *rows]
+    return "\n".join(",".join(row) for row in table) + draw(
+        st.sampled_from(["\n", "", "\n\n", "\r\n"])
+    )
+
+
+@st.composite
+def sensors_with_foreground(draw: st.DrawFn) -> str:
+    """A seed sensors.csv with a game_foreground column of 1, 0, empty or junk."""
+    lines = draw(st.sampled_from(seed_csv("sensors.csv"))).splitlines()
+    table = [line.split(",") for line in lines]
+    name = draw(
+        st.sampled_from(
+            ["game_foreground"] * 6 + ["Game_Foreground", " game_foreground", ""]
+        )
+    )
+    at = draw(st.integers(0, len(table[0])))
+    mode = draw(st.sampled_from(["flags", "flags", "mixed", "junk", "empty"]))
+    flag = st.sampled_from(["1", "0"])
+    for i, row in enumerate(table):
+        if i == 0:
+            value = name
+        elif mode == "flags":
+            value = draw(flag)
+        elif mode == "empty":
+            value = ""
+        elif mode == "mixed":
+            value = draw(
+                st.one_of(
+                    flag,
+                    st.just(""),
+                    st.sampled_from(["1.0", "2", "-1", "true", "nan"]),
+                )
+            )
+        else:
+            value = draw(cell)
+        row.insert(min(at, len(row)), value)
+    if draw(st.integers(0, 4)) == 0:  # the column is only partly there
+        table = [row if i % 3 else row[:-1] for i, row in enumerate(table)]
+    return "\n".join(",".join(row) for row in table) + "\n"
+
+
 def presentmon_text() -> st.SearchStrategy[str]:
     return st.one_of(
+        presentmon_modes_and_gaps(),
+        presentmon_modes_and_gaps(),
         csv_table(PRESENTMON_COLUMNS, ("MsBetweenPresents", "FrameTime")),
         mutated_csv("presentmon.csv"),
         st.just("MsBetweenPresents\n" + OVERSIZE_FIELD + "\n"),
@@ -362,6 +730,8 @@ def presentmon_text() -> st.SearchStrategy[str]:
 
 def sensors_text() -> st.SearchStrategy[str]:
     return st.one_of(
+        sensors_with_foreground(),
+        sensors_with_foreground(),
         csv_table(SENSOR_COLUMNS, ("elapsed_s", "cpu_temp_c", "gpu_temp_c")),
         mutated_csv("sensors.csv"),
         st.just("elapsed_s,cpu_temp_c\n" + OVERSIZE_FIELD + ",50\n"),

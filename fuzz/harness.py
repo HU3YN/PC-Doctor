@@ -116,7 +116,14 @@ def check_result(result: Any) -> None:
     known_codes = {rule.code for rule in all_rules()}
     for finding in result.findings:
         assert finding.code in known_codes, finding.code
-        assert isinstance(finding.title, str) and isinstance(finding.summary, str)
+        assert isinstance(finding.title, str) and finding.title, finding.code
+        assert isinstance(finding.summary, str) and finding.summary, finding.code
+        assert finding.severity.value in {"critical", "warning", "info"}, finding.code
+        assert isinstance(finding.category, str) and finding.category, finding.code
+        assert isinstance(finding.next_checks, list), finding.code
+        assert all(isinstance(c, str) for c in finding.next_checks), finding.code
+        assert isinstance(finding.evidence, dict), finding.code
+        assert isinstance(finding.error_codes, list), finding.code
     assert {c.status for c in result.checks} <= {"found", "passed", "no_data", "error"}
     assert len(result.checks) == len(known_codes)
     assert set(result.counts) == {"critical", "warning", "info"}

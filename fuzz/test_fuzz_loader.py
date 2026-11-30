@@ -73,6 +73,35 @@ def test_loader_with_hostile_json_and_csv(
     check_run_folder(files)
 
 
+@st.composite
+def runs_with_optional_fields(draw: st.DrawFn) -> dict[str, bytes]:
+    """A complete seed run whose later-added optional fields (displays, memory
+    bank, disk bus_type and number, load_at_start, temperature_driver,
+    overhead, foreground, PresentMode, game_foreground, frame gaps) are valid
+    or hostile. The rest of the run stays valid, so the analysis gets deep
+    enough to read them."""
+    files = dict(draw(st.sampled_from(strategies.seed_runs())))
+    out: dict[str, bytes] = {
+        name: content.encode() if isinstance(content, str) else content
+        for name, content in files.items()
+    }
+    for name in strategies.JSON_FILES:
+        if name in files and draw(st.booleans()):
+            document = strategies.json.loads(files[name])
+            document = draw(strategies.with_optional_fields(name, document))
+            out[name] = strategies.dump_json(document)
+    if draw(st.booleans()):
+        out["presentmon.csv"] = draw(strategies.presentmon_modes_and_gaps()).encode()
+    if draw(st.booleans()):
+        out["sensors.csv"] = draw(strategies.sensors_with_foreground()).encode()
+    return out
+
+
+@given(runs_with_optional_fields())
+def test_loader_with_hostile_optional_fields(files: dict[str, bytes]) -> None:
+    check_run_folder(files)
+
+
 @given(
     st.dictionaries(
         st.sampled_from(sorted(strategies.RUN_FILES)), st.binary(max_size=300)

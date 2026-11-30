@@ -18,6 +18,7 @@ import strategies
 from harness import tolerate
 from hypothesis import given
 from hypothesis import strategies as st
+from pcdoctor_analysis.model import Thresholds
 from pcdoctor_analysis.presentmon import (
     FrameData,
     PresentMonError,
@@ -50,7 +51,16 @@ def check_presentmon(text: str, target: str | None) -> None:
     except Exception as error:  # noqa: BLE001
         tolerate(error)
         return
-    assert stats["frames"] == len(data.frame_times_ms)
+    # Frames longer than Thresholds.long_gap_ms (a pause, an alt-tab) are left
+    # out of the statistics and listed as gaps - unless nothing else is left.
+    limit = Thresholds().long_gap_ms
+    judged = [ft for ft in data.frame_times_ms if ft <= limit]
+    if not judged:
+        judged = data.frame_times_ms
+        assert stats["long_gap_ms_list"] == []
+    assert stats["frames"] == len(judged)
+    assert all(math.isfinite(v) and v >= 0 for v in stats["long_gap_ms_list"])
+    assert math.isfinite(stats["frames_end_s"]) and stats["frames_end_s"] >= 0
     assert stats["spike_count"] >= stats["hitch_count"] >= 0
 
 

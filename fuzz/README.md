@@ -10,8 +10,8 @@ Nothing here talks to the network or to a service someone else runs.
 | Test file | Code under test | What must always hold |
 |---|---|---|
 | `test_fuzz_ingest.py` | `api/pcdoctor_api/services/ingest.py`, `unpack` | Only `UploadError` is raised; nothing is written outside the destination folder (an audit hook records every file opened for writing); only the allow-listed run file names appear, with no folders; the bytes written never pass `max_unpacked_mb` (set to 1 MB). Inputs: random bytes, random bytes after a zip signature, hand-built hostile zips (`../` and `..\` traversal, absolute and drive-letter paths, backslashes, duplicate and case-duplicate names, 201+ entries, a 2 MB zip bomb with a lying declared size, the encrypted flag bit, unsupported compression methods, bad CRCs, names that are not UTF-8), and a bare CSV over the limit |
-| `test_fuzz_loader.py` | `workers/pcdoctor_analysis/loader.py` and `analyze.py` | A run folder with any bytes in any file loads and analyses without an exception, no check inside the rules engine crashes, the result can be stored as JSON (no NaN or inf), and reading writes nothing |
-| `test_fuzz_presentmon.py` | `workers/pcdoctor_analysis/presentmon.py` | Returns `FrameData` or raises `PresentMonError`; frame times positive and finite; stats and chart series finite |
+| `test_fuzz_loader.py` | `workers/pcdoctor_analysis/loader.py` and `analyze.py` | A run folder with any bytes in any file loads and analyses without an exception, no check inside the rules engine crashes, the result can be stored as JSON (no NaN or inf), every finding has its required fields (code, category, severity, title, summary, next_checks, evidence, error_codes), and reading writes nothing. `test_loader_with_hostile_optional_fields` keeps the rest of a sample run valid and sets the optional fields added later (see below) to plausible or hostile values |
+| `test_fuzz_presentmon.py` | `workers/pcdoctor_analysis/presentmon.py` | Returns `FrameData` or raises `PresentMonError`; frame times positive and finite; stats and chart series finite; frames over `long_gap_ms` are left out of the stats (never counted twice), and the gap list is finite |
 | `test_fuzz_sensors.py` | `workers/pcdoctor_analysis/sensors.py` | Returns `SensorData` or raises `OSError`/`ValueError`; one value per sample in every column; readings in range; summary finite |
 | `test_fuzz_errortext.py` | `workers/pcdoctor_analysis/errortext.py`, `interpret` | Never raises, never invents a stop code or driver that is not in the text, stays fast on long repetitive text |
 | `upload-service/archive_test.go`, `FuzzCleanRun` | `upload-service/archive.go`, `CleanRun` | Never panics, never emits a file name outside the known list, never accepts an upload with no files |
@@ -20,6 +20,22 @@ Nothing here talks to the network or to a service someone else runs.
 `workers/pcdoctor_analysis/synth.py`, broken a little; zips built byte by
 byte so every field can lie). `harness.py` has the write-recording sandbox and
 the checks every analysis result must pass.
+
+### Optional fields added later
+
+`strategies.with_optional_fields` sets the fields from `docs/run-format.md`
+"Optional fields added later" on a seed document, each one missing, valid, or
+hostile (wrong type, NaN/inf, huge numbers, empty or unicode strings, nested
+junk): `specs.displays[]`, `memory.modules[].bank`,
+`disks.physical_disks[].bus_type` and `.number`, `capture.load_at_start`
+(with `drawing_process`, `drawing_3d_pct`), `capture.temperature_driver`,
+`capture.overhead`, `capture.foreground`. `json_file` mixes these in, so every
+loader test sees them. For the CSV files, `presentmon_modes_and_gaps` sets
+`PresentMode` to values like `Composed: Flip` and junk, puts frame gaps over
+1000 ms (and NaN, inf, negative) into the frame-time columns and cuts the
+frames off early; `sensors_with_foreground` adds a `game_foreground` column of
+1, 0, empty or junk. When a new optional field is added to the format, add it
+to `with_optional_fields` in the same change.
 
 ## Running
 
