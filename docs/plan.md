@@ -4,12 +4,33 @@ This file is the handoff between work sessions. To continue, start a session
 on this repository and say: "Read docs/plan.md and carry out 'Plan for the next
 session', starting at Step 0."
 
-## Where things stand (2026-11-24)
+## Start here (2026-11-30)
 
-The default branch `claude/festive-cray-nw5hzp` holds everything up to
-2026-11-15 plus the 2026-11-17 plan update. The code of 2026-11-17 and
-2026-11-24 is on `claude/epic-archimedes-peiqrm`, CI green, **not merged
-yet** (the owner merges).
+- **Branches:** everything is on the default branch `claude/festive-cray-nw5hzp`
+  (fast-forwarded whenever CI was green; the owner said "if it works, merge
+  it"). Work happens on a `claude/...` branch and is fast-forwarded the same
+  way after a green CI run (both `ci` and `security`, incl. the two real
+  Windows jobs).
+- **Next session's main task: the dashboard UI/UX.** The owner wants it to
+  look genuinely designed, not like AI output. Read
+  [design/ui-guidelines.md](design/ui-guidelines.md) (research on the tells
+  of AI-made UI, principles for this product, an audit of the current UI and
+  a prioritised plan), then redesign `web/` accordingly - Step UI below.
+- **Waiting on the owner (desktop PC):** set the XG27ACDNG to 360 Hz; a GTA V
+  capture with the current default branch, answering y to the temperature
+  driver (Memory Integrity is on - the real test); later one capture from the
+  release zip itself. Decisions: the five held Dependabot updates (#1 Python
+  3.15 hold; #3, #5, #8, #10 pass CI), the collector-v1.0.0 release (draft
+  notes in release-notes/), private vulnerability reporting.
+- **Working style the owner asked for:** use helper agents for the simpler,
+  separable tasks (each in its own files, told not to commit), do the harder
+  or security-sensitive parts yourself, test and commit each piece, push, read
+  CI, never let half-finished work be committed.
+
+## Where things stand (2026-11-30)
+
+See "Start here" above and the dated "Done on ..." tables below (newest
+last).
 
 Every phase of [the roadmap](roadmap.md) now has code that passes its tests
 in CI. Almost none of it has met real hardware, real photos, real accounts or
@@ -266,6 +287,33 @@ results.md ("Third real run"). Memory Integrity is on (owner's answer).
 - The LED model needs real photos; the frame-time model needs real cases.
 
 ## Plan for the next session (execute in this order)
+
+### Step UI - the dashboard, redesigned (do this first; owner's request 2026-11-30)
+
+1. Read `docs/design/ui-guidelines.md` and every page and component in
+   `web/src/` (and the CSS). Agree with yourself on a small set of design
+   tokens (type scale, spacing, colours incl. status colours with checked
+   contrast, one accent, font stack with tabular numerals) before changing
+   pages.
+2. Redesign in the guideline's priority order: the run page (findings,
+   evidence, the "About this capture" card, charts), the runs list, the Get
+   the collector page, sign-in/account, work log, photos, live view. Dense,
+   scannable, real units, plain specific words in a technician's voice; no
+   gradients, glass, emoji, sparkle icons, card-everything, marketing copy.
+3. Keep every existing test passing; update snapshot-like text assertions
+   where wording deliberately changes; add tests for new components. Run
+   `npx tsc -b`, `npm run -s lint`, `npx vitest run`, `npm run -s build` in
+   `web/`.
+4. Look at it for real: start the app (Start-PCDoctor's Python mode or
+   `docker compose up`, or the API with the built web served - see README),
+   load the synthetic demo runs and the real case
+   `eval/cases/2026-11-29-gta5-60hz-alttab`, and take screenshots with the
+   pre-installed Playwright (desktop and phone widths, light and dark if the
+   app has both). Check them against the guideline's "Avoid" list and fix
+   what fails. Attach the before/after screenshots for the owner.
+5. Accessibility: keyboard focus visible, contrast >= 4.5:1 for text, no
+   colour-only status, reduced motion respected.
+
 
 Rules for whoever executes this: the project rules at the bottom apply.
 Commit and push after each step; after each push read the CI result (both
