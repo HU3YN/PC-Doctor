@@ -19,11 +19,14 @@ it. If PawnIO was already on the PC, it is used and left alone.
 
 The driver is used only to read sensor values (temperatures, clock speeds,
 power). It reads nothing that identifies you or the PC. While it is
-installed, the collector leaves one small file,
-`%ProgramData%\PCDoctor\pawnio-installed-by-pcdoctor.txt` (install time,
-driver package name, exit code). The next run as administrator uses it to
-remove a driver left behind if the window was closed mid-capture, and deletes
-it once nothing is left. The run records `capture.temperature_driver` (name,
+installed, the collector leaves one registry value,
+`HKLM\SOFTWARE\PCDoctor\PawnIOInstalledByCollector` (install time, driver
+package name), written before the installer starts; only administrators can
+change it. The next run as administrator uses it to remove a driver left
+behind if the window was closed mid-capture, and deletes it once nothing is
+left. While a capture runs, the driver's installer and libraries are copied
+into a folder in the Windows Temp folder that only administrators can open,
+and that folder is deleted at the end. The run records `capture.temperature_driver` (name,
 version, whether it was already installed, whether you were asked, whether the
 collector installed and removed it).
 

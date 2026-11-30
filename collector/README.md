@@ -107,9 +107,12 @@ them is used. Sensors are read in a separate Windows PowerShell 5.1 process.
 When the capture ends (also on Ctrl+C) the collector removes what it
 installed: PawnIO's own uninstaller, then the leftover driver package and the
 stopped service (`pnputil`, `sc delete`), and checks nothing is left. If the
-window is closed mid-capture, a marker file
-(`%ProgramData%\PCDoctor\pawnio-installed-by-pcdoctor.txt`) lets the next run
-as administrator remove it. The manifest records what happened in
+window is closed mid-capture, a marker in the registry
+(`HKLM\SOFTWARE\PCDoctor\PawnIOInstalledByCollector`, written before the
+installer starts, writable only by administrators) lets the next run as
+administrator remove it. The installer, the libraries, the reader and
+PresentMon run only from copies in a folder that only administrators can
+open, checked again there. The manifest records what happened in
 `capture.temperature_driver`.
 
 Every capture also measures its own cost (CPU time and memory of the

@@ -67,8 +67,8 @@ Nothing, with one exception: the temporary driver.
   what happened in `capture.temperature_driver`.
 - If the window is closed or the PC loses power mid-capture, the driver stays
   until the next run of the collector as administrator, which finds a marker
-  file (`%ProgramData%\PCDoctor\pawnio-installed-by-pcdoctor.txt`) and removes
-  it. To remove it by hand: Settings > Apps > Installed apps > PawnIO >
+  in the registry (`HKLM\SOFTWARE\PCDoctor`, written before the installer
+  starts) and removes it. To remove it by hand: Settings > Apps > Installed apps > PawnIO >
   Uninstall.
 - The marker file is the only thing left on the PC, and only while the driver
   is installed.

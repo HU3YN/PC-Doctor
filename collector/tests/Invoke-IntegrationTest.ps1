@@ -133,7 +133,9 @@ if ($Mode -eq 'Capture') {
         $left = Get-PCDoctorPawnIOLeftovers
         Write-Host "  leftovers: $($left | ConvertTo-Json -Compress)"
         Assert-That ($left.clean) 'temperature driver: nothing of PawnIO is left on the PC'
-        Assert-That (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'PCDoctor\pawnio-installed-by-pcdoctor.txt'))) 'temperature driver: the marker file is gone'
+        Assert-That (-not (Test-PCDoctorPawnIOMarker)) 'temperature driver: the marker in HKLM\SOFTWARE\PCDoctor is gone'
+        $leftFolders = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'Temp') -Directory -Filter 'pcdoctor-*' -ErrorAction SilentlyContinue)
+        Assert-That ($leftFolders.Count -eq 0) "temperature driver: no secure work folder left in the Windows Temp folder ($($leftFolders.Count))"
     }
 }
 

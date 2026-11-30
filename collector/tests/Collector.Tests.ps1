@@ -75,7 +75,10 @@ Describe 'Test-PCDoctorUnderLoad with a drawing program' {
         $v.busy | Should -BeTrue
         $v.drawing_process | Should -Be 'GTA5.exe'
         $v.drawing_3d_pct | Should -Be 9
-        Format-PCDoctorLoad $v | Should -Be 'GTA5.exe drawing, GPU 5%, CPU 10%'
+        # Never the program's name in text (review, 2026-11-30); the record keeps
+        # it only if it turns out to be the captured game.
+        Format-PCDoctorLoad $v | Should -Be 'a program drawing, GPU 5%, CPU 10%'
+        $v.drawing_process | Should -Be 'GTA5.exe'
     }
     It 'is not started by one drawing reading' {
         $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 5 }, @{ gpu_load_pct = 4 }, @{ gpu_load_pct = 3 }) -DrawingProcesses @($null, @{ name = 'X.exe'; pct = 5 }, $null)

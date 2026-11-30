@@ -84,7 +84,9 @@ function Protect-PCDoctorText {
     # collected are hardware events, which should not contain such text at all.
     param([string]$Text, [int]$MaxLength = 600)
     if ([string]::IsNullOrEmpty($Text)) { return '' }
-    $clean = $Text -replace '(?i)([A-Z]:\\Users\\)[^\\\s"]+', '$1<user>'
+    # The whole folder name, spaces included ("C:\Users\John Smith"), with
+    # either slash. Review 2026-11-30: stopping at a space left "Smith".
+    $clean = $Text -replace '(?i)([A-Z]:[\\/]+Users[\\/]+)(?!<user>)[^\\/"\r\n]+', '$1<user>'
     $clean = $clean -replace '(?i)(serial\s*(?:number|no\.?)?\s*[:=]\s*)\S+', '$1<removed>'
     if ($env:COMPUTERNAME -and $env:COMPUTERNAME.Length -ge 3) {
         $clean = $clean -replace ('(?i)' + [regex]::Escape($env:COMPUTERNAME)), '<computer>'
@@ -1297,8 +1299,10 @@ function Format-PCDoctorLoad {
     if ($null -ne $Verdict.gpu_load_pct) { $parts += ('GPU {0:0}%' -f $Verdict.gpu_load_pct) }
     if ($null -ne $Verdict.cpu_load_pct) { $parts += ('CPU {0:0}%' -f $Verdict.cpu_load_pct) }
     $text = ($parts -join ', ')
+    # Never the program's name: before the capture it is not known to be the
+    # game, and other programs' names stay off the PC (review, 2026-11-30).
     if ($Verdict.drawing_process) {
-        $text = ('{0} drawing' -f $Verdict.drawing_process) + $(if ($text) { ', ' + $text } else { '' })
+        $text = 'a program drawing' + $(if ($text) { ', ' + $text } else { '' })
     }
     return $text
 }
@@ -1427,7 +1431,97 @@ function Get-PCDoctorForegroundSummary {
 # collector ever installs. Every file is checked against temperature-tools.json.
 
 $script:PawnIOUninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
-$script:PawnIOMarker = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'PCDoctor\pawnio-installed-by-pcdoctor.txt'
+# Where a run notes that it installed PawnIO, so a later run can remove a
+# driver left by a capture whose window was closed. In HKLM, which only
+# administrators can write - not in a folder a standard user could create
+# first or fill (review, 2026-11-30).
+$script:PawnIOMarkerKey = 'HKLM:\SOFTWARE\PCDoctor'
+$script:PawnIOMarkerValue = 'PawnIOInstalledByCollector'
+
+function Set-PCDoctorPawnIOMarker {
+    param([string]$Text)
+    try {
+        if (-not (Test-Path -LiteralPath $script:PawnIOMarkerKey)) { New-Item -Path $script:PawnIOMarkerKey -Force | Out-Null }
+        New-ItemProperty -LiteralPath $script:PawnIOMarkerKey -Name $script:PawnIOMarkerValue -Value $Text -PropertyType String -Force | Out-Null
+        return $true
+    } catch { return $false }
+}
+
+function Test-PCDoctorPawnIOMarker {
+    try { return $null -ne (Get-ItemProperty -LiteralPath $script:PawnIOMarkerKey -Name $script:PawnIOMarkerValue -ErrorAction Stop).($script:PawnIOMarkerValue) } catch { return $false }
+}
+
+function Clear-PCDoctorPawnIOMarker {
+    try { Remove-ItemProperty -LiteralPath $script:PawnIOMarkerKey -Name $script:PawnIOMarkerValue -ErrorAction Stop } catch { }
+}
+
+function New-PCDoctorSecureFolder {
+    # A new folder only Administrators and SYSTEM can open, created with that
+    # access from the start (no window in which another user's program could
+    # change what is put in it). Everything the collector runs or loads as
+    # administrator is copied here, checked again, and used from here - never
+    # from the user's Temp, a USB stick or Downloads (review, 2026-11-30).
+    param([string]$Prefix = 'pcdoctor')
+    $parent = Join-Path $env:SystemRoot 'Temp'
+    $path = Join-Path $parent ($Prefix + '-' + [guid]::NewGuid().ToString('N'))
+    $security = New-Object System.Security.AccessControl.DirectorySecurity
+    $security.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $propagate = [System.Security.AccessControl.PropagationFlags]::None
+    foreach ($sid in @('S-1-5-32-544', 'S-1-5-18')) {
+        $identity = New-Object System.Security.Principal.SecurityIdentifier($sid)
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, $propagate, 'Allow')
+        $security.AddAccessRule($rule)
+    }
+    $security.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+    if (Test-Path -LiteralPath $path) { throw "the folder $path already exists" }
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        [System.IO.FileSystemAclExtensions]::Create((New-Object System.IO.DirectoryInfo($path)), $security)
+    } else {
+        $null = [System.IO.Directory]::CreateDirectory($path, $security)
+    }
+    $item = Get-Item -LiteralPath $path -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw "the folder $path is a link" }
+    return $path
+}
+
+function Copy-PCDoctorVerified {
+    # Copies a file into a secure folder and checks the copy (its SHA-256 and,
+    # if given, its signer). Returns the copy's path, or throws.
+    param([string]$Path, [string]$Folder, [string]$Sha256, [string]$Publisher, [string]$Name)
+    if (-not $Name) { $Name = Split-Path -Leaf $Path }
+    if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "not a file name: $Name" }
+    $copy = Join-Path $Folder $Name
+    Copy-Item -LiteralPath $Path -Destination $copy -Force
+    if ($Sha256 -and -not (Test-PCDoctorFileHash -Path $copy -Sha256 $Sha256)) {
+        Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue
+        throw "$Name is not the pinned file"
+    }
+    if ($Publisher -and -not (Test-PCDoctorSignedBy -Path $copy -Publisher $Publisher)) {
+        Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue
+        throw "$Name does not carry a valid signature from $Publisher"
+    }
+    return $copy
+}
+
+function Copy-PCDoctorTemperatureTools {
+    # The checked PawnIO installer and libraries, copied into a secure folder
+    # and checked again there. Returns @{ Installer; LibraryDir; Folder }.
+    param($Tools)
+    $folder = New-PCDoctorSecureFolder -Prefix 'pcdoctor-temp'
+    try {
+        $installer = Copy-PCDoctorVerified -Path $Tools.Installer -Folder $folder -Sha256 $Tools.InstallerSha256 -Publisher $Tools.Signer
+        $libDir = Join-Path $folder 'lib'
+        $null = New-Item -ItemType Directory -Path $libDir
+        foreach ($library in $Tools.Libraries) {
+            $null = Copy-PCDoctorVerified -Path (Join-Path $Tools.LibraryDir $library.Name) -Folder $libDir -Sha256 $library.Sha256
+        }
+        return [ordered]@{ Installer = $installer; LibraryDir = $libDir; Folder = $folder }
+    } catch {
+        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
 
 function Test-PCDoctorFileHash {
     param([string]$Path, [string]$Sha256)
@@ -1452,11 +1546,16 @@ function Get-PCDoctorTemperatureTools {
     $installer = Join-Path $tools ([string]$pins.pawnio.file)
     if (-not (Test-PCDoctorFileHash -Path $installer -Sha256 ([string]$pins.pawnio.sha256))) { return $null }
     $libDir = Join-Path $tools 'lhm'
+    $libraries = @()
     foreach ($library in @($pins.libraries)) {
         $name = (([string]$library.dll) -split '/')[-1]
         if (-not (Test-PCDoctorFileHash -Path (Join-Path $libDir $name) -Sha256 ([string]$library.dll_sha256))) { return $null }
+        $libraries += [ordered]@{ Name = $name; Sha256 = [string]$library.dll_sha256 }
     }
-    $result = [ordered]@{ Installer = $installer; LibraryDir = $libDir; Version = [string]$pins.pawnio.version; Problem = $null }
+    $result = [ordered]@{
+        Installer = $installer; InstallerSha256 = [string]$pins.pawnio.sha256; Signer = [string]$pins.pawnio.signer
+        LibraryDir = $libDir; Libraries = $libraries; Version = [string]$pins.pawnio.version; Problem = $null
+    }
     if (-not (& $IsTrusted $installer ([string]$pins.pawnio.signer))) {
         $result.Problem = "The PawnIO installer does not carry a valid signature from $($pins.pawnio.signer), so it was not used and there is no CPU temperature in this run."
     }
@@ -1492,15 +1591,16 @@ function Install-PCDoctorPawnIO {
     # can remove it if this one is cut short. Returns the driver package name
     # (needed for removal) or $null when the install failed.
     param([string]$Installer)
+    # Noted BEFORE the installer starts: if the window is closed or Ctrl+C
+    # comes while it runs, the next run still knows to remove it (review,
+    # 2026-11-30).
+    $null = Set-PCDoctorPawnIOMarker -Text ('installing {0}' -f (Get-Date).ToString('s'))
     try {
-        $process = Start-Process -FilePath $Installer -ArgumentList '-install', '-silent' -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
+        $null = Start-Process -FilePath $Installer -ArgumentList '-install', '-silent' -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
     } catch { return $null }
     if (-not (Test-PCDoctorPawnIOInstalled)) { return $null }
     $inf = Get-PCDoctorPawnIOInf
-    try {
-        New-Item -ItemType Directory -Path (Split-Path -Parent $script:PawnIOMarker) -Force | Out-Null
-        [System.IO.File]::WriteAllText($script:PawnIOMarker, ("installed {0} by the PC Doctor collector; package {1}; exit code {2}" -f (Get-Date).ToString('s'), $inf, $process.ExitCode))
-    } catch { }
+    $null = Set-PCDoctorPawnIOMarker -Text ('installed {0}; package {1}' -f (Get-Date).ToString('s'), $inf)
     if ($inf) { return $inf }
     return 'unknown'
 }
@@ -1530,14 +1630,14 @@ function Uninstall-PCDoctorPawnIO {
     }
     Start-Sleep -Seconds 1
     $left = Get-PCDoctorPawnIOLeftovers
-    if ($left.clean) { Remove-Item -LiteralPath $script:PawnIOMarker -Force -ErrorAction SilentlyContinue }
+    if ($left.clean) { Clear-PCDoctorPawnIOMarker }
     return $left
 }
 
 function Test-PCDoctorPawnIOLeftBehind {
     # A capture cut short (the window closed) leaves the driver PC Doctor
     # installed. True when the marker says so and PawnIO is still there.
-    return ((Test-Path -LiteralPath $script:PawnIOMarker) -and -not (Get-PCDoctorPawnIOLeftovers).clean)
+    return ((Test-PCDoctorPawnIOMarker) -and -not (Get-PCDoctorPawnIOLeftovers).clean)
 }
 
 # LibreHardwareMonitorLib runs in its own Windows PowerShell 5.1 process: its
@@ -1608,7 +1708,9 @@ try {
         # ToArray, not @(): Windows PowerShell 5.1 throws "Argument types do not
         # match" for @() around a generic list here (GitHub's runner, 2026-11-24).
         [System.IO.File]::WriteAllText($temp, (ConvertTo-Json -InputObject $sensors.ToArray() -Depth 3 -Compress))
-        Move-Item -LiteralPath $temp -Destination $OutFile -Force
+        # The collector may be reading the file this moment: skip this tick
+        # instead of stopping (review, 2026-11-30).
+        try { [System.IO.File]::Copy($temp, $OutFile, $true) } catch { }
         Start-Sleep -Milliseconds 900
     }
 } finally { $computer.Close() }
@@ -1616,10 +1718,12 @@ try {
 
 function Start-PCDoctorLhmReader {
     # Starts the reader process; returns where it writes, or $null.
-    param([string]$LibraryDir)
-    $work = Join-Path ([System.IO.Path]::GetTempPath()) ('pcdoctor-lhm-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    # $Folder is a secure folder (New-PCDoctorSecureFolder) holding the
+    # checked libraries in lib\; the script and its output go there too.
+    param([string]$LibraryDir, [string]$Folder)
+    $work = Join-Path $Folder 'reader'
     try {
-        New-Item -ItemType Directory -Path $work -Force | Out-Null
+        $null = New-Item -ItemType Directory -Path $work
         $scriptPath = Join-Path $work 'reader.ps1'
         [System.IO.File]::WriteAllText($scriptPath, $script:LhmReaderScript, (New-Object System.Text.UTF8Encoding($false)))
         $reader = [ordered]@{ Dir = $work; OutFile = (Join-Path $work 'sensors.json'); StopFile = (Join-Path $work 'stop'); Process = $null }
@@ -1627,6 +1731,7 @@ function Start-PCDoctorLhmReader {
         $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $scriptPath),
             '-LibDir', ('"{0}"' -f $LibraryDir), '-OutFile', ('"{0}"' -f $reader.OutFile), '-StopFile', ('"{0}"' -f $reader.StopFile), '-ParentId', [string]$PID)
         $reader.Process = Start-Process -FilePath $windowsPowerShell -ArgumentList $arguments -PassThru -WindowStyle Hidden -ErrorAction Stop
+        $null = $reader.Process.Handle   # keeps the exit code readable after it ends
         return $reader
     } catch {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
@@ -1643,7 +1748,11 @@ function Get-PCDoctorLhmReaderSensors {
         if ($age -gt $MaxAgeSeconds) { return $null }
         # Into a variable first: Windows PowerShell 5.1 passes a JSON array on
         # as one object, and @() around the pipeline would nest it.
-        $parsed = [System.IO.File]::ReadAllText($Reader.OutFile) | ConvertFrom-Json
+        # Shared for writing and deleting, so the reader replacing the file
+        # never fails because of this read (review, 2026-11-30).
+        $stream = New-Object System.IO.FileStream($Reader.OutFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]'ReadWrite, Delete'))
+        try { $text = (New-Object System.IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Dispose() }
+        $parsed = $text | ConvertFrom-Json
         return @($parsed)
     } catch { return $null }
 }
@@ -1773,7 +1882,11 @@ function Select-PCDoctorPresentMonRows {
         }
         while ($null -ne ($line = $reader.ReadLine())) {
             if ($line.Length -eq 0) { continue }
-            $app = ($line.Split(',', $appIndex + 2)[$appIndex]).Trim()
+            # A cut-off last line (PresentMon stopped) has no application
+            # column: skip it rather than count it for the previous one.
+            $cells = $line.Split(',', $appIndex + 2)
+            if ($cells.Count -le $appIndex) { continue }
+            $app = $cells[$appIndex].Trim()
             if ($counts.ContainsKey($app)) { $counts[$app]++ } else { $counts[$app] = 1 }
         }
     } finally { $reader.Close() }
@@ -1799,7 +1912,11 @@ function Select-PCDoctorPresentMonRows {
         $writer.WriteLine($reader.ReadLine())
         while ($null -ne ($line = $reader.ReadLine())) {
             if ($line.Length -eq 0) { continue }
-            $app = ($line.Split(',', $appIndex + 2)[$appIndex]).Trim()
+            # A cut-off last line (PresentMon stopped) has no application
+            # column: skip it rather than count it for the previous one.
+            $cells = $line.Split(',', $appIndex + 2)
+            if ($cells.Count -le $appIndex) { continue }
+            $app = $cells[$appIndex].Trim()
             if ($app -eq $chosen) {
                 $writer.WriteLine($line)
                 if ($pidIndex -ge 0) {

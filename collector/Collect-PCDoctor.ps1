@@ -126,8 +126,15 @@ Write-Host ''
 # temperature driver it installed. Remove it now.
 if ($isAdmin -and (Test-PCDoctorPawnIOLeftBehind)) {
     Write-Step 'Removing the temperature driver (PawnIO) an earlier PC Doctor capture installed and could not remove ...'
+    # The installer runs only from a secure copy that passed its checks;
+    # otherwise PawnIO's own signed uninstaller and pnputil do it.
     $earlierTools = Get-PCDoctorTemperatureTools -CollectorDir $scriptDir
-    $left = Uninstall-PCDoctorPawnIO -Installer $(if ($earlierTools) { $earlierTools.Installer })
+    $earlierCopy = $null
+    if ($earlierTools -and -not $earlierTools.Problem) {
+        try { $earlierCopy = Copy-PCDoctorTemperatureTools -Tools $earlierTools } catch { $log.Add("Earlier driver cleanup: $($_.Exception.Message)") }
+    }
+    $left = Uninstall-PCDoctorPawnIO -Installer $(if ($earlierCopy) { $earlierCopy.Installer })
+    if ($earlierCopy) { Remove-Item -LiteralPath $earlierCopy.Folder -Recurse -Force -ErrorAction SilentlyContinue }
     if ($left.clean) { Write-Step 'Removed.' }
     else { Add-Warning 'The temperature driver (PawnIO) from an earlier capture could not be removed completely. Remove it in Settings > Apps > Installed apps > PawnIO.' }
 }
@@ -186,17 +193,25 @@ Write-PCDoctorJson -Object $disks -Path (Join-Path $runDir 'disks.json')
 $capture = $null
 $temperatureDriver = $null
 $lhmReader = $null
+$pmFolder = $null
 function Stop-TemperatureDriver {
     # Ends the sensor reader and removes the driver if this run installed it.
     # Runs once, at the end of the capture or when it is cut short (Ctrl+C).
     if ($script:lhmReader) { Stop-PCDoctorLhmReader -Reader $script:lhmReader; $script:lhmReader = $null }
     $driver = $script:temperatureDriver
-    if ($driver -and $driver.installed_by_collector -and $null -eq $driver.removed) {
+    # install_started, not only a finished install: an install cut short by
+    # Ctrl+C can still have put the driver in (review, 2026-11-30).
+    if ($driver -and ($driver.installed_by_collector -or $driver.install_started) -and -not $driver.already_installed -and $null -eq $driver.removed) {
         Write-Step 'Removing the temperature driver (PawnIO) ...'
         $left = Uninstall-PCDoctorPawnIO -Installer $driver.installer_path -Inf $driver.package
         $driver.removed = [bool]$left.clean
-        if ($left.clean) { Write-Step 'The temperature driver is removed: nothing of it is left on this PC.' }
-        else { Add-Warning 'The temperature driver (PawnIO) could not be removed completely. PC Doctor tries again on its next run as administrator; or remove it in Settings > Apps > Installed apps > PawnIO.' }
+        if ($left.clean) {
+            if ($driver.installed_by_collector) { Write-Step 'The temperature driver is removed: nothing of it is left on this PC.' }
+        } else { Add-Warning 'The temperature driver (PawnIO) could not be removed completely. PC Doctor tries again on its next run as administrator; or remove it in Settings > Apps > Installed apps > PawnIO.' }
+    }
+    if ($driver -and $driver.secure_folder) {
+        Remove-Item -LiteralPath $driver.secure_folder -Recurse -Force -ErrorAction SilentlyContinue
+        $driver.secure_folder = $null
     }
 }
 
@@ -212,7 +227,7 @@ if ($Mode -eq 'Capture') {
         # sending the person off to run another script. Get-Tools.ps1 keeps
         # the file only if it has the pinned SHA-256 and Intel's signature.
         Write-Step 'PresentMon (frame times) is not in this folder: fetching it from github.com and checking it ...'
-        try { & (Join-Path $scriptDir 'Get-Tools.ps1') | ForEach-Object { $log.Add("Get-Tools: $_") } } catch { $log.Add("Get-Tools: $($_.Exception.Message)") }
+        try { & (Join-Path $scriptDir 'Get-Tools.ps1') *>&1 | ForEach-Object { $log.Add("Get-Tools: $_") } } catch { $log.Add("Get-Tools: $($_.Exception.Message)") }
         $found = Find-PCDoctorPresentMon -ToolsDir (Join-Path $scriptDir 'tools') -Elevated:$isAdmin
         $presentMon = $found.Path
         if ($found.Problem) { Add-Warning $found.Problem }
@@ -259,7 +274,7 @@ if ($Mode -eq 'Capture') {
             $temperatureDriver = [ordered]@{
                 name = 'PawnIO'; version = $(if ($tempTools) { $tempTools.Version }); already_installed = $already
                 asked = $false; installed_by_collector = $false; removed = $null; package = $null
-                installer_path = $(if ($tempTools) { $tempTools.Installer }); files_fetched = $false
+                installer_path = $null; files_fetched = $false; install_started = $false; secure_folder = $null
             }
             $useDriver = $already
             if (-not $already) {
@@ -278,6 +293,22 @@ if ($Mode -eq 'Capture') {
                     $noTemperatureReason = 'the temperature driver is only installed when you say yes (or with -InstallTemperatureDriver)'
                 }
             }
+            if ($useDriver -and $already -and -not $tempTools) {
+                # PawnIO is already here, but reading through it needs the
+                # library files, which this copy lacks: a download, so ask
+                # (review, 2026-11-30).
+                if ($InstallTemperatureDriver) {
+                    $useDriver = $true
+                } elseif ($interactive) {
+                    $temperatureDriver.asked = $true
+                    $answer = Read-Host '  PawnIO is already installed. Download the files PC Doctor needs to read CPU temperature through it (about 5 MB, every file checked)? [y/N]'
+                    $useDriver = ([string]$answer).Trim() -match '^(y|yes)$'
+                    if (-not $useDriver) { $noTemperatureReason = 'the reader files were not downloaded' }
+                } else {
+                    $useDriver = $false
+                    $noTemperatureReason = 'the reader files are not in this folder and are only downloaded after a yes (or with -InstallTemperatureDriver)'
+                }
+            }
             if ($useDriver -and -not $tempTools) {
                 Write-Step 'Fetching the temperature driver files (about 5 MB; every file is checked) ...'
                 try { & (Join-Path $scriptDir 'Get-TemperatureTools.ps1') *>&1 | ForEach-Object { $log.Add("Get-TemperatureTools: $_") } } catch { $log.Add("Get-TemperatureTools: $($_.Exception.Message)") }
@@ -285,17 +316,32 @@ if ($Mode -eq 'Capture') {
                 if ($tempTools -and $tempTools.Problem) { Add-Warning $tempTools.Problem; $tempTools = $null }
                 if ($tempTools) {
                     $temperatureDriver.version = $tempTools.Version
-                    $temperatureDriver.installer_path = $tempTools.Installer
                     $temperatureDriver.files_fetched = $true
                 } else {
                     $noTemperatureReason = 'the temperature driver files could not be fetched (see collector.log)'
                     $useDriver = $false
                 }
             }
+            # Everything that runs or loads as administrator is copied into a
+            # folder only administrators can open, checked again there, and
+            # used from there - not from the collector's folder, which may be a
+            # USB stick or Downloads (review, 2026-11-30).
+            $secure = $null
+            if ($useDriver) {
+                try {
+                    $secure = Copy-PCDoctorTemperatureTools -Tools $tempTools
+                    $temperatureDriver.secure_folder = $secure.Folder
+                    $temperatureDriver.installer_path = $secure.Installer
+                } catch {
+                    $noTemperatureReason = "the temperature files did not pass their checks ($($_.Exception.Message))"
+                    $useDriver = $false
+                }
+            }
             if (-not $already) {
                 if ($useDriver) {
                     Write-Step "Installing the temperature driver (PawnIO $($tempTools.Version)) ..."
-                    $package = Install-PCDoctorPawnIO -Installer $tempTools.Installer
+                    $temperatureDriver.install_started = $true
+                    $package = Install-PCDoctorPawnIO -Installer $secure.Installer
                     if ($package) {
                         $temperatureDriver.installed_by_collector = $true
                         $temperatureDriver.package = $package
@@ -306,7 +352,7 @@ if ($Mode -eq 'Capture') {
                 }
             }
             if ($useDriver) {
-                $lhmReader = Start-PCDoctorLhmReader -LibraryDir $tempTools.LibraryDir
+                $lhmReader = Start-PCDoctorLhmReader -LibraryDir $secure.LibraryDir -Folder $secure.Folder
                 $wait = [System.Diagnostics.Stopwatch]::StartNew()
                 # Starting it compiles a little code, opens the hardware and
                 # reads every sensor once: allow time on a slow PC.
@@ -416,6 +462,20 @@ if ($Mode -eq 'Capture') {
         # The standalone build carries no version resource; its file name does.
         if (-not $pmVersion -and (Split-Path -Leaf $presentMon) -match '(\d+\.\d+\.\d+)') { $pmVersion = $Matches[1] }
         $pmArguments = Get-PCDoctorPresentMonArguments -OutputFile $rawCsv -Seconds $Seconds -Process $Process
+        if ($isAdmin) {
+            # Run as administrator only from a secure copy, checked again there:
+            # a DLL placed next to it on a USB stick would otherwise load
+            # elevated (review, 2026-11-30).
+            try {
+                $pmFolder = New-PCDoctorSecureFolder -Prefix 'pcdoctor-pm'
+                $presentMon = Copy-PCDoctorVerified -Path $presentMon -Folder $pmFolder -Publisher 'Intel Corporation'
+            } catch {
+                Add-Warning "PresentMon was not run: $($_.Exception.Message)"
+                $presentMon = $null
+            }
+        }
+    }
+    if ($presentMon) {
         try {
             # PresentMon prints its banner on stderr. Its output goes to files:
             # merging it with 2>&1 turns that banner into a PowerShell error.
@@ -561,11 +621,19 @@ if ($Mode -eq 'Capture') {
     } catch {
         $log.Add('Could not measure the collector overhead: ' + $_.Exception.Message)
     }
+    # The drawing program's name is kept only when it is the game that was
+    # captured; any other program stays unnamed (review, 2026-11-30).
+    $drawingRecorded = $null
+    if ($load.drawing_process) {
+        $drawingName = ([string]$load.drawing_process) -replace '(?i)\.exe$', ''
+        $gameName = ([string]$targetProcess) -replace '(?i)\.exe$', ''
+        $drawingRecorded = $(if ($gameName -and $drawingName -ieq $gameName) { $load.drawing_process } else { 'another program' })
+    }
     $capture = [ordered]@{
         requested_seconds = $Seconds
         actual_seconds    = $actualSeconds
         target_process    = $targetProcess
-        load_at_start     = [ordered]@{ busy = $load.busy; gpu_load_pct = $load.gpu_load_pct; cpu_load_pct = $load.cpu_load_pct; drawing_process = $load.drawing_process; drawing_3d_pct = $load.drawing_3d_pct; waited_seconds = $waited }
+        load_at_start     = [ordered]@{ busy = $load.busy; gpu_load_pct = $load.gpu_load_pct; cpu_load_pct = $load.cpu_load_pct; drawing_process = $drawingRecorded; drawing_3d_pct = $load.drawing_3d_pct; waited_seconds = $waited }
         presentmon        = $pmInfo
         foreground        = $foregroundSummary
         temperature_driver = $driverRecord
@@ -580,6 +648,7 @@ if ($Mode -eq 'Capture') {
   } finally {
     # Also when the capture is stopped with Ctrl+C: never leave the driver.
     Stop-TemperatureDriver
+    if ($pmFolder) { Remove-Item -LiteralPath $pmFolder -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
 
