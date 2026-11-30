@@ -1,0 +1,63 @@
+{
+    "schema_version":  1,
+    "run_id":  "d31b6ec5-975a-455e-874b-d8e4b8061d9b",
+    "collector":  {
+                      "name":  "pcdoctor-collector-ps",
+                      "version":  "0.1.0",
+                      "powershell":  "5.1.26100.9818"
+                  },
+    "started_at":  "2026-11-29T22:34:41Z",
+    "finished_at":  "2026-11-29T22:43:11Z",
+    "mode":  "capture",
+    "label":  "\u003ccomputer\u003e",
+    "capture":  {
+                    "requested_seconds":  300,
+                    "actual_seconds":  300,
+                    "target_process":  "GTA5.exe",
+                    "load_at_start":  {
+                                          "busy":  false,
+                                          "gpu_load_pct":  4,
+                                          "cpu_load_pct":  4,
+                                          "waited_seconds":  181
+                                      },
+                    "presentmon":  {
+                                       "used":  true,
+                                       "version":  "2.6.0",
+                                       "file":  "presentmon.csv",
+                                       "exit_code":  0,
+                                       "frames":  14811,
+                                       "other_processes_removed":  5
+                                   },
+                    "temperature_driver":  null,
+                    "overhead":  {
+                                     "seconds":  300,
+                                     "logical_processors":  16,
+                                     "collector":  {
+                                                       "cpu_seconds":  6.12,
+                                                       "avg_core_pct":  2.04,
+                                                       "avg_total_pct":  0.13,
+                                                       "peak_working_set_mb":  281.16
+                                                   },
+                                     "presentmon":  {
+                                                        "cpu_seconds":  0.8,
+                                                        "avg_core_pct":  0.27,
+                                                        "avg_total_pct":  0.02,
+                                                        "peak_working_set_mb":  null
+                                                    },
+                                     "temperature_reader":  null,
+                                     "total_avg_total_pct":  0.15
+                                 },
+                    "sensors":  {
+                                    "source":  "windows",
+                                    "interval_seconds":  1,
+                                    "file":  "sensors.csv",
+                                    "samples":  300
+                                }
+                },
+    "event_window_days":  30,
+    "is_admin":  true,
+    "warnings":  [
+                     "There is no CPU temperature in this run: allow the temperature driver when asked (as administrator), or start LibreHardwareMonitor with Options \u003e Remote Web Server \u003e Run.",
+                     "The PC looked idle when the capture started (GPU 4%, CPU 4%). Without a game or stress test running, the performance checks have nothing to judge."
+                 ]
+}

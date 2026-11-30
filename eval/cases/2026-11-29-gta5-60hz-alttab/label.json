@@ -1,0 +1,14 @@
+{
+  "expected": [
+    "display.refresh_below_max"
+  ],
+  "must_not": [
+    "performance.stutter"
+  ],
+  "description": "Owner's PC, GTA V, 5-minute capture. Monitor (XG27ACDNG, 360 Hz) left at 59 Hz - confirmed. The four 1.9-2.6 s frame gaps were alt-tabs (owner, 2026-11-30), not freezes or stutter.",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V, 5-minute capture. Monitor (XG27ACDNG, 360 Hz) left at 59 Hz - confirmed. The four 1.9-2.6 s frame gaps were alt-tabs (owner, 2026-11-30), not freezes or stutter.",
+  "source": "owner-pc",
+  "added": "2026-11-30",
+  "run_zip_sha256": "40d1cd3102d15088a1bb4d43df55d5f029ea2dd2a407b62575fa7dadcf7f0fbb"
+}
