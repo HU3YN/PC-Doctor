@@ -138,7 +138,9 @@ def train(
         "data_config": config.to_dict(),
         "label_definition": (
             "A window is 'stutter' when at least one frame took >= 2x the generator's "
-            "known base frame time AND >= 8 ms longer (see dataset.py)."
+            "known base frame time AND >= 8 ms longer (see dataset.py). Frames over "
+            "1000 ms (long gaps, e.g. alt-tab) are removed before windowing, as the "
+            "analyzer leaves them out."
         ),
         "sizes": {
             name: {"windows": len(w), "stutter": w.positives, "series": len(set(w.series_ids))}

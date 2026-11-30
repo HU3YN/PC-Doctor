@@ -12,9 +12,11 @@ Two sources of series:
    scene's real frame rate, which may drift or change). That lets us label
    each window exactly, with the definition below.
 2. ``load_real_cases`` - real captures in ``eval/cases/<name>/`` (a collector
-   run folder plus a ``label.json``). There are none yet. A real capture has
-   no known base, so its label is the case's label for the whole capture
-   (see ``load_real_cases``).
+   run folder plus a ``label.json``). A real capture has no known base, so its
+   label is the case's label for the whole capture (see ``load_real_cases``).
+
+Frames over ``LONG_GAP_MS`` (alt-tab gaps) are removed before windowing, as
+the analyzer removes them from its frame statistics (see ``to_windows``).
 
 The label definition (synthetic data)
 -------------------------------------
@@ -72,15 +74,35 @@ WINDOW = 512
 SPIKE_RATIO = 2.0
 SPIKE_MIN_EXTRA_MS = 8.0
 
-# Frame times are clipped to this range so a broken capture cannot produce
-# zeros (log of 0) or absurd values. 1000 ms = a one-second freeze.
+# Frame times are raised to at least this, so a broken capture cannot produce
+# zeros (log of 0).
 MIN_FRAME_MS = 0.5
-MAX_FRAME_MS = 1000.0
+
+# A frame longer than this is a *long gap*, not a frame: the game stopped
+# presenting (alt-tab, a minimised window, a loading screen with no frames).
+# The analyzer leaves these out of every frame statistic and reports them
+# separately (``Thresholds.long_gap_ms`` in workers/pcdoctor_analysis/model.py,
+# ``compute_frame_stats`` in presentmon.py). ``to_windows`` does the same before
+# cutting windows, so a gap is never stutter evidence, in training or in
+# evaluation. (There used to be a 1000 ms clip here; it is gone, because a gap
+# clipped to exactly 1000 ms looked like a one-second freeze to the model and
+# was no longer "over 1000 ms" for the analyzer's own gap handling.)
+LONG_GAP_MS = 1000.0
+
+# Refresh rates for the fixed-cap / V-sync kinds.
+REFRESH_HZ = (60.0, 120.0, 144.0, 165.0, 240.0, 360.0)
 
 # The kinds of synthetic series. "Hard negatives" are made to look a bit like
 # stutter without being stutter, so the model cannot just learn "noisy = bad".
-POSITIVE_KINDS = ("hitches", "periodic_spikes", "bursts", "pacing_judder")
-HARD_NEGATIVE_KINDS = ("noisy_smooth", "fps_changes", "tiny_blip", "mild_pacing")
+POSITIVE_KINDS = ("hitches", "periodic_spikes", "bursts", "pacing_judder", "capped_stutter")
+HARD_NEGATIVE_KINDS = (
+    "noisy_smooth",
+    "fps_changes",
+    "tiny_blip",
+    "mild_pacing",
+    "capped_blips",
+    "alt_tab",
+)
 KINDS = ("smooth", *HARD_NEGATIVE_KINDS, *POSITIVE_KINDS)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -130,6 +152,26 @@ def window_label(frame_ms: np.ndarray, base_ms: np.ndarray) -> int:
     return int(stutter_frames(frame_ms, base_ms).any())
 
 
+def long_gaps(frame_ms: np.ndarray) -> np.ndarray:
+    """True for every frame over ``LONG_GAP_MS`` - the frames the analyzer leaves out.
+
+    Like ``compute_frame_stats``: if *every* frame is that long, none is
+    treated as a gap (there would be nothing left to judge).
+    """
+    gaps = np.asarray(frame_ms) > LONG_GAP_MS
+    if gaps.all():
+        return np.zeros_like(gaps)
+    return gaps
+
+
+def drop_long_gaps(
+    frame_ms: np.ndarray, base_ms: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """The series without its long gaps (see ``long_gaps``); ``base_ms`` is cut to match."""
+    keep = ~long_gaps(frame_ms)
+    return frame_ms[keep], (None if base_ms is None else base_ms[keep])
+
+
 # ------------------------------------------------------------------ generator
 
 
@@ -171,10 +213,60 @@ def _add_spike(
     frames[i] = base[i] + line * factor
 
 
+def _capped_series(rng: np.random.Generator, n_frames: int) -> tuple[np.ndarray, np.ndarray]:
+    """A game held at a fixed cap (V-sync or a frame limiter): (frames, base).
+
+    The base is flat at one refresh interval (60-360 Hz, sometimes a little
+    under, like a 59.94 Hz mode). Jitter is small. A few single frames come in
+    1.3-1.7x long - under the 2x line, so not stutter frames - and about half of
+    them are followed by a short frame that makes up the time, which is what
+    the real 60 Hz capture shows (e.g. 26.1 ms then 8.6 ms).
+    """
+    interval = 1000.0 / (float(rng.choice(REFRESH_HZ)) * rng.uniform(0.985, 1.0))
+    base = np.full(n_frames, interval)
+    frames = base * np.exp(rng.normal(0.0, rng.uniform(0.005, 0.04), n_frames))
+    blips_per_1000 = rng.uniform(0.5, 8.0)
+    for i in rng.integers(0, n_frames, size=rng.poisson(blips_per_1000 * n_frames / 1000)):
+        i = int(i)
+        frames[i] = base[i] * rng.uniform(1.3, 1.7)
+        if i + 1 < n_frames and rng.random() < 0.5:
+            frames[i + 1] = max(2 * base[i + 1] - frames[i], MIN_FRAME_MS)
+    return frames, base
+
+
+def _add_capped_stutter(frames: np.ndarray, base: np.ndarray, rng: np.random.Generator) -> None:
+    """A few real stutter frames in a capped series.
+
+    With a fixed cap a late frame waits for a later refresh, so its time is a
+    whole number of intervals. The smallest number that is a stutter frame is
+    2 intervals, or more at high refresh rates where the 8 ms floor decides
+    (360 Hz: 2.8 ms interval, so 4 intervals = 11.1 ms).
+    """
+    interval = float(base[0])
+    k_min = max(int(SPIKE_RATIO), int(np.ceil(SPIKE_MIN_EXTRA_MS / interval)) + 1)
+    for i in rng.integers(0, len(frames), size=rng.integers(1, 7)):
+        k = int(rng.integers(k_min, k_min + 5))
+        frames[int(i)] = k * interval * rng.uniform(1.0, 1.03)
+
+
+def _add_long_gaps(frames: np.ndarray, rng: np.random.Generator) -> None:
+    """One to four single frames of 1.2-5 s: the player alt-tabbed away and back."""
+    for i in rng.integers(0, len(frames), size=rng.integers(1, 5)):
+        frames[int(i)] = rng.uniform(1200.0, 5000.0)
+
+
 def synthetic_series(rng: np.random.Generator, kind: str, n_frames: int, series_id: str) -> Series:
     """Generate one synthetic series of ``kind``. Deterministic for a given ``rng`` state."""
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}; choose from {KINDS}")
+    if kind in ("capped_blips", "capped_stutter") or (kind == "alt_tab" and rng.random() < 0.5):
+        frames, base = _capped_series(rng, n_frames)
+        if kind == "capped_stutter":
+            _add_capped_stutter(frames, base, rng)
+        frames = np.maximum(frames, MIN_FRAME_MS)
+        if kind == "alt_tab":
+            _add_long_gaps(frames, rng)
+        return Series(series_id=series_id, kind=kind, frame_ms=frames, base_ms=base)
     base = _base_curve(rng, n_frames, kind)
 
     # Frame-to-frame jitter: every frame is a little off its base. Multiplicative
@@ -213,9 +305,13 @@ def synthetic_series(rng: np.random.Generator, kind: str, n_frames: int, series_
     elif kind == "tiny_blip":
         # One small long frame, clearly below the line: a hard negative.
         _add_spike(frames, base, int(rng.integers(0, n_frames)), rng, 0.2, 0.8)
-    # "smooth", "noisy_smooth" and "fps_changes" add nothing more.
+    # "smooth", "noisy_smooth", "fps_changes" and (uncapped) "alt_tab" add nothing more.
 
-    frames = np.clip(frames, MIN_FRAME_MS, MAX_FRAME_MS)
+    frames = np.maximum(frames, MIN_FRAME_MS)
+    if kind == "alt_tab":
+        # Labeled by the frames around the gaps: smooth. The gaps themselves
+        # are taken out by ``to_windows``, as the analyzer takes them out.
+        _add_long_gaps(frames, rng)
     return Series(series_id=series_id, kind=kind, frame_ms=frames, base_ms=base)
 
 
@@ -273,8 +369,9 @@ def load_real_cases(cases_dir: str | Path = DEFAULT_CASES_DIR) -> list[Series]:
         run = load_run_dir(label_file.parent)
         if run.frames is None or not run.frames.frame_times_ms:
             continue
-        frames = np.clip(np.asarray(run.frames.frame_times_ms, dtype=np.float64), 0, MAX_FRAME_MS)
-        frames = np.maximum(frames, MIN_FRAME_MS)
+        # No upper clip: long gaps stay in the series, as the analyzer gets
+        # them, and ``to_windows`` leaves them out.
+        frames = np.maximum(np.asarray(run.frames.frame_times_ms, dtype=np.float64), MIN_FRAME_MS)
         out.append(
             Series(
                 series_id=f"real-{label_file.parent.name}",
@@ -317,16 +414,22 @@ def split_by_series(
 def to_windows(series: list[Series], window: int = WINDOW, stride: int | None = None) -> Windows:
     """Cut every series into windows of ``window`` frames, ``stride`` frames apart.
 
+    Long gaps (frames over ``LONG_GAP_MS``) are removed from each series
+    first, the way the analyzer leaves them out of its frame statistics; the
+    frames either side of a gap become neighbours. This is the one place
+    windows are cut, so training, evaluation and the real cases all get it.
+
     ``stride`` defaults to ``window`` (no overlap). A series shorter than one
     window gives nothing; the leftover frames at the end are dropped.
     """
     stride = stride or window
     frames, labels, ids, kinds = [], [], [], []
     for s in series:
-        for start in range(0, len(s.frame_ms) - window + 1, stride):
-            chunk = s.frame_ms[start : start + window]
-            if s.base_ms is not None:
-                label = window_label(chunk, s.base_ms[start : start + window])
+        frame_ms, base_ms = drop_long_gaps(s.frame_ms, s.base_ms)
+        for start in range(0, len(frame_ms) - window + 1, stride):
+            chunk = frame_ms[start : start + window]
+            if base_ms is not None:
+                label = window_label(chunk, base_ms[start : start + window])
             elif s.label is not None:
                 label = s.label
             else:

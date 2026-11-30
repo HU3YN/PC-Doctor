@@ -67,9 +67,12 @@ def test_every_kind_is_generated_and_in_range():
     series = ds.make_synthetic(len(ds.KINDS), seed=1, n_frames=2048)
     assert sorted(s.kind for s in series) == sorted(ds.KINDS)
     for s in series:
-        assert s.frame_ms.min() >= ds.MIN_FRAME_MS and s.frame_ms.max() <= ds.MAX_FRAME_MS
-        # base frame times stay within 30-240 FPS (plus the +-10% drift)
-        assert s.base_ms.min() >= 1000 / 240 * 0.89 and s.base_ms.max() <= 1000 / 30 * 1.11
+        assert s.frame_ms.min() >= ds.MIN_FRAME_MS
+        # Only alt-tab series have frames over the long-gap line.
+        assert (s.frame_ms.max() > ds.LONG_GAP_MS) == (s.kind == "alt_tab")
+        # base frame times stay within 30-240 FPS (plus the +-10% drift), or
+        # one refresh interval for the capped kinds (360 Hz down to 60 Hz * 0.985)
+        assert s.base_ms.min() >= 1000 / 360 * 0.99 and s.base_ms.max() <= 1000 / 30 * 1.11
 
 
 def test_hard_negatives_are_smooth_and_positives_have_stutter():
@@ -83,6 +86,124 @@ def test_hard_negatives_are_smooth_and_positives_have_stutter():
         share = w.labels[kinds == kind].mean()
         # Not every window: events are random in place and size, some fall under the line.
         assert 0.1 <= share < 1.0, f"{kind}: {share:.3f}"
+
+
+def _series_of(kind: str, count: int, seed: int, n_frames: int = 2048) -> list[ds.Series]:
+    return [
+        ds.synthetic_series(np.random.default_rng([seed, i]), kind, n_frames, f"{kind}-{i}")
+        for i in range(count)
+    ]
+
+
+def test_capped_series_sit_on_one_refresh_interval_with_blips_under_the_line():
+    for s in _series_of("capped_blips", 40, seed=21):
+        interval = s.base_ms[0]
+        assert np.all(s.base_ms == interval)
+        assert any(abs(interval - 1000 / hz) / (1000 / hz) <= 0.016 for hz in ds.REFRESH_HZ)
+        ratio = s.frame_ms / s.base_ms
+        assert ratio.max() <= 1.7 + 1e-9  # blips are 1.3-1.7x; jitter stays well below
+        assert not ds.stutter_frames(s.frame_ms, s.base_ms).any()
+    w = ds.to_windows(_series_of("capped_blips", 40, seed=21))
+    assert w.positives == 0
+    # The blips are really there (the hard part of this hard negative).
+    assert (
+        sum(((s.frame_ms / s.base_ms) >= 1.3).sum() for s in _series_of("capped_blips", 40, 21))
+        > 40
+    )
+
+
+def test_capped_stutter_frames_are_whole_intervals_over_the_line():
+    for s in _series_of("capped_stutter", 40, seed=22):
+        stutter = ds.stutter_frames(s.frame_ms, s.base_ms)
+        assert 1 <= stutter.sum() <= 6
+        k = s.frame_ms[stutter] / s.base_ms[stutter]
+        np.testing.assert_allclose(k, np.floor(k), atol=0.031 * k.max())  # k * interval * (1..1.03)
+        assert (s.frame_ms[stutter] - s.base_ms[stutter] >= ds.SPIKE_MIN_EXTRA_MS).all()
+        # Everything that is not a stutter frame stays under 1.7x.
+        assert (s.frame_ms[~stutter] / s.base_ms[~stutter]).max() <= 1.7 + 1e-9
+
+
+def test_a_real_vsync_shape_is_labeled_like_the_repo_rule():
+    """60 Hz capped: a 26 ms blip (1.56x) is smooth, a missed refresh (33.4 ms, 2x) is stutter."""
+    base = np.full(ds.WINDOW, 1000 / 60)
+    frames = base.copy()
+    frames[[10, 200]] = [26.1, 27.5]
+    frames[11] = 8.6
+    assert ds.window_label(frames, base) == 0
+    frames[300] = 2 * 1000 / 60
+    assert ds.window_label(frames, base) == 1
+
+
+def test_alt_tab_series_have_gaps_and_are_labeled_smooth():
+    series = _series_of("alt_tab", 40, seed=23)
+    for s in series:
+        gaps = s.frame_ms > ds.LONG_GAP_MS
+        assert 1 <= gaps.sum() <= 4
+        assert (s.frame_ms[gaps] >= 1200).all() and (s.frame_ms[gaps] <= 5000).all()
+    w = ds.to_windows(series)
+    assert w.positives == 0
+    assert w.frames.max() <= ds.LONG_GAP_MS
+
+
+def test_new_kinds_are_deterministic_with_the_seed():
+    for kind in ("capped_blips", "capped_stutter", "alt_tab"):
+        a = _series_of(kind, 3, seed=31)
+        b = _series_of(kind, 3, seed=31)
+        c = _series_of(kind, 3, seed=32)
+        for x, y in zip(a, b, strict=True):
+            np.testing.assert_array_equal(x.frame_ms, y.frame_ms)
+            np.testing.assert_array_equal(x.base_ms, y.base_ms)
+        assert not np.array_equal(a[0].frame_ms, c[0].frame_ms)
+
+
+# ---------------------------------------------------------------- long gaps
+
+
+def test_long_gap_line_is_the_analyzers():
+    from pcdoctor_analysis.model import Thresholds
+
+    t = Thresholds()
+    assert t.long_gap_ms == ds.LONG_GAP_MS
+    assert (t.spike_ratio, t.spike_min_extra_ms) == (ds.SPIKE_RATIO, ds.SPIKE_MIN_EXTRA_MS)
+
+
+def test_long_gaps_are_removed_before_windowing():
+    rng = np.random.default_rng(0)
+    frames = 16.7 * np.exp(rng.normal(0, 0.02, 3 * ds.WINDOW))
+    base = np.full_like(frames, 16.7)
+    frames[[100, 700, 1400]] = [2203.0, 1000.0, 2559.0]  # 1000.0 is not over the line: kept
+    s = ds.Series("gappy", "alt_tab", frames, base)
+    w = ds.to_windows([s], stride=1)
+    assert len(w) == 3 * ds.WINDOW - 2 - ds.WINDOW + 1
+    assert w.frames.max() == 1000.0  # the one frame at the line, as the analyzer keeps it
+    assert not (w.frames > ds.LONG_GAP_MS).any()
+    # 1000 ms is a stutter frame by the label (60x base); the gaps were not.
+    labels = w.labels
+    assert labels.any() and not labels.all()
+
+    kept, kept_base = ds.drop_long_gaps(frames, base)
+    assert len(kept) == len(kept_base) == len(frames) - 2
+    # A series of nothing but long frames is kept whole, as compute_frame_stats does.
+    only = np.full(10, 1500.0)
+    assert len(ds.drop_long_gaps(only)[0]) == 10
+
+
+def test_gap_removal_matches_the_analyzer_and_rule_sees_the_same_frames():
+    """The model's windows and the analyzer's own frame statistics leave out the same frames."""
+    from pcdoctor_analysis.presentmon import FrameData, compute_frame_stats
+
+    rng = np.random.default_rng(1)
+    frames = 16.7 * np.exp(rng.normal(0, 0.02, 2 * ds.WINDOW))
+    frames[[50, 600]] = [1949.0, 2181.0]
+    elapsed = np.concatenate([[0.0], np.cumsum(frames[:-1]) / 1000]).tolist()
+    stats = compute_frame_stats(
+        FrameData(application="x", frame_times_ms=frames.tolist(), elapsed_s=elapsed)
+    )
+    kept, _ = ds.drop_long_gaps(frames)
+    assert stats.long_gap_count == 2 and stats.frames == len(kept)
+    assert stats.frame_time_max_ms == kept.max()
+    # And the rule on a gappy, otherwise smooth series: no stutter once the gaps are out.
+    assert rule_verdict(kept[: ds.WINDOW]) is False
 
 
 def test_unknown_kind_is_refused():
@@ -161,6 +282,7 @@ def test_real_case_loader_with_fake_cases(tmp_path):
     assert [(c.series_id, c.label) for c in cases] == [("real-a_stutter", 1), ("real-b_smooth", 0)]
     for c in cases:
         assert c.source == "real" and c.base_ms is None and len(c.frame_ms) > ds.WINDOW
+        assert c.frame_ms.min() >= ds.MIN_FRAME_MS
     w = ds.to_windows(cases)
     assert len(w) > 0
     assert set(w.labels[np.array(w.series_ids) == "real-a_stutter"]) == {1}
@@ -170,3 +292,25 @@ def test_real_case_loader_with_fake_cases(tmp_path):
 def test_no_real_cases_is_fine(tmp_path):
     assert ds.load_real_cases(tmp_path) == []
     assert ds.load_real_cases(tmp_path / "missing") == []
+
+
+def test_real_case_keeps_long_gaps_and_windows_leave_them_out(tmp_path, monkeypatch):
+    """No 1000 ms clip any more: a 2.5 s alt-tab gap reaches to_windows and is removed there."""
+    import pcdoctor_analysis
+    from pcdoctor_analysis.loader import RunData
+    from pcdoctor_analysis.presentmon import FrameData
+
+    rng = np.random.default_rng(2)
+    frames = (16.7 * np.exp(rng.normal(0, 0.02, 2 * ds.WINDOW))).tolist()
+    frames[300] = 2559.0
+    elapsed = np.concatenate([[0.0], np.cumsum(frames[:-1]) / 1000]).tolist()
+    run = RunData(frames=FrameData(application="g", frame_times_ms=frames, elapsed_s=elapsed))
+    monkeypatch.setattr(pcdoctor_analysis, "load_run_dir", lambda _folder: run)
+    (tmp_path / "gap").mkdir()
+    (tmp_path / "gap" / "label.json").write_text(json.dumps({"must_not": ["performance.stutter"]}))
+
+    (case,) = ds.load_real_cases(tmp_path)
+    assert case.frame_ms.max() == 2559.0
+    w = ds.to_windows([case])
+    assert len(w) == 1 and w.frames.max() < 100
+    assert rule_verdict(w.frames[0]) is False

@@ -116,7 +116,8 @@ figure.
 | Flagged as stutter | Model 10, rule 5; they agree on 23 of 28 |
 | Steady sections (largest frame 30 ms or less, 23 windows) | Model 5 false alarms (windows whose largest frame was 25-28 ms, 1.5-1.65x the 16.7 ms frame - below the 2x stutter-frame definition); rule 0 |
 | Alt-tab windows | Flagged by both: the loader clips frames to 1 s, so an alt-tab looks like a freeze |
-| Likely cause | The synthetic data has no vsync-capped (60 Hz) pacing and no alt-tab gaps. Being addressed in `ml/frames` |
+| Likely cause | The synthetic data had no vsync-capped (60 Hz) pacing and no alt-tab gaps, and the loader clipped frames to 1 s so a gap looked like a freeze |
+| After the fix (same day) | Synthetic data gained capped pacing, capped stutter and alt-tab gaps; frames over 1 s are dropped before windowing, as the analyzer does; retrained with the same settings (19 s, same container). Model flags 3 of 28 windows (was 10), the rule 2; steady windows: 1 false alarm of 26 (was 5 of 23 - the window count changes once gaps are removed); alt-tab windows: 0 (was 3); model and rule agree on 27 of 28. The model still calls the whole capture "stutter" (from that one window and the two windows with 53/67 ms frames), so this case still fails for the model. Real recall is unknown: there is no real stutter capture yet |
 
 ## Measured so far
 

@@ -4,16 +4,17 @@ A small PyTorch 1-D CNN that reads a window of 512 frame times and says
 "stutter" or "smooth". It is compared with the rules engine's own
 `performance.stutter` rule on the same windows, exported to ONNX, and timed.
 
-**Status: plumbing only.** It is trained and scored on synthetic data. There
-are no real labeled captures yet, so there is no measured accuracy. See
-[Plumbing checks, not results](#plumbing-checks-not-results) and
+**Status: plumbing only.** It is trained and scored on synthetic data, and
+checked on one real labeled capture. That is not a measured accuracy. See
+[Plumbing checks, not results](#plumbing-checks-not-results),
+[First real capture](#first-real-capture-one-case-not-an-accuracy-figure) and
 [Not verified](#not-verified).
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `dataset.py` | Synthetic frame-time generator, the label definition, the real-case loader (`eval/cases/`), the split by series, and cutting series into windows |
+| `dataset.py` | Synthetic frame-time generator, the label definition, the real-case loader (`eval/cases/`), the split by series, and cutting series into windows (long gaps removed first) |
 | `model.py` | `FrameCNN` (about 8,000 weights) and its input normalisation |
 | `metrics.py` | Counts (N of M), precision and recall, the same for the model and the rule |
 | `train.py` | Trains with a fixed seed. Writes `out/model.pt` and `out/model_card.json` |
@@ -46,7 +47,7 @@ use the CUDA index from pytorch.org instead.
 From `ml/frames/`:
 
 ```bash
-python train.py                     # about 1 minute on a 4-core CPU; --series/--epochs to change size
+python train.py                     # under a minute on a 4-core CPU; --series/--epochs to change size
 python evaluate.py                  # synthetic held-out set, plus eval/cases if there are any
 python evaluate.py --real-only      # only real captures - the only number worth quoting
 python export_onnx.py               # out/model.onnx, exit code 1 if ONNX Runtime disagrees
@@ -95,9 +96,37 @@ sometimes sudden changes of frame rate. On top of that, each series is one kind:
   `bursts` (3-12 slow frames in a row), `pacing_judder` (every 2nd-4th frame
   1.6-3.5x long). Event sizes are drawn around the line, so some fall below it
   and those windows are labeled smooth.
+- **Usually stutter, capped:** `capped_stutter` - a fixed-cap series (below)
+  with 1-6 frames that waited whole refresh intervals: 2 or more intervals,
+  and at least 8 ms extra (so 3 intervals at 144-240 Hz, 4 at 360 Hz).
 - **Hard negatives:** `noisy_smooth` (8-15% jitter), `fps_changes`,
-  `tiny_blip` (one long frame under the line), `mild_pacing` (1.15-1.7x).
+  `tiny_blip` (one long frame under the line), `mild_pacing` (1.15-1.7x),
+  `capped_blips` and `alt_tab` (below).
 - `smooth`.
+
+`capped_blips` is a game held at a V-sync or frame-limiter cap: the base is
+flat at one refresh interval of 60, 120, 144, 165, 240 or 360 Hz (sometimes up
+to 1.5% under, like a 59.94 Hz mode), jitter is small (0.5-4%), and single
+frames come in 1.3-1.7x long, about half of them followed by a short frame that
+makes up the time (the real 60 Hz capture has 26.1 ms then 8.6 ms). Under 2x,
+so smooth by the label. `alt_tab` is a smooth series (capped or not, half
+each) with 1-4 single frames of 1.2-5 s: the player alt-tabbed away. It is
+labeled by the frames around the gaps, so smooth.
+
+### Long gaps
+
+A frame over 1000 ms is a *long gap*, not a frame: the game stopped presenting
+(alt-tab, minimised). The analyzer leaves these out of every frame statistic
+and reports them separately (`Thresholds.long_gap_ms`, `compute_frame_stats`
+in `workers/pcdoctor_analysis/presentmon.py`). `to_windows` does the same:
+it removes them from each series before cutting windows (the frames either
+side become neighbours), so training, `evaluate.py`, the real cases and the
+rule in `evaluate.py` all see the same frames the analyzer judges. Callers of
+the ONNX file must do the same before windowing. `LONG_GAP_MS` in
+`dataset.py` is checked against `Thresholds` by a test. The old 1000 ms clip
+is gone: a gap clipped to exactly 1000 ms looked like a one-second freeze to
+the model and was no longer "over 1000 ms" for the analyzer's gap handling.
+Frames are still raised to at least 0.5 ms (no log of 0).
 
 ### Split
 
@@ -110,7 +139,8 @@ do not. `tests/test_dataset.py` checks that no series appears in two parts.
 
 `load_real_cases` reads `eval/cases/<name>/` (a collector run folder plus
 `label.json`, the format `eval/run_eval.py` uses). It reads frame times with
-the analysis package's own loader. The label is 1 if `performance.stutter` is
+the analysis package's own loader, unclipped; long gaps are removed when the
+series is cut into windows. The label is 1 if `performance.stutter` is
 in `expected` and 0 if it is in `must_not`. Other cases are skipped. The label
 covers the whole capture, so `evaluate.py --real-only` reports two views:
 
@@ -151,7 +181,23 @@ be quoted as results. The timings come from a shared 4-vCPU cloud VM with
 other jobs running on it, so they prove that `benchmark.py` works and nothing
 more.
 
-Run of 2026-11-14 (`train.py` defaults: 600 series, 8 epochs, seed 1234, 2 threads):
+Run of 2026-11-30, after the capped / alt-tab kinds and gap removal
+(`train.py` defaults: 600 series, 8 epochs, seed 1234, 2 threads; 17-19 s on a
+4-vCPU cloud container, CPU only; two runs gave identical weights):
+
+```text
+train  6776 windows, 1370 stutter / val 702, 66 / test 450, 87   (series split 70/15/15)
+Synthetic test set: 450 windows from 57 series (PLUMBING CHECK - not a result)
+  model  caught 87 of 87 stutter windows, false alarms on 1 of 363 smooth windows
+  rule   caught 87 of 87 stutter windows, false alarms on 5 of 363 smooth windows
+  model and rule agree on 444 of 450 windows
+  (rule false alarms: 2 on fps_changes, 1 each on bursts, smooth, tiny_blip;
+   model: 1 on pacing_judder; none on capped_blips 0/24 or alt_tab 0/42)
+ONNX Runtime vs PyTorch on 63 windows: max |difference| 7.63e-06 (allowed 1e-4) -> MATCH
+```
+
+The benchmark was not re-run; the model's shape did not change. Run of
+2026-11-14, before those changes:
 
 ```text
 train  6810 windows, 1339 stutter / val 712, 158 / test 456, 123   (series split 70/15/15)
@@ -171,12 +217,49 @@ erratic (around 100 ms for batch 1), because other jobs were using the cores.
 This shows how much a shared machine distorts timings. It says nothing about
 real PCs.
 
+## First real capture (one case, not an accuracy figure)
+
+`eval/cases/2026-11-29-gta5-60hz-alttab`: GTA V on the owner's PC, held at
+about 60 Hz, labeled `must_not: performance.stutter`. Frames are 16.1 ms
+median with single 1.5-1.7x blips (25-28 ms), two single frames of 53 and
+67 ms (3-4x: stutter frames by the 2x definition), and four 1.9-2.6 s
+alt-tab gaps. Cut into 28 windows of 512 frames.
+
+The model trained before 2026-11-30 (synthetic data with no capped pacing and
+no gaps, and gaps clipped to 1000 ms) flagged 10 of 28 windows, the rule 5;
+on the 23 windows whose largest frame was at most 30 ms the model raised 5
+alarms, the rule 0. What changed, and why: the generator had no fixed-cap
+pacing, so a flat 16.7 ms series with 1.5x blips looked unlike anything
+smooth it had seen; and a clipped alt-tab gap looked like a one-second
+freeze. So the generator gained `capped_blips`, `capped_stutter` and
+`alt_tab`, and long gaps are now removed before windowing, as the analyzer
+removes them. Retrained with the defaults (600 series, 8 epochs, seed 1234):
+
+| 28 windows (gaps removed) | model before | model after | rule |
+|---|---|---|---|
+| windows flagged | 8 | 3 | 2 |
+| on the 26 windows with no frame over 30 ms | 6 | 1 (p 0.80) | 0 |
+| on the 2 windows with the 53 / 67 ms frames | 2 | 2 | 2 |
+| on the 3 windows that held an alt-tab gap | 1 | 0 | 0 |
+| model and rule agree | 22 of 28 | 27 of 28 | - |
+
+("Before" here is the old model on the new gap-free windows, to separate the
+two changes; with the old clipped windows it flagged 10 and the rule 5.) The
+one alarm left is a window with a short cluster of uneven frames (27.3, 10.0,
+22.0, 27.5, 3.5 ms) that the generator does not make. The generator was not
+tuned further to this capture, because it is the only real check there is.
+Per case, the model still says "stutter" for the capture (it fires on the
+53/67 ms windows and on that cluster); the rule on the whole capture, gaps
+left to the analyzer, says no stutter. This is one capture of one game at one
+cap, scored against a whole-capture label: it shows the two known failure
+modes are gone on this capture, nothing more.
+
 ## Not verified
 
-- **No real labeled captures exist yet** (`eval/cases/` is empty). There is no
-  measured accuracy for the model or the rule on real games. The real-case
-  loader and `--real-only` were tested only on fake cases built from
-  `pcdoctor_analysis.synth` sample runs.
+- **One real labeled capture** (`eval/cases/2026-11-29-gta5-60hz-alttab`,
+  labeled "not stutter"). One case is a sanity check on one game, one PC and
+  one frame cap, not an accuracy for the model or the rule. No real stutter
+  capture exists, so recall on real games is unknown.
 - **GPU not tested.** The build machine has no GPU. The CUDA paths in
   `benchmark.py` (PyTorch `cuda`, ONNX Runtime `CUDAExecutionProvider`) have
   never run.
