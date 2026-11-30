@@ -482,6 +482,19 @@ fn presentmon_is_trusted(exe: &Path) -> bool {
     !cfg!(windows) || signed_by(exe, "Intel Corporation")
 }
 
+/// Turn a user-given program path into the one absolute path that is checked
+/// and run: made absolute against the current directory, canonicalized, and
+/// required to be an existing file.
+fn resolve_executable(given: &Path) -> Result<PathBuf, String> {
+    let absolute = std::path::absolute(given).map_err(|e| format!("bad path: {e}"))?;
+    let resolved = absolute.canonicalize().unwrap_or(absolute);
+    if resolved.is_file() {
+        Ok(resolved)
+    } else {
+        Err("it is not an existing file".to_string())
+    }
+}
+
 /// Start PresentMon or open the CSV to follow, and the filtered output file.
 /// `is_trusted` decides whether the PresentMon file may be run (tests pass
 /// their own).
@@ -491,7 +504,19 @@ fn open_frame_source(
     log: &mut Log,
     is_trusted: &dyn Fn(&Path) -> bool,
 ) -> Result<Option<FrameSource>, String> {
-    let (csv_path, child, raw_csv, version) = if let Some(exe) = &args.start_presentmon {
+    let (csv_path, child, raw_csv, version) = if let Some(given) = &args.start_presentmon {
+        // Resolve once, then check and start exactly this absolute path: on
+        // Windows `Command::new` does not search the current directory, so a
+        // relative name could otherwise run a different file than was checked.
+        let exe = &match resolve_executable(given) {
+            Ok(path) => path,
+            Err(why) => {
+                log.warn(&format!(
+                    "The PresentMon file could not be used ({why}), so frame times are skipped."
+                ));
+                return Ok(None);
+            }
+        };
         if !is_trusted(exe) {
             log.warn(
                 "The PresentMon file does not carry a valid Intel signature, so it was not run and frame times are skipped.",
@@ -730,11 +755,35 @@ mod tests {
         })
         .unwrap();
         let mut source = source.expect("a trusted file is started");
-        assert_eq!(*asked.borrow(), vec![exe]);
+        assert_eq!(*asked.borrow(), vec![exe.canonicalize().unwrap()]);
         assert!(log.warnings.is_empty());
         if let Some(child) = source.child.as_mut() {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+
+    #[test]
+    fn resolve_executable_gives_an_absolute_existing_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("PresentMon.exe");
+        std::fs::write(&file, b"x").unwrap();
+        let resolved = resolve_executable(&file).unwrap();
+        assert!(resolved.is_absolute());
+        assert_eq!(resolved, file.canonicalize().unwrap());
+        // A relative path is made absolute against the current directory.
+        let here = std::env::current_exe().unwrap();
+        let cwd = std::env::current_dir().unwrap();
+        if let Ok(relative) = here.strip_prefix(&cwd) {
+            assert!(!relative.is_absolute());
+            assert_eq!(
+                resolve_executable(relative).unwrap(),
+                here.canonicalize().unwrap()
+            );
+        }
+        // A missing file and a folder are refused.
+        assert!(resolve_executable(&folder.path().join("missing.exe")).is_err());
+        assert!(resolve_executable(folder.path()).is_err());
+        assert!(resolve_executable(Path::new("no-such-presentmon.exe")).is_err());
     }
 }

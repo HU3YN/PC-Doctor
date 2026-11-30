@@ -48,13 +48,14 @@ pub fn parse_line(output: &str) -> Sample {
 }
 
 /// Where nvidia-smi may be, best first: System32, then the driver store's
-/// `nv_dispi.inf_*` folders, newest (by name, as the PowerShell collector
-/// sorts them) first. Only files that exist are returned.
+/// `nv_dispi.inf_*` folders, newest first by last-write time (as the
+/// PowerShell collector sorts them; the folder name is a hash, not a date),
+/// with the name as tie-breaker. Only files that exist are returned.
 pub fn candidates(system_root: &Path) -> Vec<PathBuf> {
     let system32 = system_root.join("System32");
     let mut found = vec![system32.join("nvidia-smi.exe")];
     let store = system32.join("DriverStore").join("FileRepository");
-    let mut folders: Vec<PathBuf> = std::fs::read_dir(store)
+    let mut folders: Vec<(Option<std::time::SystemTime>, PathBuf)> = std::fs::read_dir(store)
         .into_iter()
         .flatten()
         .flatten()
@@ -65,21 +66,58 @@ pub fn candidates(system_root: &Path) -> Vec<PathBuf> {
                 .to_ascii_lowercase()
                 .starts_with("nv_dispi.inf_")
         })
-        .map(|entry| entry.path())
+        .map(|entry| {
+            (
+                entry.metadata().and_then(|m| m.modified()).ok(),
+                entry.path(),
+            )
+        })
         .collect();
-    folders.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
-    found.extend(folders.into_iter().map(|f| f.join("nvidia-smi.exe")));
+    // `None` (unknown time) sorts oldest.
+    folders.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.file_name().cmp(&a.1.file_name()))
+    });
+    found.extend(folders.into_iter().map(|(_, f)| f.join("nvidia-smi.exe")));
     found.retain(|path| path.is_file());
     found
 }
 
-/// The first candidate signed by NVIDIA, or WHQL-signed (current DCH
-/// drivers) with CompanyName "NVIDIA Corporation". Never searches PATH.
+/// The first candidate that is signed by NVIDIA, or WHQL-signed (current DCH
+/// drivers) with CompanyName "NVIDIA Corporation", AND answers a quick GPU
+/// name query (an old driver-store copy fails with "Driver/library version
+/// mismatch" and is skipped). Never searches PATH.
 pub fn find() -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var_os("SystemRoot")?);
-    candidates(&root)
+    first_working(
+        candidates(&root),
+        &|path| signed_by_or_whql_company(path, "NVIDIA Corporation", "NVIDIA Corporation"),
+        &answers,
+    )
+}
+
+/// The first of `paths` that `is_trusted` accepts and `works` confirms.
+fn first_working(
+    paths: Vec<PathBuf>,
+    is_trusted: &dyn Fn(&Path) -> bool,
+    works: &dyn Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    paths
         .into_iter()
-        .find(|path| signed_by_or_whql_company(path, "NVIDIA Corporation", "NVIDIA Corporation"))
+        .find(|path| is_trusted(path) && works(path))
+}
+
+/// Does this nvidia-smi answer `--query-gpu=name` with a non-empty line?
+fn answers(nvidia_smi: &Path) -> bool {
+    match Command::new(nvidia_smi)
+        .args(["--query-gpu=name", "--format=csv,noheader"])
+        .output()
+    {
+        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| !line.trim().is_empty()),
+        _ => false,
+    }
 }
 
 /// One reading. Any failure is an empty sample: the capture carries on.
@@ -122,6 +160,61 @@ mod tests {
             ]
         );
         assert!(candidates(&root.path().join("nope")).is_empty());
+    }
+
+    #[test]
+    fn driver_store_is_sorted_by_modified_time_not_name() {
+        let root = tempfile::tempdir().unwrap();
+        let store = root
+            .path()
+            .join("System32")
+            .join("DriverStore")
+            .join("FileRepository");
+        let base =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let mut made = Vec::new();
+        for (name, age_days) in [
+            ("zzz_old", 30u64),
+            ("aaa_new", 0),
+            ("mmm_mid", 10),
+            ("bbb_tie", 10),
+        ] {
+            let dir = store.join(format!("nv_dispi.inf_amd64_{name}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("nvidia-smi.exe"), b"x").unwrap();
+            made.push((dir, age_days));
+        }
+        for (dir, age_days) in made {
+            let when = base - std::time::Duration::from_secs(age_days * 86_400);
+            std::fs::File::open(&dir)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        }
+        let names: Vec<String> = candidates(root.path())
+            .iter()
+            .map(|p| {
+                p.parent()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace("nv_dispi.inf_amd64_", "")
+            })
+            .collect();
+        assert_eq!(names, ["aaa_new", "mmm_mid", "bbb_tie", "zzz_old"]);
+    }
+
+    #[test]
+    fn first_working_skips_untrusted_and_failing_candidates() {
+        let paths: Vec<PathBuf> = ["a", "b", "c", "d"].iter().map(PathBuf::from).collect();
+        let trusted = |p: &Path| p != Path::new("a");
+        let works = |p: &Path| p != Path::new("b");
+        assert_eq!(
+            first_working(paths.clone(), &trusted, &works),
+            Some(PathBuf::from("c"))
+        );
+        assert_eq!(first_working(paths, &|_| false, &|_| true), None);
     }
 
     #[test]
