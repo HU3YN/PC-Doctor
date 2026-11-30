@@ -162,6 +162,28 @@ mod tests {
         assert!(candidates(&root.path().join("nope")).is_empty());
     }
 
+    /// A folder opened so its times can be set. Windows needs
+    /// FILE_FLAG_BACKUP_SEMANTICS to open a folder at all, and
+    /// FILE_WRITE_ATTRIBUTES to change its times (CI on Windows, 2026-11-30:
+    /// a plain File::open was refused).
+    fn open_dir_for_times(dir: &Path) -> std::fs::File {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            std::fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(dir)
+                .unwrap()
+        }
+        #[cfg(not(windows))]
+        {
+            std::fs::File::open(dir).unwrap()
+        }
+    }
+
     #[test]
     fn driver_store_is_sorted_by_modified_time_not_name() {
         let root = tempfile::tempdir().unwrap();
@@ -186,10 +208,7 @@ mod tests {
         }
         for (dir, age_days) in made {
             let when = base - std::time::Duration::from_secs(age_days * 86_400);
-            std::fs::File::open(&dir)
-                .unwrap()
-                .set_modified(when)
-                .unwrap();
+            open_dir_for_times(&dir).set_modified(when).unwrap();
         }
         let names: Vec<String> = candidates(root.path())
             .iter()
