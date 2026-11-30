@@ -218,7 +218,7 @@ results.md ("Third real run"). Memory Integrity is on (owner's answer).
 | nvidia-smi | Not used and nothing logged. Fixed (unverified on NVIDIA): WHQL-signed nvidia-smi with NVIDIA as company accepted, driver store searched, refusals logged; the Rust collector the same |
 | Load check | Called a 60 fps-capped game idle and waited 3 min. Fixed: a program drawing with the GPU counts |
 | RAM | Real bank labels seen (A / B); rule `memory.single_channel` uses them (rules 2026.11.4) |
-| Stutter | The 1% low (11 fps) came from four ~2 s gaps; being changed to report long gaps separately. Owner's answer (2026-11-30): alt-tabs |
+| Stutter | The 1% low (11 fps) came from four ~2 s gaps; long gaps are now reported separately. Owner's answer (2026-11-30): alt-tabs. (On the capture clock the gaps are at 2:30, 4:20, 4:35, 4:44 - the times first given to the owner were measured from the first frame, which came 45 s in) |
 
 ### Known gaps
 - **Answered 2026-11-30:** the four ~2 s gaps in the GTA V capture were

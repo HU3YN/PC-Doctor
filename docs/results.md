@@ -90,7 +90,7 @@ owner's answer).
 
 | Check | Result |
 |---|---|
-| Frames | 14,811 frames from GTA5.exe over 251 s (the game stopped presenting 49 s before the 300 s capture ended); median frame time 16.1 ms (62 fps), 99th percentile 18.2 ms; four gaps of 1.9-2.6 s and a burst of 150-730 ms frames at 242-244 s. Present mode "Composed: Flip" |
+| Frames | 14,811 frames from GTA5.exe, from 0:45 to 4:56 of the 300 s capture (the game drew nothing for the first 45 s); median frame time 16.1 ms (62 fps), 99th percentile 18.2 ms; four gaps of 1.9-2.6 s (at 2:30, 4:20, 4:35, 4:44 on the capture clock) and a burst of 150-730 ms frames just after the last one. Present mode: 14,808 frames "Hardware: Independent Flip" (straight to the screen), 3 others. Corrected 2026-11-30: an earlier reading of this row took the first rows' "Composed: Flip" for the whole run and measured times from the first frame |
 | Monitor | The ASUS XG27ACDNG ran at 59 Hz at 2560x1440 while Windows offered up to 360 Hz at that resolution - a setting, not the cable. The monitor's EDID list stops at 75 Hz, so the EDID alone would have missed it. The second screen (Samsung M80C, 3840x2160) ran at 60 Hz, its maximum offered there |
 | Sensors | From Windows only (no nvidia-smi was accepted - see below): GPU load median 9% (max 46%), GPU temperature 29-41 C through Windows' adapter counters (D3DKMT), CPU load median 17%, RAM 83-90% in use |
 | RAM | Both modules report slot "DIMM 1"; bank labels "P0 CHANNEL A" and "P0 CHANNEL B" - dual channel |
