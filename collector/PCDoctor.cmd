@@ -16,7 +16,9 @@ if "%PCDOCTOR_NO_ELEVATE%"=="1" goto run
 
 echo PC Doctor needs administrator rights to read disk health and frame times.
 echo Windows will ask you to allow it.
-powershell -NoProfile -Command "try { $a = '%*'; if ($a.Trim()) { Start-Process -FilePath '%~f0' -ArgumentList $a -Verb RunAs } else { Start-Process -FilePath '%~f0' -Verb RunAs }; exit 0 } catch { exit 1 }"
+set "PCDOCTOR_SELF=%~f0"
+set "PCDOCTOR_ARGS=%*"
+powershell -NoProfile -Command "try { $p = @{ FilePath = $env:PCDOCTOR_SELF; Verb = 'RunAs' }; if ($env:PCDOCTOR_ARGS.Trim()) { $p.ArgumentList = $env:PCDOCTOR_ARGS }; Start-Process @p; exit 0 } catch { exit 1 }"
 if %errorlevel%==0 exit /b 0
 echo.
 echo Continuing without administrator rights - some checks will be skipped.

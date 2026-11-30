@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import zipfile
 from pathlib import PurePosixPath
 from typing import Annotated, Any
@@ -103,8 +104,17 @@ _OVERHEAD_PROCESSES = ("collector", "presentmon", "temperature_reader")
 _OVERHEAD_KEYS = ("cpu_seconds", "avg_core_pct", "avg_total_pct", "peak_working_set_mb")
 
 
+_FACT_STRING_LIMIT = 200
+
+
 def _scalar(value: Any) -> Any:
-    return value if isinstance(value, (str, int, float, bool)) else None
+    """A plain value from an uploaded file: strings are cut to 200 characters
+    and NaN/Infinity (which Python's JSON reader accepts) become null."""
+    if isinstance(value, str):
+        return value[:_FACT_STRING_LIMIT]
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    return value if isinstance(value, (int, bool)) else None
 
 
 def _subset(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -163,11 +173,22 @@ def capture_facts(path: Any) -> dict[str, Any]:
         )
     load = capture.get("load_at_start")
     if isinstance(load, dict):
-        facts["load_at_start"] = _subset(
+        body = _subset(
             load,
             ("busy", "gpu_load_pct", "cpu_load_pct", "waited_seconds")
             + ("drawing_process", "drawing_3d_pct"),
         )
+        # Older collectors recorded whatever program was drawing; keep the name
+        # only when it is the program being captured.
+        target = capture.get("target_process")
+        drawing = body["drawing_process"]
+        if not (
+            isinstance(drawing, str)
+            and isinstance(target, str)
+            and drawing.casefold() == target.casefold()
+        ):
+            body["drawing_process"] = None
+        facts["load_at_start"] = body
     sensors = capture.get("sensors")
     if isinstance(sensors, dict) and isinstance(sensors.get("source"), str):
         facts["sensors_source"] = sensors["source"][:60]

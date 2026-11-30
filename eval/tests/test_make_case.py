@@ -132,6 +132,10 @@ def test_needs_a_code(tmp_path, cases, disk_files):
     "text",
     [
         r"Dump at C:\\Users\\Alice\\x.dmp",
+        r"Dump at C:\Users\John Smith\Desktop\x.dmp",
+        "Dump at C:/Users/John/x.dmp",
+        "Dump at c:\\\\Users\\\\John Smith\\\\x.dmp",
+        'path "C:\\Users\\Alice"',
         "mail alice@example.com about it",
         "Disk serial number: WD-WCC4E1234567",
     ],
@@ -148,7 +152,10 @@ def test_privacy_hit_refused_unless_forced(tmp_path, cases, disk_files, text, ca
 
 
 def test_scrubbed_text_passes_privacy(tmp_path, cases, disk_files):
-    log = "C:\\Users\\<user>\\x.dmp serial number: <removed> C:\\Users\\Public\\a"
+    log = (
+        "C:\\Users\\<user>\\x.dmp serial number: <removed> C:\\Users\\Public\\a "
+        'C:/Users/Default/b C:\\\\Users\\\\All Users\\\\c "C:\\Users\\Public"'
+    )
     zip_path = build_zip(tmp_path / "run.zip", {**disk_files, "collector.log": log})
     assert run(zip_path, cases) == 0
 

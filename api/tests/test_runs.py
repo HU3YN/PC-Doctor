@@ -205,6 +205,7 @@ def test_capture_facts_are_exposed_field_by_field_and_empty_for_old_runs(client)
     files = {name: text.encode() for name, text in sample.files.items()}
     manifest = json.loads(files["manifest.json"])
     manifest["capture"] = {
+        "target_process": "gta5.EXE",
         "overhead": {"seconds": 60, "total_avg_total_pct": 1.5, "collector": None, "secret": "x"},
         "temperature_driver": {"name": "PawnIO", "version": "2.2.0.0", "removed": True},
         "load_at_start": {"busy": True, "drawing_process": "GTA5.exe", "user": "bob"},
@@ -229,3 +230,49 @@ def test_capture_facts_are_exposed_field_by_field_and_empty_for_old_runs(client)
     old_files["specs.json"] = b"{}"
     old_id = post(client, zip_of(old_files)).json()["run"]["id"]
     assert client.get(f"/api/runs/{old_id}").json()["capture_facts"] == {}
+
+
+def _facts_for(client, capture, displays=None):
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["capture"] = capture
+    files["manifest.json"] = json.dumps(manifest).encode()
+    if displays is not None:
+        specs = json.loads(files["specs.json"])
+        specs["displays"] = displays
+        files["specs.json"] = json.dumps(specs).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    return client.get(f"/api/runs/{run_id}").json()["capture_facts"]
+
+
+def test_capture_facts_cap_strings_and_null_non_finite_numbers(client):
+    long = "x" * 5000
+    facts = _facts_for(
+        client,
+        {"temperature_driver": {"name": long, "version": long}, "overhead": {"seconds": 1e999}},
+        [{"adapter": long, "monitor": long, "resolution": long, "refresh_hz": float("nan")}],
+    )
+    assert facts["temperature_driver"]["name"] == "x" * 200
+    assert facts["temperature_driver"]["version"] == "x" * 200
+    display = facts["displays"][0]
+    assert display["adapter"] == display["monitor"] == display["resolution"] == "x" * 200
+    assert display["refresh_hz"] is None
+    assert facts["overhead"]["seconds"] is None
+
+
+def test_capture_facts_drawing_process_only_when_it_is_the_target(client):
+    other = _facts_for(
+        client,
+        {"target_process": "game.exe", "load_at_start": {"busy": True, "drawing_process": "x.exe"}},
+    )
+    assert other["load_at_start"]["drawing_process"] is None
+    assert other["load_at_start"]["busy"] is True
+    no_target = _facts_for(client, {"load_at_start": {"drawing_process": "game.exe"}})
+    assert no_target["load_at_start"]["drawing_process"] is None
+    same = _facts_for(
+        client, {"target_process": "Game.EXE", "load_at_start": {"drawing_process": "game.exe"}}
+    )
+    assert same["load_at_start"]["drawing_process"] == "game.exe"

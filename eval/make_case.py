@@ -61,7 +61,11 @@ NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 # Folder names under C:\Users that are not a person.
 SHARED_PROFILES = {"<user>", "public", "default", "default user", "all users"}
-USER_FOLDER = re.compile(r"[A-Za-z]:(?:\\{1,4}|/)Users(?:\\{1,4}|/)([^\\/\s\"'<>|]+|<user>)", re.I)
+USER_FOLDER = re.compile(
+    r"[A-Za-z]:(?:\\{1,4}|/+)Users(?:\\{1,4}|/+)"
+    r"(?!(?:<user>|Public|Default|Default User|All Users)(?:[\\/\"\r\n]|$))([^\\/\"\r\n]+)",
+    re.I,
+)
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 SERIAL = re.compile(
     r"serial\w*(?:\s+(?:number|no\.?))?[\s\"']*[:=][\s\"']*([A-Za-z0-9][A-Za-z0-9._-]{5,})", re.I
