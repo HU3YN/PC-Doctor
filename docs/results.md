@@ -102,6 +102,22 @@ The GPU temperature came from Windows' own adapter counters, so on this
 NVIDIA card that source works; it could not be compared with nvidia-smi in
 this run.
 
+### Frame-time model on the first real capture (2026-11-30)
+
+The model in `ml/frames` (trained on synthetic data only: 600 series, 8
+epochs, seed 1234) run on the GTA V capture above, now the real case
+`eval/cases/2026-11-29-gta5-60hz-alttab`. Cloud container, 4 vCPU, CPU only.
+One capture, labels from the owner's account: a first look, not an accuracy
+figure.
+
+| Check | Result |
+|---|---|
+| Windows (512 frames each) | 28 |
+| Flagged as stutter | Model 10, rule 5; they agree on 23 of 28 |
+| Steady sections (largest frame 30 ms or less, 23 windows) | Model 5 false alarms (windows whose largest frame was 25-28 ms, 1.5-1.65x the 16.7 ms frame - below the 2x stutter-frame definition); rule 0 |
+| Alt-tab windows | Flagged by both: the loader clips frames to 1 s, so an alt-tab looks like a freeze |
+| Likely cause | The synthetic data has no vsync-capped (60 Hz) pacing and no alt-tab gaps. Being addressed in `ml/frames` |
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this
