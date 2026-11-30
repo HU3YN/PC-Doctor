@@ -220,7 +220,27 @@ results.md ("Third real run"). Memory Integrity is on (owner's answer).
 | RAM | Real bank labels seen (A / B); rule `memory.single_channel` uses them (rules 2026.11.4) |
 | Stutter | The 1% low (11 fps) came from four ~2 s gaps; long gaps are now reported separately. Owner's answer (2026-11-30): alt-tabs. (On the capture clock the gaps are at 2:30, 4:20, 4:35, 4:44 - the times first given to the owner were measured from the first frame, which came 45 s in) |
 
+### Done on 2026-11-30
+
+| Item | What was done |
+|---|---|
+| First real case | The owner's GTA V capture is `eval/cases/2026-11-29-gta5-60hz-alttab` (owner's yes; privacy check passed): monitor finding expected, stutter must not fire. 1/1 |
+| Alt-tab vs freeze | The collector records a per-second "game window in front" yes/no (`game_foreground`); the analyzer counts a gap with another window in front as an alt-tab (rules 2026.11.6). Frames are placed on the capture clock (GTA V's first frame came 45 s in; earlier times were measured from the first frame) |
+| Compositor | New INFO rule for games presented through the desktop compositor; passes on the owner's run (Independent Flip) |
+| Run page | Shows screens, load at start, sensor source, temperature driver, overhead |
+| Rust collector | Records its overhead; WHQL nvidia-smi, newest working driver-store copy; checks and starts the same absolute PresentMon path |
+| Model | Capped pacing and alt-tab gaps in the synthetic data; on the real case 3 of 28 windows flagged (was 10); results.md |
+| Fuzz | New fields covered, no crash |
+| Code review | Fixed: elevated code now runs only from checked copies in an admin-only folder; marker in HKLM, written before installing; reader race; other programs' names no longer stored; ask before downloading reader files; scrubber; API string caps; launcher quoting. Windows CI checks no marker and no work folder are left |
+| Release | Draft notes in docs/release-notes/collector-v1.0.0.md (not released) |
+
 ### Known gaps
+- Not yet tried on the owner's PC: everything since the GTA V capture,
+  above all the temperature driver with Memory Integrity on, and whether
+  nvidia-smi is now accepted. The release zip itself has never run on a
+  real PC (both real runs used a git copy).
+- PCDoctor.cmd's elevation line (now quoting-safe) never runs in CI (the
+  runner is already administrator): check once on a normal PC.
 - **Answered 2026-11-30:** the four ~2 s gaps in the GTA V capture were
   alt-tabs. The collector is gaining a per-second "game in the foreground"
   yes/no so the analyzer can tell an alt-tab from a freeze by itself.
