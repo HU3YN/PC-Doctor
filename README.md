@@ -163,6 +163,14 @@ Data stays in Docker volumes between restarts (`docker compose down -v`
 deletes it - use **Work log > Backup** first). Without Docker, see
 [`api/README.md`](api/README.md) and [`web/README.md`](web/README.md).
 
+**PostgreSQL 16 to 19 (December 2026).** The database moved to PostgreSQL 19
+in a new volume (`pgdata19`). On the first start after updating, the
+`db-upgrade` step copies an existing PostgreSQL 16 database (the `pgdata`
+volume) into it, checks every table's row count, and only then lets the
+API start; it does nothing on a fresh install or once copied. The old
+`pgdata` volume is kept as a backup - once everything is there, remove it
+with `docker volume rm <project>_pgdata` (`docker volume ls` shows the name).
+
 ## What it can find
 
 32 fault types, each with its own check ([full list and thresholds](docs/rules.md)):

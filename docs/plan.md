@@ -292,11 +292,14 @@ table wrapper scrolls sideways, which breaks a page-level sticky header).
 - Anti-cheat games are untested with the temperature driver.
 - The LED model needs real photos; the frame-time model needs more real
   cases than the one so far.
-- Dependabot: #21 (PostgreSQL 19) fails CI: from PostgreSQL 18 the
-  official image keeps its data at a different path in the volume, so the
-  upgrade needs the volume mount changed and a dump and restore of an
-  existing database. The other held five were merged on 2026-12-01 at the
-  owner's word (Redis 8's volume cannot go back to 7).
+- PostgreSQL 19 (Dependabot #21, done 2026-12-01 at the owner's word): new
+  volume `pgdata19`; `db-upgrade` (Compose) and the `upgrade-from-16`
+  container (k8s) copy a PostgreSQL 16 database across once, in one
+  transaction, and check row counts. Tested with Docker on a database the
+  current API filled (9 runs, 7 work-log entries): copy, re-start, fresh
+  install, wrong password and a failure in the middle of the restore. Not
+  yet run on the owner's own Docker data or a real k8s cluster. The other
+  held five were merged the same day (Redis 8's volume cannot go back to 7).
 
 ## Plan for the next session (execute in this order)
 

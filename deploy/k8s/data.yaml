@@ -26,25 +26,59 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+          image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
           env:
             - {name: POSTGRES_USER, value: pcdoctor}
             - {name: POSTGRES_DB, value: pcdoctor}
-            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            # No PGDATA: PostgreSQL 18 and later keep their data in a version
+            # folder under the mount (19/docker), beside the old "pgdata".
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef: {name: pcdoctor-secrets, key: postgres-password}
           ports:
             - containerPort: 5432
+          # Ready only once the upgrade container has finished, so the API
+          # cannot create empty tables before a PostgreSQL 16 copy is made.
           readinessProbe:
             exec:
-              command: [pg_isready, -U, pcdoctor, -d, pcdoctor]
+              command:
+                - sh
+                - -c
+                - pg_isready -U pcdoctor -d pcdoctor && test -f /var/lib/postgresql/upgrade-from-16.checked
             periodSeconds: 5
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 512Mi}
           volumeMounts:
-            - {name: pgdata, mountPath: /var/lib/postgresql/data}
+            - {name: pgdata, mountPath: /var/lib/postgresql}
+        # Copies the PostgreSQL 16 database (in "pgdata" on the same volume,
+        # used until December 2026) into PostgreSQL 19 once, then idles. The
+        # old data is kept. Same script as docker-compose.yml's db-upgrade.
+        - name: upgrade-from-16
+          image: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+          command:
+            - sh
+            - -c
+            - >-
+              until pg_isready -h 127.0.0.1 -U pcdoctor -d pcdoctor -q; do sleep 2; done &&
+              sh /upgrade/upgrade-from-16.sh &&
+              touch /var/lib/postgresql/upgrade-from-16.checked &&
+              exec sleep 2147483647
+          env:
+            - {name: OLD_PGDATA, value: /var/lib/postgresql/pgdata}
+            - {name: NEW_HOST, value: 127.0.0.1}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: pcdoctor-secrets, key: postgres-password}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: pgdata, mountPath: /var/lib/postgresql}
+            - {name: upgrade-script, mountPath: /upgrade, readOnly: true}
+      volumes:
+        - name: upgrade-script
+          configMap: {name: postgres-upgrade}
   volumeClaimTemplates:
     - metadata:
         name: pgdata

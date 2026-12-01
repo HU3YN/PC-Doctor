@@ -276,6 +276,27 @@ jobs:
           docker compose restart
           docker compose up -d --wait --wait-timeout 120
           curl -fsS -b cookies.txt "http://localhost:8080/api/worklog?q=compose" | grep -q "Compose smoke test"
+      - name: A PostgreSQL 16 database is copied into PostgreSQL 19, once
+        run: |
+          set -euo pipefail
+          # A separate project, so the stack above is untouched. The old
+          # server writes a small table; db-upgrade must copy it and check it.
+          docker volume create upgradetest_pgdata
+          docker run -d --name pg16 -e POSTGRES_USER=pcdoctor -e POSTGRES_PASSWORD=pcdoctor \
+            -e POSTGRES_DB=pcdoctor -v upgradetest_pgdata:/var/lib/postgresql/data \
+            "$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["db-upgrade"]["image"])')"
+          for i in $(seq 1 30); do docker exec pg16 pg_isready -U pcdoctor -d pcdoctor -q && break; sleep 1; done
+          sleep 2
+          docker exec pg16 psql -U pcdoctor -d pcdoctor -v ON_ERROR_STOP=1 \
+            -c "create table runs (id text primary key, label text)" \
+            -c "insert into runs values ('a', 'one'), ('b', 'two'), ('c', 'three')"
+          docker rm -f pg16
+          docker compose -p upgradetest run --rm db-upgrade | tee upgrade.log
+          grep -q "runs: 3 rows" upgrade.log
+          test "$(docker compose -p upgradetest exec -T db psql -U pcdoctor -d pcdoctor -tA -c 'select count(*) from runs')" = "3"
+          # A second start copies nothing.
+          docker compose -p upgradetest run --rm db-upgrade | grep -q "already has tables"
+          docker compose -p upgradetest down -v
       - name: The queue path - Go upload service, Redis, worker - and monitoring
         env:
           # Throwaway values for this test run only; the scale stack has no defaults.

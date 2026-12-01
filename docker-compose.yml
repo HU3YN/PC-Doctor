@@ -10,19 +10,38 @@
 
 services:
   db:
-    image: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     environment:
       POSTGRES_USER: pcdoctor
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pcdoctor}
       POSTGRES_DB: pcdoctor
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PostgreSQL 18 and later keep their data in a version folder under
+      # this mount (19/docker), so a later upgrade can run beside it.
+      - pgdata19:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pcdoctor -d pcdoctor"]
       interval: 5s
       timeout: 3s
       retries: 12
     restart: unless-stopped
+
+  # One-off: copies the PostgreSQL 16 database (the "pgdata" volume, used
+  # until December 2026) into PostgreSQL 19 before the API starts. Does
+  # nothing on a fresh install or once copied; the old volume is kept.
+  db-upgrade:
+    image: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+    entrypoint: ["/bin/sh", "/upgrade/upgrade-from-16.sh"]
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pcdoctor}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # The same script runs in deploy/k8s (data.yaml).
+      - ./deploy/k8s/postgres-upgrade-from-16.sh:/upgrade/upgrade-from-16.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
 
   api:
     build:
@@ -56,6 +75,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db-upgrade:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   web:
@@ -73,5 +94,6 @@ services:
     restart: unless-stopped
 
 volumes:
-  pgdata:
+  pgdata: # PostgreSQL 16 data until December 2026; read once by db-upgrade
+  pgdata19:
   rundata:

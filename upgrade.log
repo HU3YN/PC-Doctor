@@ -1,0 +1,3 @@
+postgres upgrade: copying the PostgreSQL 16 database into PostgreSQL 19 (the old data is kept).
+postgres upgrade: runs: 3 rows
+postgres upgrade: done. The old volume is kept as a backup and can be removed once PC Doctor works.

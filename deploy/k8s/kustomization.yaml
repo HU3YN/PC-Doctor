@@ -9,3 +9,10 @@ resources:
   - app.yaml
   - ingress.yaml
   - monitoring.yaml
+configMapGenerator:
+  # The PostgreSQL 16 to 19 copy, shared with docker-compose.yml.
+  - name: postgres-upgrade
+    files:
+      - upgrade-from-16.sh=postgres-upgrade-from-16.sh
+    options:
+      disableNameSuffixHash: true

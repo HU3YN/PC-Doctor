@@ -162,6 +162,14 @@ then open http://localhost:3000.
 ### Before you rely on it
 
 - Back up: **Work log > Backup** in the dashboard, and `pg_dump` from the `db` pod.
+- PostgreSQL 16 to 19 (December 2026): the `db` pod's `upgrade-from-16`
+  container copies an existing PostgreSQL 16 database (the `pgdata` folder
+  on the same volume) into PostgreSQL 19 once, and the database reports
+  ready only after that, so the API cannot start on an empty database.
+  `kubectl -n pcdoctor logs db-0 -c upgrade-from-16` shows the row counts
+  it checked. The old `pgdata` folder stays on the volume as a backup.
+  Tried with Docker standing in for the pod (same images, volume layout
+  and command), not on a real cluster.
 - The Grafana password is in the secret:
   `kubectl -n pcdoctor get secret pcdoctor-secrets -o jsonpath='{.data.grafana-password}' | base64 -d`
 - Check current AWS pricing and free-tier terms; a `t3.small` with an Elastic IP is not free.

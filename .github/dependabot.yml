@@ -39,6 +39,12 @@ updates:
     directory: /
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore:
+      # A new PostgreSQL major cannot read the old one's data: it needs a
+      # copy step like db-upgrade (16 to 19, December 2026), which must keep
+      # its old version. Take majors by hand, with their migration.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
