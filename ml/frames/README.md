@@ -64,16 +64,23 @@ thread counts are timed (default: 1 and all cores).
 ### The label
 
 The generator knows each frame's *base* time: what the frame would take with no
-stutter. A frame is a **stutter frame** when it took **at least 2x the base
-and at least 8 ms longer**. A window is **stutter** if it contains at least one
-stutter frame.
+stutter. A frame is a **stutter frame** when it took **at least 2x the base,
+at least 8 ms longer, and at least 100 ms in all**. A window is **stutter** if
+it contains at least one stutter frame.
 
-These are the same numbers the rule uses for a spike (`spike_ratio`,
-`spike_min_extra_ms` in `workers/pcdoctor_analysis/model.py`). The rule has to
-*estimate* the base from the median of the previous 30 frames. The generator
-*knows* it. So the label means "what the rule is trying to catch", not "what
-the rule says". If the label were the rule's own answer, the rule would score
-100% and the comparison would be meaningless.
+The first two are the numbers the rule uses for a spike (`spike_ratio`,
+`spike_min_extra_ms` in `workers/pcdoctor_analysis/model.py`). The 100 ms
+(`NOTICEABLE_MS`) is the owner's definition, given on 2026-12-01: stutter is a
+noticeable frame drop, and only a hitch of around 100 ms is noticeable. Their
+labels agree (single 53 and 67 ms frames at 60 Hz: smooth; 42 frames of
+100-504 ms: stutter). Published studies, read only as search summaries, put a
+just-noticeable single spike at about 50-75 ms, so 100 ms is at the strict
+end. The rule has no such floor; it judges a whole capture by spikes per
+minute.
+
+The rule has to *estimate* the base from the median of the previous 30
+frames. The generator *knows* it. So the label is not "what the rule says". If
+it were, the rule would score 100% and the comparison would be meaningless.
 
 What follows from that:
 
@@ -81,8 +88,10 @@ What follows from that:
   changes too. The rule still counts the first frame of the new level as one
   spike, and on a short window one spike is enough to fire it. That is where
   its false alarms on `fps_changes` come from.
-- At 240 FPS the 8 ms floor dominates. A frame needs about 12.2 ms (nearly 3x)
-  to count.
+- At 50 FPS and over the 100 ms floor decides, at any frame rate. On windows
+  the rule also flags shorter 2x spikes (a missed refresh at 60 Hz, 33 ms),
+  which the label calls smooth: most of its window false alarms now
+  (`tiny_blip`, `pacing_judder`, `hitches` under 100 ms) are that.
 - Windows are 512 frames because the rule will not judge fewer than 300. On a
   window of 2-17 s, one spike is over the rule's "4 per minute" line, so on
   these windows both mean "at least one felt spike".
@@ -93,15 +102,17 @@ Base frame rates are 30-240 FPS with a slow drift, log-normal jitter, and
 sometimes sudden changes of frame rate. On top of that, each series is one kind:
 
 - **Usually stutter:** `hitches` (isolated long frames), `periodic_spikes`,
-  `bursts` (3-12 slow frames in a row), `pacing_judder` (every 2nd-4th frame
-  1.6-3.5x long). Event sizes are drawn around the line, so some fall below it
-  and those windows are labeled smooth.
+  `bursts` (3-12 slow frames in a row). Event sizes are drawn around the line
+  (up to 950 ms, under the long-gap line), so some fall below it and those
+  windows are labeled smooth.
 - **Usually stutter, capped:** `capped_stutter` - a fixed-cap series (below)
-  with 1-6 frames that waited whole refresh intervals: 2 or more intervals,
-  and at least 8 ms extra (so 3 intervals at 144-240 Hz, 4 at 360 Hz).
+  with 1-6 frames that waited whole refresh intervals, at least 100 ms in all
+  (6 intervals at 60 Hz, 36 at 360 Hz).
 - **Hard negatives:** `noisy_smooth` (8-15% jitter), `fps_changes`,
   `tiny_blip` (one long frame under the line), `mild_pacing` (1.15-1.7x),
-  `capped_blips` and `alt_tab` (below).
+  `pacing_judder` (every 2nd-4th frame 1.6-3.5x long, kept under 100 ms: by
+  the owner's definition uneven pacing is not stutter), `capped_blips` and
+  `alt_tab` (below).
 - `smooth`.
 
 `capped_blips` is a game held at a V-sync or frame-limiter cap: the base is
@@ -160,7 +171,7 @@ The input is raw milliseconds. The normalisation is inside the model, so the
 ONNX file takes raw milliseconds too:
 
 - channel 0 = `log(frame / window median)`: the shape, the same at any FPS
-- channel 1 = `log(frame / 16.7 ms)`: the absolute size, needed for the 8 ms floor
+- channel 1 = `log(frame / 16.7 ms)`: the absolute size, needed for the 100 ms floor
 
 Then three Conv1d layers with ReLU and one max-pool, global max and mean
 pooling, and one linear layer that outputs a logit. `sigmoid(logit) >= 0.5`
@@ -184,6 +195,20 @@ scripts run and fit together. They are not the model's accuracy and must not
 be quoted as results. The timings come from a shared 4-vCPU cloud VM with
 other jobs running on it, so they prove that `benchmark.py` works and nothing
 more.
+
+Run of 2026-12-01, with the 100 ms "noticeable" floor and the wider capped
+blips (defaults, 18 s on a 4-vCPU cloud container, CPU only, torch
+2.15.0+cpu):
+
+```text
+train  6776 windows / val 704, 53 stutter / test 454, 69   (series split 70/15/15)
+Synthetic test set: 454 windows from 57 series (PLUMBING CHECK - not a result)
+  model  caught 69 of 69 stutter windows, false alarms on 1 of 385 smooth windows
+  rule   caught 69 of 69 stutter windows, false alarms on 23 of 385 smooth windows
+  (rule false alarms are mostly 2x spikes under 100 ms: 7 tiny_blip,
+   7 pacing_judder, 5 hitches; the rule has no 100 ms floor)
+ONNX Runtime vs PyTorch on 63 windows: max |difference| 3.81e-06 -> MATCH
+```
 
 Run of 2026-11-30, after the capped / alt-tab kinds and gap removal
 (`train.py` defaults: 600 series, 8 epochs, seed 1234, 2 threads; 17-19 s on a

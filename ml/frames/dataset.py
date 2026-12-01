@@ -23,7 +23,8 @@ The label definition (synthetic data)
 A frame is a **stutter frame** when it took
 
 * at least ``SPIKE_RATIO`` (2x) the base frame time, **and**
-* at least ``SPIKE_MIN_EXTRA_MS`` (8 ms) longer than the base frame time.
+* at least ``SPIKE_MIN_EXTRA_MS`` (8 ms) longer than the base frame time, **and**
+* at least ``NOTICEABLE_MS`` (100 ms) long.
 
 A window is labeled **stutter (1)** when it contains at least one stutter
 frame, else **smooth (0)**.
@@ -36,13 +37,23 @@ while the generator *knows* it. So the label is "what the rule is trying to
 catch", not "what the rule says" - otherwise the rule would score 100% by
 construction and the comparison would mean nothing.
 
+The 100 ms floor is the owner's definition (2026-12-01): stutter is a
+noticeable frame drop, and only a hitch of around 100 ms is noticeable. Their
+labels agree: a 60 Hz capture with single 53 and 67 ms frames is smooth, an
+uncapped capture with 42 frames of 100-504 ms is stutter. Published studies
+(read as summaries only) put a just-noticeable single spike at about
+50-75 ms, so 100 ms is at the strict end. The rule has no such floor: it
+counts a 2x spike of any length and judges the capture by spikes per minute.
+So on windows the rule now also flags short spikes the label calls smooth.
+
 Consequences, written down so nobody is surprised:
 
 * A change of frame rate (a new scene, 200 -> 60 FPS) is **not** stutter: the
   base changes with it. The rule agrees in spirit (its "level shift" logic),
   but it still counts the first frame of the new level as a spike.
-* At high FPS the 8 ms floor dominates: at 240 FPS (4.2 ms) a frame must take
-  about 12.2 ms - nearly 3x - to count.
+* At 50 FPS and over the 100 ms floor decides: a frame needs 100 ms whatever
+  the frame rate (6x at 60 FPS, 24x at 240 FPS). Below 50 FPS the 2x ratio
+  decides.
 * A short window makes one spike a lot "per minute": with 512 frames at
   120 FPS (4.3 s), one spike is 14 per minute, over the rule's 4-per-minute
   line. So on windows this short, both the rule and the label mean "at least
@@ -74,6 +85,14 @@ WINDOW = 512
 SPIKE_RATIO = 2.0
 SPIKE_MIN_EXTRA_MS = 8.0
 
+# The longest frame the generator makes for a stutter event (frames over
+# LONG_GAP_MS are gaps, removed before windowing).
+EVENT_MAX_MS = 950.0
+
+# The owner's "noticeable" line: a stutter frame is also at least this long.
+# Not in the rule (see the module docstring).
+NOTICEABLE_MS = 100.0
+
 # Frame times are raised to at least this, so a broken capture cannot produce
 # zeros (log of 0).
 MIN_FRAME_MS = 0.5
@@ -94,12 +113,13 @@ REFRESH_HZ = (60.0, 120.0, 144.0, 165.0, 240.0, 360.0)
 
 # The kinds of synthetic series. "Hard negatives" are made to look a bit like
 # stutter without being stutter, so the model cannot just learn "noisy = bad".
-POSITIVE_KINDS = ("hitches", "periodic_spikes", "bursts", "pacing_judder", "capped_stutter")
+POSITIVE_KINDS = ("hitches", "periodic_spikes", "bursts", "capped_stutter")
 HARD_NEGATIVE_KINDS = (
     "noisy_smooth",
     "fps_changes",
     "tiny_blip",
     "mild_pacing",
+    "pacing_judder",
     "capped_blips",
     "alt_tab",
 )
@@ -144,7 +164,11 @@ class Windows:
 def stutter_frames(frame_ms: np.ndarray, base_ms: np.ndarray) -> np.ndarray:
     """True for every frame that is a stutter frame (see the module docstring)."""
     extra = frame_ms - base_ms
-    return (frame_ms >= SPIKE_RATIO * base_ms) & (extra >= SPIKE_MIN_EXTRA_MS)
+    return (
+        (frame_ms >= SPIKE_RATIO * base_ms)
+        & (extra >= SPIKE_MIN_EXTRA_MS)
+        & (frame_ms >= NOTICEABLE_MS)
+    )
 
 
 def window_label(frame_ms: np.ndarray, base_ms: np.ndarray) -> int:
@@ -178,11 +202,12 @@ def drop_long_gaps(
 def _event_threshold_ms(base: float) -> float:
     """How much extra time a frame needs to count as stutter at this base.
 
-    ``frame >= 2 * base`` means ``extra >= base``; the floor is 8 ms. So the
-    line is ``max(base, 8)``. Events are drawn around this line - some above,
-    some below - so the model has to learn where the line is.
+    ``frame >= 2 * base`` means ``extra >= base``; the floor is 8 ms extra and
+    ``NOTICEABLE_MS`` in all. So the line is ``max(base, 8, 100 - base)``.
+    Events are drawn around this line - some above, some below - so the model
+    has to learn where the line is.
     """
-    return max((SPIKE_RATIO - 1.0) * base, SPIKE_MIN_EXTRA_MS)
+    return max((SPIKE_RATIO - 1.0) * base, SPIKE_MIN_EXTRA_MS, NOTICEABLE_MS - base)
 
 
 def _base_curve(rng: np.random.Generator, n: int, kind: str) -> np.ndarray:
@@ -210,7 +235,8 @@ def _add_spike(
     line = _event_threshold_ms(float(base[i]))
     # Log-uniform: as many small spikes as big ones, on a ratio scale.
     factor = float(np.exp(rng.uniform(np.log(low), np.log(high))))
-    frames[i] = base[i] + line * factor
+    # Kept under the long-gap line: a longer frame would be removed as a gap.
+    frames[i] = min(base[i] + line * factor, EVENT_MAX_MS)
 
 
 def _capped_series(rng: np.random.Generator, n_frames: int) -> tuple[np.ndarray, np.ndarray]:
@@ -252,11 +278,15 @@ def _add_capped_stutter(frames: np.ndarray, base: np.ndarray, rng: np.random.Gen
 
     With a fixed cap a late frame waits for a later refresh, so its time is a
     whole number of intervals. The smallest number that is a stutter frame is
-    2 intervals, or more at high refresh rates where the 8 ms floor decides
-    (360 Hz: 2.8 ms interval, so 4 intervals = 11.1 ms).
+    the first that reaches ``NOTICEABLE_MS``: 6 intervals at 60 Hz, 36 at
+    360 Hz.
     """
     interval = float(base[0])
-    k_min = max(int(SPIKE_RATIO), int(np.ceil(SPIKE_MIN_EXTRA_MS / interval)) + 1)
+    k_min = max(
+        int(SPIKE_RATIO),
+        int(np.ceil(SPIKE_MIN_EXTRA_MS / interval)) + 1,
+        int(np.ceil(NOTICEABLE_MS / interval)),
+    )
     for i in rng.integers(0, len(frames), size=rng.integers(1, 7)):
         k = int(rng.integers(k_min, k_min + 5))
         frames[int(i)] = k * interval * rng.uniform(1.0, 1.03)
@@ -309,12 +339,15 @@ def synthetic_series(rng: np.random.Generator, kind: str, n_frames: int, series_
     elif kind in ("pacing_judder", "mild_pacing"):
         # Uneven pacing: in a stretch of the series every m-th frame is k times
         # the base (e.g. 16.7, 16.7, 33.3 ms - the classic V-sync judder).
-        # "mild_pacing" keeps k small, so it is a hard negative.
+        # Both are hard negatives: no frame reaches NOTICEABLE_MS (kept just
+        # under it), so by the owner's definition judder is not stutter.
         m = int(rng.integers(2, 5))
         k = rng.uniform(1.15, 1.7) if kind == "mild_pacing" else rng.uniform(1.6, 3.5)
         start = int(rng.integers(0, n_frames // 2))
         stop = int(rng.integers(start + n_frames // 4, n_frames + 1))
-        frames[start:stop:m] = base[start:stop:m] * k * np.exp(rng.normal(0, 0.02))
+        frames[start:stop:m] = np.minimum(
+            base[start:stop:m] * k * np.exp(rng.normal(0, 0.02)), 0.95 * NOTICEABLE_MS
+        )
     elif kind == "tiny_blip":
         # One small long frame, clearly below the line: a hard negative.
         _add_spike(frames, base, int(rng.integers(0, n_frames)), rng, 0.2, 0.8)

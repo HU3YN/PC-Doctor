@@ -510,18 +510,15 @@ for load at the start. Left:
    captures" and "... after the capped-blip fix"): smooth capped play in the
    generator now has 1.3-1.95x blips, up to 90 per 1,000 frames, and
    long-short runs. The model is now right on the 60 fps capture (0 of 35
-   windows) and still catches all 20 hitch windows; it still calls the 60 Hz
-   alt-tab capture stutter because of its 53 and 67 ms frames. Next: score
+   windows) and still catches all 20 hitch windows. Next: score
    the next smooth capped capture (the 165 FPS run, if smooth) as the held-out
    check. Training needs the `pc-doctor` cloud environment (it allows
    download.pytorch.org); the Default one does not.
-2. Waiting on the owner: is a single 53-67 ms frame a "noticeable frame
-   drop"? Their labels say no (the 60 Hz alt-tab run is smooth); studies put
-   a just-noticeable spike at about 50-75 ms. A 75 ms floor on the label makes
-   all three cases right but is fitted to them (results.md). By the owner's
-   definition the one 33.3 ms frame at a 60 fps cap is not stutter; the
-   label (2x and 8 ms) still counts it, and the rule flags that one window.
-   Any floor between 34 and 50 ms would settle it.
+2. **Done 2026-12-01:** the owner's definition - only a hitch of around
+   100 ms is a noticeable frame drop - is the label's `NOTICEABLE_MS` floor.
+   Model and rule now agree on all three real cases (results.md). The rule
+   has no 100 ms floor; whether it should (`Thresholds`) is a separate
+   decision, not needed by the current cases.
 3. The model calls a capture "stutter" if any window is flagged; the rule
    needs about 4 spikes a minute. Consider a per-capture rate for the model
    too, so two isolated frames in five minutes do not decide the capture.

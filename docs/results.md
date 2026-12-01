@@ -207,14 +207,29 @@ independent check: it shows the blip pattern is now covered, not that the
 model is right on other capped games. The next smooth capped capture is that
 check. Three captures of one game on one PC, labels from the owner's account.
 
-Tried and not kept: a "noticeable" floor on the label (a stutter frame must
-also be at least N ms long). The owner defined stutter as a noticeable frame
-drop; published studies (read only as search summaries, not checked) put a
-just-noticeable single spike at about 50-75 ms. With N = 50 the real-case
-results did not change (the 53 and 67 ms frames still count). With N = 75 all
-three cases came out right, but only because the 53 and 67 ms frames stopped
-counting, which is a choice fitted to these three captures; the synthetic
-false alarms went from 0 to 9 of 374. Waiting on the owner.
+Then, the same day, the owner's definition: stutter is a noticeable frame
+drop, and only a hitch of around 100 ms is noticeable. Published studies,
+read only as search summaries and not checked, put a just-noticeable single
+spike at about 50-75 ms, so this is at the strict end. Tried first: a floor
+of 50 ms changed nothing on the real cases; 75 ms made all three right. The
+label now has the owner's 100 ms floor (a stutter frame is at least 2x the
+base, 8 ms longer, and 100 ms in all). Uneven pacing (every 2nd-4th frame
+1.6-3.5x) never reaches 100 ms in the generator, so it is now a smooth hard
+negative. The rule is unchanged. Retrained with the defaults (18.4 s wall,
+same container; best epoch 8). Synthetic test (a plumbing check): model 69 of
+69 caught, 1 of 385 false alarms; the rule 69 of 69 and 23 of 385, mostly 2x
+spikes under 100 ms that the rule counts and the label does not. ONNX
+matches PyTorch.
+
+| Case (label) | Model, 100 ms label | Rule (unchanged) |
+|---|---|---|
+| GTA V at 60 Hz with alt-tabs (smooth) | No stutter (right), 0 of 28 windows | No stutter (right); 2 windows (the 53 and 67 ms frames) |
+| GTA V uncapped at 360 Hz (stutter) | Stutter (right); exactly the 20 windows with a frame of 100 ms or more | Stutter (right); those 20 and 4 more with short spikes |
+| GTA V at a 60 fps cap (smooth) | No stutter (right), 0 of 35 | No stutter (right); 1 window (33.3 ms) |
+
+The model and the rule now agree on all three captures. The definition was
+chosen with these three captures in view, so this is agreement with the
+owner's labels, not a test; the next captures are the test.
 
 ## Measured so far
 

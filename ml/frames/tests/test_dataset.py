@@ -17,11 +17,14 @@ from evaluate import rule_verdict
 @pytest.mark.parametrize(
     ("base", "frame", "expected"),
     [
-        (16.7, 33.4, True),  # 60 FPS: twice as long and 16.7 ms extra
-        (16.7, 30.0, False),  # 60 FPS: 13 ms extra, but under 2x
-        (33.3, 66.6, True),  # 30 FPS: exactly 2x counts
-        (4.17, 9.0, False),  # 240 FPS: 2.2x, but only 4.8 ms extra (the 8 ms floor)
-        (4.17, 12.5, True),  # 240 FPS: 3x and 8.3 ms extra
+        (16.7, 33.4, False),  # 60 FPS: 2x, but under 100 ms (not noticeable)
+        (16.7, 100.0, True),  # 60 FPS: 100 ms counts
+        (16.7, 67.0, False),  # the real 60 Hz capture's 67 ms frame: smooth
+        (33.3, 66.6, False),  # 30 FPS: 2x, under 100 ms
+        (60.0, 110.0, False),  # 17 FPS: over 100 ms, but under 2x
+        (60.0, 120.0, True),  # 17 FPS: 2x and over 100 ms
+        (4.17, 12.5, False),  # 240 FPS: 3x, under 100 ms
+        (4.17, 100.0, True),  # 240 FPS: 100 ms
     ],
 )
 def test_stutter_frame_definition(base, frame, expected):
@@ -33,6 +36,8 @@ def test_window_label_is_any_stutter_frame():
     frames = base.copy()
     assert ds.window_label(frames, base) == 0
     frames[100] = 40.0
+    assert ds.window_label(frames, base) == 0
+    frames[200] = 120.0
     assert ds.window_label(frames, base) == 1
 
 
@@ -41,7 +46,7 @@ def test_label_line_matches_the_rule_on_clear_cases():
     base = np.full(ds.WINDOW, 16.7)
     smooth = base * np.exp(np.random.default_rng(0).normal(0, 0.02, ds.WINDOW))
     spiky = smooth.copy()
-    spiky[[100, 250, 400]] = 60.0
+    spiky[[100, 250, 400]] = 150.0
     assert ds.window_label(smooth, base) == 0 and rule_verdict(smooth) is False
     assert ds.window_label(spiky, base) == 1 and rule_verdict(spiky) is True
 
@@ -153,14 +158,16 @@ def test_a_dense_60hz_window_just_under_2x_is_smooth():
     assert ds.window_label(frames, base) == 0
 
 
-def test_a_real_vsync_shape_is_labeled_like_the_repo_rule():
-    """60 Hz capped: a 26 ms blip (1.56x) is smooth, a missed refresh (33.4 ms, 2x) is stutter."""
+def test_a_real_vsync_shape_is_labeled_by_the_noticeable_line():
+    """60 Hz capped: a 26 ms blip and a missed refresh (33.4 ms) are smooth; 100 ms is stutter."""
     base = np.full(ds.WINDOW, 1000 / 60)
     frames = base.copy()
     frames[[10, 200]] = [26.1, 27.5]
     frames[11] = 8.6
     assert ds.window_label(frames, base) == 0
     frames[300] = 2 * 1000 / 60
+    assert ds.window_label(frames, base) == 0
+    frames[400] = 6 * 1000 / 60
     assert ds.window_label(frames, base) == 1
 
 
