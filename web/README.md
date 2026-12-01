@@ -16,8 +16,9 @@ npm run typecheck
 | `src/api.ts` | Every API call, with typed responses (mirrors `api/pcdoctor_api/schemas.py`) |
 | `src/pages/` | One file per page: runs, run, work log, entry, entry form, look up |
 | `src/components/Charts.tsx` | Frame-time and sensor charts (Recharts) |
+| `src/components/KeyReadings.tsx` | The run page's key readings, each with the analyzer's limit (from `/api/meta`) and result |
 | `src/components/Bits.tsx` | Badges, notices, the "seen before" case cards |
-| `src/styles.css` | All styling; colors are defined once for light and once for dark |
+| `src/styles.css` | All styling, on the tokens from `docs/design/ui-guidelines.md`; colours defined once for light and once for dark, plus print rules |
 
 Charts follow a few fixed rules: one y-axis per chart, a part keeps its color
 everywhere (CPU first color, GPU second), status is always an icon and a word

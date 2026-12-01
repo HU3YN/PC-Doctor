@@ -11,11 +11,9 @@ session', starting at Step 0."
   it"). Work happens on a `claude/...` branch and is fast-forwarded the same
   way after a green CI run (both `ci` and `security`, incl. the two real
   Windows jobs).
-- **Next session's main task: the dashboard UI/UX.** The owner wants it to
-  look genuinely designed, not like AI output. Read
-  [design/ui-guidelines.md](design/ui-guidelines.md) (research on the tells
-  of AI-made UI, principles for this product, an audit of the current UI and
-  a prioritised plan), then redesign `web/` accordingly - Step UI below.
+- **Dashboard redesign: done 2026-12-01** (Step UI, following
+  [design/ui-guidelines.md](design/ui-guidelines.md)). The owner has the
+  before/after screenshots; their reaction decides any second pass.
 - **Waiting on the owner (desktop PC):** set the XG27ACDNG to 360 Hz; a GTA V
   capture with the current default branch, answering y to the temperature
   driver (Memory Integrity is on - the real test); later one capture from the
@@ -255,6 +253,19 @@ results.md ("Third real run"). Memory Integrity is on (owner's answer).
 | Code review | Fixed: elevated code now runs only from checked copies in an admin-only folder; marker in HKLM, written before installing; reader race; other programs' names no longer stored; ask before downloading reader files; scrubber; API string caps; launcher quoting. Windows CI checks no marker and no work folder are left |
 | Release | Draft notes in docs/release-notes/collector-v1.0.0.md (not released) |
 
+### Done on 2026-12-01 (Step UI - the dashboard redesign)
+
+| Item | What was done |
+|---|---|
+| Tokens | `web/src/styles.css` rewritten on the guideline's tokens: 7 text sizes, 2 weights, 4px spacing, square status labels, borders not shadows. Status colours replaced; every colour pair used recomputed with the WCAG formula (text 4.5:1 or more, icons and control borders 3:1 or more, light and dark). No inline styles left |
+| Run page | A report: verdict sentence with the PC beside it, findings as rows, a "Key readings" table (each number with the analyzer's own limit and result - limits come from `/api/meta`), charts in a grid with labelled limit lines, sensor table, capture facts, checks, then the master's tools |
+| Other pages | Runs list, work log, photos, look up, won't start, get the collector, account, sign-in, live, guest and member pages restyled and their wording checked (helper agents did the simpler pages; reviewed). Master nav grouped under a Tools menu |
+| Print | Shared page prints on A4 in black and white (evidence opened, charts scaled to the paper) - checked with a PDF from Chromium, not on a real printer |
+| Checked | tsc, eslint, vitest (20), build, API pytest; screenshots at 1280 and 390 px wide, light and dark, of every page; Tools menu by keyboard |
+
+Not done from the guideline: sticky table headers (tables are short; the
+table wrapper scrolls sideways, which breaks a page-level sticky header).
+
 ### Known gaps
 - Not yet tried on the owner's PC: everything since the GTA V capture,
   above all the temperature driver with Memory Integrity on, and whether
@@ -288,7 +299,7 @@ results.md ("Third real run"). Memory Integrity is on (owner's answer).
 
 ## Plan for the next session (execute in this order)
 
-### Step UI - the dashboard, redesigned (do this first; owner's request 2026-11-30)
+### Step UI - the dashboard, redesigned (done 2026-12-01, see above; owner to look at it)
 
 1. Read `docs/design/ui-guidelines.md` and every page and component in
    `web/src/` (and the CSS). Agree with yourself on a small set of design
