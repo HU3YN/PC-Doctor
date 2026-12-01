@@ -15,6 +15,15 @@ def test_meta_lists_form_options_and_every_rule(client):
     assert {"code", "category", "title", "detects", "needs"} <= set(meta["rules"][0])
 
 
+def test_meta_gives_the_rule_limits_the_run_page_shows(client):
+    from pcdoctor_analysis.model import Thresholds
+
+    limits = client.get("/api/meta").json()["limits"]
+    assert limits["cpu_temp_warn_c"] == Thresholds().cpu_temp_warn_c
+    assert limits["gpu_hotspot_crit_c"] == Thresholds().gpu_hotspot_crit_c
+    assert all(isinstance(value, (int, float)) for value in limits.values())
+
+
 def test_stop_code_lookup_and_search(client):
     assert client.get("/api/stopcodes?q=124").json()[0]["name"] == "WHEA_UNCORRECTABLE_ERROR"
     assert client.get("/api/stopcodes?q=video tdr").json()[0]["category"] == "gpu"

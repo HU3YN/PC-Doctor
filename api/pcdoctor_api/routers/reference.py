@@ -9,7 +9,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pcdoctor_analysis import RULES_VERSION
 from pcdoctor_analysis import __version__ as analysis_version
-from pcdoctor_analysis.model import CATEGORIES
+from pcdoctor_analysis.model import CATEGORIES, Thresholds
 from pcdoctor_analysis.rules import all_rules
 from pcdoctor_analysis.stopcodes import lookup, search
 from sqlalchemy import func, select
@@ -37,9 +37,27 @@ def health(db: Db) -> dict[str, str]:
     return {"status": "ok", "version": __version__, "rules_version": RULES_VERSION}
 
 
+# The rule limits the run page shows next to a reading ("limit 90 °C"), so the
+# page never states a number the analyzer does not use.
+SHOWN_LIMITS = (
+    "cpu_temp_warn_c",
+    "cpu_temp_crit_c",
+    "gpu_temp_warn_c",
+    "gpu_temp_crit_c",
+    "gpu_hotspot_warn_c",
+    "gpu_hotspot_crit_c",
+    "stutter_spikes_per_min_warn",
+    "stutter_low_ratio_warn",
+    "hitch_ms",
+    "ram_used_warn_pct",
+    "vram_used_warn_pct",
+)
+
+
 @router.get("/meta")
 def meta() -> dict[str, Any]:
     """Everything the dashboard's forms and filters need to know."""
+    thresholds = Thresholds()
     return {
         "version": __version__,
         "analysis_version": analysis_version,
@@ -47,6 +65,7 @@ def meta() -> dict[str, Any]:
         "categories": CATEGORIES,
         "statuses": STATUSES,
         "device_types": DEVICE_TYPES,
+        "limits": {name: getattr(thresholds, name) for name in SHOWN_LIMITS},
         "rules": [
             {
                 "code": r.code,
