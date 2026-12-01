@@ -109,5 +109,11 @@ jobs:
           are in licences/. The collector installs PawnIO only after asking,
           during a capture, and removes it again afterwards.
           EOF
+          # The written part of the notes, if there is one for this tag:
+          # everything after the first line that is only "---".
+          if [ -f "docs/release-notes/$TAG.md" ]; then
+            printf '\n' >> notes.md
+            awk 'found; /^---$/ && !found { found = 1 }' "docs/release-notes/$TAG.md" >> notes.md
+          fi
           gh release create "$TAG" dist/PCDoctor-collector.zip dist/PCDoctor-collector.zip.sha256 \
             --verify-tag --title "Collector $TAG" --notes-file notes.md

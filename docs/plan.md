@@ -492,14 +492,17 @@ for load at the start. Left:
 4. Analyze with `pcdoctor-analyze`, compare with the real PC, fix what real
    hardware shows, record measurements in results.md.
 
-### Step 3 - With the owner's yes
+### Step 3 - With the owner's yes (given 2026-12-01)
 
-1. Set `$script:CollectorVersion` to 1.0.0 (the release job checks the tag
-   against it), push `collector-v1.0.0`, and check the release with
-   `gh attestation verify` on the owner's PC (this session's network cannot
-   reach Sigstore's trust root; the dry run of 2026-11-24 passed otherwise).
-2. The owner turns on private vulnerability reporting (Settings > Code
-   security).
+1. `$script:CollectorVersion` is 1.0.0 and the release workflow now appends
+   `docs/release-notes/<tag>.md` to the notes it writes (branch
+   `claude/collector-v1.0.0`). After CI is green and the default branch is
+   fast-forwarded, push the tag `collector-v1.0.0` from it, and check the
+   release with `gh attestation verify` on the owner's PC (this session's
+   network cannot reach Sigstore's trust root).
+2. The owner turns on private vulnerability reporting (Settings > Advanced
+   Security > Private vulnerability reporting > Enable). SECURITY.md already
+   points reporters there; the API refuses this change from a cloud session.
 
 ### Step 4 - Small follow-ups
 

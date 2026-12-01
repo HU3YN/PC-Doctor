@@ -1,14 +1,7 @@
-# Collector v1.0.0 - release notes (DRAFT)
+# Collector v1.0.0 - release notes
 
-DRAFT. Not approved for release. The owner has not yet decided to publish.
-The text below is the human part to paste above (or extend) the notes that
-`.github/workflows/release-collector.yml` generates (SHA-256, verify command,
-PresentMon and temperature-tool paragraphs). Before tagging:
-
-- The workflow refuses a tag that does not match `$script:CollectorVersion`
-  in `collector/PCDoctorCollector.psm1`, which is still `0.1.0`. Bump it to
-  `1.0.0` first, or change the tag.
-- Update "Tested on" below after the owner's next capture.
+The release workflow appends this file to the notes it writes (SHA-256,
+verify command, bundled tools).
 
 ---
 
@@ -132,18 +125,21 @@ Proven:
 - The owner's PC (AMD Ryzen 7 9800X3D, NVIDIA RTX 5080, 32 GB DDR5, Windows
   11 Pro): a quick check, and a 5-minute GTA V capture with frame times,
   both screens' refresh rates, RAM channel labels, GPU temperature from
-  Windows' counters, and overhead of 0.15% of the CPU. That capture used a
-  git copy (collector 0.1.0), not this release zip.
+  Windows' counters, and overhead of 0.15% of the CPU.
+- The owner's PC again, as administrator with Memory Integrity (HVCI) on: a
+  5-minute GTA V capture with a yes to the temperature driver. PawnIO
+  installed, the CPU temperature was read (46.5-54.0 C), and the driver was
+  removed with nothing left. The same run first removed a PawnIO that an
+  earlier capture, closed mid-way, had left behind. Overhead 0.28% of the
+  CPU, the temperature reader included.
+- Those captures used a git copy (collector 0.1.0), not this release zip.
 - The release build: a dry run built the zip, the same commit gave the same
   SHA-256 locally, and the attestation named this repository and workflow.
 
-Not yet proven (to be updated after the owner's next capture):
+Not yet proven:
 
-- A real CPU temperature on real hardware. The runner's VM reads 0 C; the
-  owner's first game capture never offered the driver (a git copy lacked the
-  files - since fixed).
-- Memory Integrity (HVCI) switched on with the driver. The owner has it on;
-  it has not been tested with the driver.
+- A capture from this release zip itself on a real PC.
+- CPU temperature on Intel CPUs (only an AMD Ryzen has been read).
 - Games with anti-cheat, with the driver installed.
 - GPU temperature on AMD and Intel cards (Windows' adapter counters; only an
   NVIDIA card has been seen).
