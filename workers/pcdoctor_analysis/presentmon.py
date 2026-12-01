@@ -335,6 +335,44 @@ def percentile(sorted_values: list[float], pct: float) -> float:
     return sorted_values[low] + (sorted_values[high] - sorted_values[low]) * fraction
 
 
+# A hitch is put down to one side when that side was busy for at least this
+# share of the frame's time (PresentMon's MsCPUBusy / MsGPUBusy).
+HITCH_SIDE_SHARE = 0.8
+
+
+def hitch_sides(
+    frame_times_ms: list[float],
+    hitch_idx: list[int],
+    cpu_busy_ms: list[float] | None,
+    gpu_busy_ms: list[float] | None,
+) -> tuple[int, int, int] | None:
+    """Count hitches by where the time went: (CPU side, GPU side, other).
+
+    CPU side: the game's own CPU work for the frame took most of it (the
+    graphics card sat waiting). GPU side: the graphics card was busy for most
+    of it. Other: neither was, so the frame waited on something else (vsync,
+    the present queue, Windows). None when either busy column is missing, as
+    in older PresentMon files: then nothing can be said.
+    """
+    n = len(frame_times_ms)
+    if cpu_busy_ms is None or gpu_busy_ms is None:
+        return None
+    if len(cpu_busy_ms) != n or len(gpu_busy_ms) != n:
+        return None
+    cpu = gpu = other = 0
+    for i in hitch_idx:
+        ft = frame_times_ms[i]
+        cpu_share = cpu_busy_ms[i] / ft if ft > 0 else 0.0
+        gpu_share = gpu_busy_ms[i] / ft if ft > 0 else 0.0
+        if max(cpu_share, gpu_share) < HITCH_SIDE_SHARE:
+            other += 1
+        elif cpu_share >= gpu_share:
+            cpu += 1
+        else:
+            gpu += 1
+    return cpu, gpu, other
+
+
 def find_spikes(frame_times_ms: list[float], thresholds: Thresholds) -> list[int]:
     """Indexes of frames that are spikes.
 
@@ -421,6 +459,11 @@ class FrameStats:
     long_gap_at_s: list[float] = field(default_factory=list)
     long_gap_ms_list: list[float] = field(default_factory=list)
     frames_end_s: float = 0.0  # when the last frame was presented, from the first frame
+    # Hitches by where the time went (see hitch_sides); None without the
+    # MsCPUBusy / MsGPUBusy columns.
+    hitches_cpu_side: int | None = None
+    hitches_gpu_side: int | None = None
+    hitches_other: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -458,7 +501,9 @@ def compute_frame_stats(data: FrameData, thresholds: Thresholds | None = None) -
     ordered = sorted(ft)
     descending = ordered[::-1]
     spikes = find_spikes(ft, thresholds)
-    hitches = sum(1 for i in spikes if ft[i] >= thresholds.hitch_ms)
+    hitch_idx = [i for i in spikes if ft[i] >= thresholds.hitch_ms]
+    hitches = len(hitch_idx)
+    sides = hitch_sides(ft, hitch_idx, cpu_busy, gpu_busy)
     duration_s = total_ms / 1000.0
     avg_fps = 1000.0 * n / total_ms
     median = percentile(ordered, 50)
@@ -497,4 +542,7 @@ def compute_frame_stats(data: FrameData, thresholds: Thresholds | None = None) -
         long_gap_at_s=[data.elapsed_s[i] for i in long_idx if i < len(data.elapsed_s)],
         long_gap_ms_list=[all_ft[i] for i in long_idx],
         frames_end_s=data.elapsed_s[-1] if data.elapsed_s else 0.0,
+        hitches_cpu_side=sides[0] if sides else None,
+        hitches_gpu_side=sides[1] if sides else None,
+        hitches_other=sides[2] if sides else None,
     )

@@ -212,6 +212,66 @@ def _stutters(stats: FrameStats, t: Thresholds) -> bool:
     return many_spikes or poor_lows
 
 
+_STUTTER_CHECKS = [
+    "Look at the other findings first: full RAM or VRAM, overheating, a single RAM stick "
+    "and a busy CPU all cause stutter.",
+    "Close background apps (browsers, launchers, RGB and monitoring tools) and retest.",
+    "Check whether it is one game only: shader compilation stutter is the game, not the PC.",
+    "Make sure the game is on an SSD and the drive is healthy and not nearly full.",
+    "Update the GPU driver and chipset driver; turn XMP/EXPO on if RAM runs at default speed.",
+]
+# When most hitches were the game's CPU work stalling: these go first and
+# stand in for the general checks they repeat.
+_CPU_HITCH_CHECKS = [
+    "Play the same stretch of the game twice. If the second pass is smooth, it was most "
+    "likely shader compilation, which is the game and not the PC.",
+    "Check what else was running: close background apps (browsers, launchers, updaters, "
+    "RGB and monitoring tools) and look at how much RAM was in use.",
+    "Check the drive the game is on: an SSD, healthy and not nearly full.",
+]
+_CPU_HITCH_REPLACES = set(_STUTTER_CHECKS[1:4])
+_GPU_HITCH_CHECKS = [
+    "Look at the other findings for the graphics card first: full video memory (VRAM) or a "
+    "hot card cause exactly this.",
+    "Make sure the graphics card's power cables are pushed fully in and no undervolt or "
+    "power limit is set.",
+    "Do a clean install of the graphics driver.",
+]
+_HITCH_SIDE_TEXT = {
+    "cpu": "In {n} of the {of} hitches the game's own CPU work stalled while the graphics "
+    "card sat waiting. This is most likely shader compilation or the game loading in a new "
+    "area (DX12 games build their shaders the first time a place is seen), or something else "
+    "on the PC taking the CPU or the disk at that moment.",
+    "gpu": "In {n} of the {of} hitches the graphics card itself was busy for most of the frame, "
+    "so the card most likely took that long: full video memory, overheating, its power limit "
+    "or the driver are the usual reasons.",
+}
+
+
+def _side_count(stats: FrameStats, side: str) -> int:
+    return (stats.hitches_cpu_side if side == "cpu" else stats.hitches_gpu_side) or 0
+
+
+def _hitch_side(stats: FrameStats) -> str | None:
+    """Which side ("cpu" or "gpu") more than half the hitches were on, if any."""
+    if not stats.hitch_count:
+        return None
+    for side in ("cpu", "gpu"):
+        if _side_count(stats, side) * 2 > stats.hitch_count:
+            return side
+    return None
+
+
+def _hitch_side_evidence(stats: FrameStats) -> dict[str, int]:
+    if not stats.hitch_count or stats.hitches_cpu_side is None:
+        return {}
+    return {
+        "hitches_cpu_side": stats.hitches_cpu_side,
+        "hitches_gpu_side": stats.hitches_gpu_side or 0,
+        "hitches_other": stats.hitches_other or 0,
+    }
+
+
 @rule(
     "performance.stutter",
     "performance",
@@ -244,6 +304,11 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
             f"the worst frame took {stats.frame_time_max_ms:.0f} ms."
         )
     parts.append("That is what the player feels as stutter, even when the FPS counter looks fine.")
+    side = _hitch_side(stats)
+    if side is not None:
+        parts.append(
+            _HITCH_SIDE_TEXT[side].format(n=_side_count(stats, side), of=stats.hitch_count)
+        )
     gaps = _gaps(run, stats)
     if gaps:
         sentences = _gap_sentences(gaps)
@@ -252,14 +317,17 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
         parts.append("These are left out of the numbers above.")
     parts.extend(_edge_text(run, stats, t))
 
-    checks = [
-        "Look at the other findings first: full RAM or VRAM, overheating, a single RAM stick "
-        "and a busy CPU all cause stutter.",
-        "Close background apps (browsers, launchers, RGB and monitoring tools) and retest.",
-        "Check whether it is one game only: shader compilation stutter is the game, not the PC.",
-        "Make sure the game is on an SSD and the drive is healthy and not nearly full.",
-        "Update the GPU driver and chipset driver; turn XMP/EXPO on if RAM runs at default speed.",
-    ]
+    checks = list(_STUTTER_CHECKS)
+    if side == "cpu":
+        checks = _CPU_HITCH_CHECKS + [c for c in checks if c not in _CPU_HITCH_REPLACES]
+    elif side == "gpu":
+        checks = _GPU_HITCH_CHECKS + checks
+    if side in ("cpu", "gpu"):
+        # Moved down the list, so "first" would no longer be true.
+        checks = [
+            c.replace("Look at the other findings first:", "Also look at the other findings:")
+            for c in checks
+        ]
     if any(g.where == "unknown" for g in gaps):
         checks.append(_FREEZE_CHECKS[0])
     return [
@@ -280,6 +348,7 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "spikes_per_min": round(stats.spikes_per_min, 2),
                 "hitch_count": stats.hitch_count,
                 "worst_frame_ms": round(stats.frame_time_max_ms, 1),
+                **_hitch_side_evidence(stats),
                 **_gap_evidence(run, stats, t),
             },
         )
