@@ -313,6 +313,23 @@ If that run is again not elevated after a yes at the prompt, PCDoctor.cmd's
 elevation line is broken (it never runs in CI). Open question: was the 2.2 s
 gap at 0:41 a loading screen?
 
+### Done on 2026-12-01, afternoon (owner away; reminder set for 7 pm Pacific)
+
+| Item | What was done |
+|---|---|
+| Compare runs | `/compare?a=&b=` (master): two runs' verdicts, 14 readings with the change in words (better / worse), each run's findings; warns on different PCs, programs or rules. "Compare with..." on every run page. For the owner's GTA settings tests |
+| CPU speed against rated | Filled from Windows' counter in temperature-driver captures (was empty in all of them - found in the fifth run); CI's driver capture now fails if it is empty again (it read 117 and 125 on the runner) |
+| GPU hot spot | Empty on the owner's RTX 5080 in every source: LibreHardwareMonitor lists GPU Core and GPU Memory Junction but no hot spot. Not a bug |
+
+**Tonight (owner, after the 7 pm reminder):** NVIDIA Control Panel Max Frame
+Rate 165 for GTA V (G-SYNC and NVCP V-Sync on, GTA's VSync off, GTA's refresh
+rate 360 Hz), restart first, `git pull`, capture as administrator on roughly
+the same route. Compare it with the uncapped run on `/compare` (28 FPS 1% low,
+37 hitches, 504 ms worst). If it still hitches: lower GTA's CPU-heavy settings
+one per run (population density/variety, distance scaling, extended distance
+scaling, extended shadows distance, long shadows, high detail streaming while
+flying).
+
 ### Known gaps (tidied 2026-12-01)
 - **Proven on the owner's PC (2026-12-01):** the temperature driver with
   Memory Integrity on (installed, read the CPU at 46.5-54 C, removed; a
