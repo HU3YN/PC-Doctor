@@ -66,7 +66,7 @@ function Findings({
 }) {
   if (findings.length === 0) return null;
   return (
-    <section className="stack-8" aria-labelledby={id}>
+    <section className="section" aria-labelledby={id}>
       <div className="section-title">
         <h2 id={id}>{title}</h2>
         {aside && <span className="muted">{aside}</span>}
@@ -592,6 +592,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
         </div>
       )}
 
+      <KeyReadings run={data} limits={limits} />
+
       <Findings id="problems" title="What is wrong" aside="most serious first" findings={problems} categories={categories} />
 
       {!limited && data.work_log.length > 0 && (
@@ -614,8 +616,6 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           <SimilarCases cases={data.similar_cases} />
         </section>
       )}
-
-      <KeyReadings run={data} limits={limits} />
 
       <Findings id="notes" title="Worth knowing" aside="not faults" findings={notes} categories={categories} />
 

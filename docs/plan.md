@@ -263,6 +263,14 @@ results.md ("Third real run"). Memory Integrity is on (owner's answer).
 | Print | Shared page prints on A4 in black and white (evidence opened, charts scaled to the paper) - checked with a PDF from Chromium, not on a real printer |
 | Checked | tsc, eslint, vitest (20), build, API pytest; screenshots at 1280 and 390 px wide, light and dark, of every page; Tools menu by keyboard |
 
+Second pass, same day: the owner found the first look generic and picked
+"dark instrument panel" from four directions. Dark by default, panels,
+mono numbers, status lights, and a cluster of big readings with a meter
+and the limit's tick on the run page (design/ui-guidelines.md records the
+decision). The first pass was fast-forwarded to the default branch after
+green CI (the two jobs that first failed were GitHub release downloads
+answering "HTTP 618 jwt:expired"; a re-run passed).
+
 Not done from the guideline: sticky table headers (tables are short; the
 table wrapper scrolls sideways, which breaks a page-level sticky header).
 

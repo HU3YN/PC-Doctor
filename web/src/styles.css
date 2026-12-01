@@ -1,44 +1,46 @@
-/* PC Doctor dashboard styles.
+/* PC Doctor dashboard styles: a dark instrument panel.
 
-   Everything below uses the tokens in :root. The brief is
-   docs/design/ui-guidelines.md: colour means status (plus one blue accent),
-   7 text sizes, 2 weights, spacing on a 4px grid, borders instead of shadows,
-   tables for readings. Every colour pair used for text was checked at 4.5:1 or
+   Dark by default (the owner's choice, 2026-12-01); a light palette is kept
+   for printing only. Rules from docs/design/ui-guidelines.md still hold:
+   colour means status (plus one cyan accent), status is always a word too,
+   7 text sizes, 2 weights, a 4px spacing grid, numbers in a monospace face
+   so they line up. Every colour pair used for text was checked at 4.5:1 or
    better (icons and control borders at 3:1) with the WCAG 2.x formula. */
 
 :root {
-  color-scheme: light;
-  --page: #f6f6f3;
-  --surface: #fcfcfb;
-  --surface-2: #f0efec;
-  --ink: #0b0b0b;
-  --ink-2: #52514e;
-  --muted: #67655f;
-  --line: #e1e0d9;
-  --control-border: #8c8a82;
-  --accent: #1c5cab;
-  --accent-ink: #ffffff;
-  --accent-wash: #e6f0fc;
-  --focus: #1c5cab;
+  color-scheme: dark;
+  --page: #0a0c0f;
+  --surface: #12161b;
+  --surface-2: #1a1f26;
+  --surface-3: #222833;
+  --ink: #e8ecf1;
+  --ink-2: #b4bcc8;
+  --muted: #8a93a1;
+  --line: #232932;
+  --control-border: #636c7c;
+  --accent: #3ecfe0;
+  --accent-ink: #04161a;
+  --accent-wash: #0f2a30;
+  --focus: #3ecfe0;
 
-  /* chart series (categorical, fixed order; CPU = 1, GPU = 2) */
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --series-3: #1baf7a;
-  --series-4: #eda100;
-  --series-5: #e87ba4;
-  --grid: #e1e0d9;
-  --axis: #8c8a82;
+  /* chart series (fixed order; CPU = 1, GPU = 2) */
+  --series-1: #4ea8ff;
+  --series-2: #ff8a3d;
+  --series-3: #b98cff;
+  --series-4: #e8c547;
+  --series-5: #ff6fae;
+  --grid: #1f252d;
+  --axis: #3a424e;
 
-  /* status: always an icon and a word, never colour alone */
-  --critical: #b42318;
-  --critical-wash: #fbeaea;
-  --warning: #8a5a00;
-  --warning-wash: #fdf3d8;
-  --info: #3d6a9e;
-  --info-wash: #eaf0f7;
-  --good: #17723a;
-  --good-wash: #e3f4e3;
+  /* status: always a light and a word, never colour alone */
+  --critical: #ff6b6b;
+  --critical-wash: #3a1517;
+  --warning: #f5b83d;
+  --warning-wash: #36290d;
+  --info: #8fb3d9;
+  --info-wash: #17222e;
+  --good: #3ddc84;
+  --good-wash: #0f2a1b;
 
   /* type: 7 sizes, 2 weights */
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -68,44 +70,10 @@
   --s-12: 48px;
 
   --radius-control: 4px;
-  --radius-box: 6px;
-  --float-shadow: 0 4px 12px rgba(11, 11, 11, 0.12);
-  --table-bg: var(--page);
+  --radius-box: 8px;
+  --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --table-bg: var(--surface);
   font-family: var(--font-ui);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0d0d0d;
-    --surface: #1a1a19;
-    --surface-2: #242422;
-    --ink: #f0efec;
-    --ink-2: #c3c2b7;
-    --muted: #96948d;
-    --line: #2c2c2a;
-    --control-border: #6e6d67;
-    --accent: #6da7ec;
-    --accent-ink: #0b0b0b;
-    --accent-wash: #172a42;
-    --focus: #6da7ec;
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --series-4: #c98500;
-    --series-5: #d55181;
-    --grid: #2c2c2a;
-    --axis: #6e6d67;
-    --critical: #f08080;
-    --critical-wash: #3a1c1c;
-    --warning: #f2b33d;
-    --warning-wash: #3a2f10;
-    --info: #86a9d2;
-    --info-wash: #1b2634;
-    --good: #4ec96b;
-    --good-wash: #15301a;
-    --float-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-  }
 }
 
 * {
@@ -168,7 +136,7 @@ a {
 /* ---------------------------------------------------------------- layout */
 
 .topbar {
-  background: var(--surface);
+  background: #07090b;
   border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
@@ -188,13 +156,22 @@ a {
   align-items: center;
   gap: var(--s-2);
   font-weight: 600;
+  font-size: var(--text-sm);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--ink);
   text-decoration: none;
   white-space: nowrap;
 }
+.brand::before {
+  content: "";
+  width: 4px;
+  height: 18px;
+  background: var(--accent);
+  border-radius: 1px;
+}
 .brand img {
-  width: 20px;
-  height: 20px;
+  display: none;
 }
 .nav {
   display: flex;
@@ -442,8 +419,26 @@ main {
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
-  padding-top: var(--s-4);
-  border-top: 1px solid var(--line);
+  padding: var(--s-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-box);
+  --table-bg: var(--surface);
+}
+.section > h2,
+.section > .section-title > h2,
+.panel-label {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.section .section {
+  padding: 0;
+  border: none;
+  background: none;
 }
 .section-title {
   display: flex;
@@ -457,7 +452,7 @@ main {
 }
 /* A box: only for things that are separate objects (a form, a case, a photo). */
 .card {
-  background: var(--surface);
+  background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-box);
   padding: var(--s-4);
@@ -468,6 +463,7 @@ main {
 }
 .card.flush {
   padding: 0;
+  background: var(--surface);
 }
 
 /* --------------------------------------------------------------- buttons */
@@ -610,19 +606,22 @@ textarea {
 
 /* ------------------------------------------------------------- status UI */
 
-/* The one status label: icon + word, square corners, used everywhere. */
+/* The one status label: a status light, its shape icon and a word. */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 1px 6px;
+  padding: 2px 8px 2px 6px;
   border-radius: var(--radius-control);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   white-space: nowrap;
   color: var(--ink);
   background: var(--surface-2);
+  border: 1px solid var(--line);
 }
 .badge svg {
   width: 14px;
@@ -633,18 +632,21 @@ textarea {
 .badge.critical,
 .badge.not_fixed {
   background: var(--critical-wash);
+  border-color: color-mix(in srgb, var(--critical) 35%, transparent);
 }
 .badge.critical svg {
   color: var(--critical);
 }
 .badge.warning {
   background: var(--warning-wash);
+  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
 }
 .badge.warning svg {
   color: var(--warning);
 }
 .badge.info {
   background: var(--info-wash);
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
 }
 .badge.info svg {
   color: var(--info);
@@ -653,6 +655,7 @@ textarea {
 .badge.passed,
 .badge.fixed {
   background: var(--good-wash);
+  border-color: color-mix(in srgb, var(--good) 35%, transparent);
 }
 .badge.ok svg,
 .badge.passed svg,
@@ -734,10 +737,12 @@ table {
 }
 th {
   text-align: left;
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
-  color: var(--ink-2);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
   padding: var(--s-2) var(--s-3) var(--s-2) 0;
   border-bottom: 1px solid var(--control-border);
   white-space: nowrap;
@@ -768,11 +773,16 @@ tbody tr.clickable {
 }
 tbody tr.clickable:hover {
   background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 td.num,
 th.num {
   text-align: right;
   white-space: nowrap;
+}
+td.num {
+  font-family: var(--font-mono);
+  font-size: 13px;
 }
 td.status,
 th.status {
@@ -868,9 +878,35 @@ td .unit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
   gap: var(--s-4) var(--s-8);
-  padding: var(--s-4) 0;
-  border-top: 2px solid var(--ink);
-  border-bottom: 1px solid var(--line);
+  padding: var(--s-6);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--status, var(--line));
+  border-radius: var(--radius-box);
+}
+.verdict.critical {
+  --status: var(--critical);
+}
+.verdict.warning {
+  --status: var(--warning);
+}
+.verdict.ok {
+  --status: var(--good);
+}
+.verdict .kv {
+  padding-left: var(--s-6);
+  border-left: 1px solid var(--line);
+  align-content: start;
+}
+@media (max-width: 760px) {
+  .verdict {
+    padding: var(--s-4);
+  }
+  .verdict .kv {
+    padding: var(--s-4) 0 0;
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
 }
 .verdict .headline {
   font-size: var(--text-2xl);
@@ -894,12 +930,109 @@ td .unit {
   }
 }
 
+/* The instrument cluster: the key readings as big numbers, each with a
+   meter that shows where the value sits against the analyzer's limit. */
+.cluster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-box);
+  overflow: hidden;
+}
+/* Dividers on every readout's right and bottom edge; the box's own border
+   hides the outer ones, and an unfilled last row stays plain panel. */
+.readout {
+  box-shadow:
+    1px 0 0 var(--line),
+    0 1px 0 var(--line);
+  padding: var(--s-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.readout .label {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.readout .value {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xl);
+  line-height: var(--lh-2xl);
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+.readout .value .unit {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: var(--s-1);
+  letter-spacing: 0;
+}
+.readout .against {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+.meter {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.meter .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--tone, var(--muted));
+}
+.meter .tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--ink-2);
+  border-radius: 1px;
+}
+.readout.critical {
+  --tone: var(--critical);
+}
+.readout.warning {
+  --tone: var(--warning);
+}
+.readout.passed {
+  --tone: var(--good);
+}
+.readout.info {
+  --tone: var(--info);
+}
+.readout.dash {
+  --tone: var(--accent);
+}
+@media (max-width: 760px) {
+  .cluster {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .readout {
+    padding: var(--s-3);
+  }
+  .readout .value {
+    font-size: var(--text-xl);
+    line-height: var(--lh-xl);
+  }
+}
+
 /* Findings: one row each, status on the left, separated by rules. */
 .findings {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--line);
 }
 .finding {
   display: grid;
@@ -910,6 +1043,9 @@ td .unit {
 }
 .finding:last-child {
   border-bottom: none;
+}
+.finding:first-child {
+  padding-top: var(--s-1);
 }
 .finding .what {
   display: flex;
@@ -965,8 +1101,9 @@ details[open] > summary {
   grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--s-1) var(--s-4);
   margin: 0;
-  font-size: var(--text-md);
-  line-height: var(--lh-md);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-family: var(--font-mono);
   padding: var(--s-2) var(--s-3);
   background: var(--surface-2);
   border-radius: var(--radius-box);
@@ -1084,8 +1221,17 @@ details[open] > summary {
   flex-wrap: wrap;
 }
 .chart-head h3 {
-  font-size: var(--text-md);
-  line-height: var(--lh-md);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.chart-box {
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--s-3);
 }
 .chart-head h3 .unit {
   color: var(--muted);
@@ -1131,7 +1277,8 @@ details[open] > summary {
 }
 .recharts-cartesian-axis-tick-value {
   fill: var(--muted);
-  font-size: var(--text-xs);
+  font-size: 11px;
+  font-family: var(--font-mono);
 }
 .recharts-wrapper:focus,
 .recharts-surface:focus {
@@ -1245,6 +1392,7 @@ kbd {
     --page: #ffffff;
     --surface: #ffffff;
     --surface-2: #f2f2f2;
+    --surface-3: #dddddd;
     --ink: #000000;
     --ink-2: #222222;
     --muted: #444444;

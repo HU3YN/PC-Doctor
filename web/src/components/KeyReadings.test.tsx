@@ -54,6 +54,8 @@ describe("keyReadings", () => {
     const rows = keyReadings(run, limits);
     const cpu = rows.find((row) => row.label === "CPU temperature, peak");
     expect(cpu).toMatchObject({ value: "101", status: "critical", against: "warning 90 °C, critical 100 °C" });
+    // The meter runs to the critical limit (or the value, if higher) with a tick at the warning one.
+    expect(cpu?.meter).toEqual({ value: 101, scale: 101, tick: 90 });
     expect(rows.find((row) => row.label === "Average FPS")?.against).toBe("screen runs at 144 Hz");
     expect(rows.find((row) => row.label === "1% low FPS")?.against).toBe(
       "stutter below 45% of the average (45 FPS)",

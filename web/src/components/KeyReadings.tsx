@@ -14,6 +14,19 @@ export interface Reading {
   /** "critical" | "warning" | "info" | "passed" | "dash" (not checked or not judged) */
   status: string;
   word?: string;
+  /** For the meter: where the value sits on 0..scale, and the limit's tick. */
+  meter?: { value: number; scale: number; tick?: number };
+}
+
+/** A meter's scale: a little past the critical limit (or the warning one),
+ *  and never shorter than the value itself. */
+function scaleFor(value: number, warn?: number, crit?: number): number {
+  const top = crit ?? (warn !== undefined ? warn * 1.15 : value);
+  return Math.max(top, value) || 1;
+}
+
+function tempMeter(value: number, limits: Record<string, number>, warn: string, crit: string) {
+  return { value, scale: scaleFor(value, limits[warn], limits[crit]), tick: limits[warn] };
 }
 
 const RANK: Record<string, number> = { critical: 3, warning: 2, info: 1 };
@@ -55,6 +68,10 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
       against: rates.length === 1 && rates[0] ? `screen runs at ${hzText(rates[0])}` : "-",
       status: "dash",
       word: "Not judged",
+      meter:
+        rates.length === 1 && rates[0]
+          ? { value: frames.avg_fps, scale: Math.max(frames.avg_fps, Math.round(rates[0])) }
+          : undefined,
     });
     const ratio = limits.stutter_low_ratio_warn;
     rows.push({
@@ -66,6 +83,10 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
           ? `stutter below ${formatNumber(ratio * 100)}% of the average (${formatNumber(ratio * frames.avg_fps)} FPS)`
           : "-",
       ...status("performance.stutter"),
+      meter:
+        frames.avg_fps > 0
+          ? { value: frames.fps_1pct_low, scale: frames.avg_fps, tick: ratio !== undefined ? ratio * frames.avg_fps : undefined }
+          : undefined,
     });
     const perMin = limits.stutter_spikes_per_min_warn;
     rows.push({
@@ -74,6 +95,10 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
       unit: "per min",
       against: perMin !== undefined ? `stutter from ${formatNumber(perMin)} per min` : "-",
       ...status("performance.stutter"),
+      meter:
+        perMin !== undefined
+          ? { value: frames.spikes_per_min, scale: Math.max(perMin * 2, frames.spikes_per_min), tick: perMin }
+          : undefined,
     });
   }
   if (sensors.cpu_temp_c) {
@@ -83,6 +108,7 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
       unit: "°C",
       against: limitText(limits, "cpu_temp_warn_c", "cpu_temp_crit_c", "°C"),
       ...status("thermal.cpu_hot"),
+      meter: tempMeter(sensors.cpu_temp_c.max, limits, "cpu_temp_warn_c", "cpu_temp_crit_c"),
     });
   }
   if (sensors.gpu_temp_c) {
@@ -92,6 +118,7 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
       unit: "°C",
       against: limitText(limits, "gpu_temp_warn_c", "gpu_temp_crit_c", "°C"),
       ...status("thermal.gpu_hot"),
+      meter: tempMeter(sensors.gpu_temp_c.max, limits, "gpu_temp_warn_c", "gpu_temp_crit_c"),
     });
   }
   if (sensors.gpu_hotspot_c) {
@@ -101,66 +128,70 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
       unit: "°C",
       against: limitText(limits, "gpu_hotspot_warn_c", "gpu_hotspot_crit_c", "°C"),
       ...status("thermal.gpu_hot"),
+      meter: tempMeter(sensors.gpu_hotspot_c.max, limits, "gpu_hotspot_warn_c", "gpu_hotspot_crit_c"),
     });
   }
   if (sensors.ram_used_pct) {
     rows.push({
-      label: "RAM in use, 95% of the time below",
+      label: "RAM in use (95th pct)",
       value: formatNumber(sensors.ram_used_pct.p95),
       unit: "%",
       against: limitText(limits, "ram_used_warn_pct", null, "%"),
       ...status("memory.ram_exhausted"),
+      meter: { value: sensors.ram_used_pct.p95, scale: 100, tick: limits.ram_used_warn_pct },
     });
   }
   if (sensors.gpu_vram_used_pct) {
     rows.push({
-      label: "Video memory in use, 95% of the time below",
+      label: "Video memory (95th pct)",
       value: formatNumber(sensors.gpu_vram_used_pct.p95),
       unit: "%",
       against: limitText(limits, "vram_used_warn_pct", null, "%"),
       ...status("gpu.vram_exhausted"),
+      meter: { value: sensors.gpu_vram_used_pct.p95, scale: 100, tick: limits.vram_used_warn_pct },
     });
   }
   return rows;
 }
 
+function Meter({ meter }: { meter: NonNullable<Reading["meter"]> }) {
+  const pct = (value: number) => `${Math.min(100, Math.max(0, (value / meter.scale) * 100))}%`;
+  return (
+    <div className="meter" aria-hidden="true">
+      <div className="fill" style={{ width: pct(meter.value) }} />
+      {meter.tick !== undefined && <div className="tick" style={{ left: pct(meter.tick) }} />}
+    </div>
+  );
+}
+
+/** The key readings as an instrument cluster: label, big number, a meter
+ *  with the limit's tick, the result as a light and a word, the limit. */
 export function KeyReadings({ run, limits }: { run: RunDetail; limits: Record<string, number> }) {
   const rows = keyReadings(run, limits);
   if (rows.length === 0) return null;
   return (
-    <section className="section" aria-labelledby="key-readings">
+    <section aria-labelledby="key-readings" className="stack-8">
       <div className="section-title">
-        <h2 id="key-readings">Key readings</h2>
-        <span className="muted">judged against the limits the analysis uses</span>
+        <h2 id="key-readings" className="panel-label">
+          Key readings
+        </h2>
+        <span className="muted small">the tick on each bar is the limit the analysis uses</span>
       </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th className="status">Result</th>
-              <th>Reading</th>
-              <th className="num">This run</th>
-              <th className="desk-only">Judged against</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.label}>
-                <td className="status">
-                  <SeverityBadge level={row.status} word={row.word} />
-                </td>
-                <td>
-                  {row.label}
-                  {row.against !== "-" && <div className="cell-sub phone-only">{row.against}</div>}
-                </td>
-                <td className="num">
-                  {row.value} <span className="unit">{row.unit}</span>
-                </td>
-                <td className="muted desk-only">{row.against}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="cluster">
+        {rows.map((row) => (
+          <div key={row.label} className={`readout ${row.status}`}>
+            <div className="label">{row.label}</div>
+            <div className="value">
+              {row.value}
+              <span className="unit">{row.unit}</span>
+            </div>
+            {row.meter && <Meter meter={row.meter} />}
+            <div>
+              <SeverityBadge level={row.status} word={row.word} />
+            </div>
+            <div className="against">{row.against === "-" ? "no limit" : row.against}</div>
+          </div>
+        ))}
       </div>
     </section>
   );

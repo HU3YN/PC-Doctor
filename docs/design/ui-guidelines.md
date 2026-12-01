@@ -16,6 +16,16 @@ everywhere.
 
 Sections: (a) Avoid, (b) Do, (c) Current state, (d) Redesign plan, (e) Sources.
 
+**Owner's decision (2026-12-01):** after the first pass the owner found the
+calm light look too generic and chose a **dark instrument panel**: dark by
+default (light only for print), framed panels with small uppercase labels,
+monospace numbers, status lights, and an instrument cluster of big readings
+with meters at the top of the run page. That knowingly overrides three
+points below (one-number tiles, uppercase labels, card-everything) for the
+run page's key readings and the panels; the rest still holds - one accent,
+status always a word too, no gradients or glow, checked contrast, real
+limits only.
+
 ---
 
 ## (a) Avoid
