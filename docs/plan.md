@@ -274,36 +274,26 @@ answering "HTTP 618 jwt:expired"; a re-run passed).
 Not done from the guideline: sticky table headers (tables are short; the
 table wrapper scrolls sideways, which breaks a page-level sticky header).
 
-### Known gaps
-- Not yet tried on the owner's PC: everything since the GTA V capture,
-  above all the temperature driver with Memory Integrity on, and whether
-  nvidia-smi is now accepted. The release zip itself has never run on a
-  real PC (both real runs used a git copy).
-- PCDoctor.cmd's elevation line (now quoting-safe) never runs in CI (the
-  runner is already administrator): check once on a normal PC.
-- **Answered 2026-11-30:** the four ~2 s gaps in the GTA V capture were
-  alt-tabs. The collector is gaining a per-second "game in the foreground"
-  yes/no so the analyzer can tell an alt-tab from a freeze by itself.
-- **Owner's next capture (reminder set for 2026-11-30 18:00 Pacific):** set
-  the XG27ACDNG to 360 Hz first; then a capture with GTA V, answering y to
-  the temperature driver.
-- **CPU temperature on real hardware is unproven:** the VM reports 0 C. The
-  owner's next capture (answer y at the prompt) is the test; Memory
-  Integrity on and anti-cheat games are untested.
-- The working branch is not merged, so Dependabot still reads the old
-  `dependabot.yml` (no actions group, TypeScript 7 not ignored).
-
-- The owner's PC has run a quick check and an idle capture. A capture with
-  the **current** collector, PresentMon and LibreHardwareMonitor, while a
-  game is being played, is still missing. The owner's PC is not
-  offered to cloud sessions, so runs come as zips attached to the chat.
+### Known gaps (tidied 2026-12-01)
+- **Needs the owner's PC:** everything since the GTA V capture is untried
+  there - above all the temperature driver with Memory Integrity on (the
+  VM reads 0 C, so CPU temperature on real hardware is unproven) and
+  whether nvidia-smi is now accepted. Next capture: set the XG27ACDNG to
+  360 Hz first, then GTA V, answering y to the temperature driver. The
+  owner's PC is not offered to cloud sessions; runs come as zips.
+- The release zip itself has never run on a real PC (both real runs used a
+  git copy), and no `collector-v*` tag has been pushed (the release
+  workflow passed a manual dry run on 2026-11-24).
+- PCDoctor.cmd's elevation line never runs in CI (the runner is already
+  administrator): check once on a normal PC.
 - The first real run's findings (disk retry on "Disk 3", 0x9F blue screen,
-  25 October) are not confirmed by the owner.
-- The release workflow has never run (needs a `collector-v*` tag).
-- The API image fetches the build backend for this repository's own two
-  packages without a hash; nginx's error log can still show a full request
-  line when the API is down.
-- The LED model needs real photos; the frame-time model needs real cases.
+  25 October) fit the owner's answers (USB-C drive, crash at shutdown) but
+  the owner has not re-attached that zip to make it a labelled case.
+- Anti-cheat games are untested with the temperature driver.
+- The LED model needs real photos; the frame-time model needs more real
+  cases than the one so far.
+- Dependabot: #21 (PostgreSQL 19) fails CI and needs a database migration
+  plan; #1, #3, #5, #8, #10 are held for the owner (see below).
 
 ## Plan for the next session (execute in this order)
 
@@ -349,13 +339,10 @@ three findings by commit SHA.
    within seconds with no log, Actions is blocked again (as from 2026-11-15
    to about 2026-11-22): tell the owner, test locally meanwhile, and say in
    each commit what was and was not run.
-2. Ask the owner to merge `claude/epic-archimedes-peiqrm` into the default
-   branch (CI green on 2026-11-24), so Dependabot picks up its new config.
-3. Dependabot: follow the list under "Dependabot pull requests" above; #14,
-   #15, #16 are patch/minor web updates (merge when green); #17 should come
-   back without TypeScript 7.
-4. Ask the owner whether there is anything else to change (asked on
-   2026-11-17; the answer was the CPU temperature decision only).
+2. Dependabot: list new pull requests with their CI result and ask the
+   owner (on 2026-11-24 and 2026-12-01 they said to merge the green
+   low-risk ones). Anything touching stored data (PostgreSQL, Redis
+   volumes) or a major version needs their decision.
 
 ### Step 1 - Convenience: what is left
 
