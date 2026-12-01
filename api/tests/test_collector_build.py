@@ -9,6 +9,7 @@ import io
 import json
 import os
 import shutil
+import urllib.error
 import zipfile
 
 import pytest
@@ -385,3 +386,102 @@ def test_a_release_build_refuses_to_go_out_without_the_temperature_tools(tmp_pat
     )
     assert "licences/PawnIO-COPYING.txt" in capsys.readouterr().err
     assert not out.exists()
+
+
+class FakeOpener:
+    """Stands in for the urllib opener: each open() gives the next outcome, an
+    error to raise or a body to serve, and records the URL asked for."""
+
+    def __init__(self, outcomes: list) -> None:
+        self.outcomes, self.asked = list(outcomes), []
+
+    def open(self, request, timeout):
+        self.asked.append(request.full_url)
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return io.BytesIO(outcome)
+
+
+def http_error(code: int, reason: str) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://example.invalid/", code, reason, {}, None)
+
+
+@pytest.fixture
+def opener(monkeypatch):
+    """Patch in a FakeOpener and record the waits instead of sleeping."""
+    waits: list[float] = []
+    monkeypatch.setattr(collector_build, "_sleep", waits.append)
+
+    def install(outcomes: list) -> FakeOpener:
+        fake = FakeOpener(outcomes)
+        monkeypatch.setattr(collector_build.urllib.request, "build_opener", lambda *_: fake)
+        fake.waits = waits
+        return fake
+
+    return install
+
+
+URL = "https://github.com/GameTechDev/PresentMon/releases/download/v1/x.exe"
+
+
+def test_a_download_is_tried_again_after_an_expired_link(opener, capsys):
+    fake = opener([http_error(618, "jwt:expired"), b"body"])
+    assert collector_build._download(URL, 100) == b"body"
+    assert fake.asked == [URL, URL]  # always from the original URL
+    assert fake.waits == [2]
+    err = capsys.readouterr().err
+    assert "download failed (HTTP 618: jwt:expired), trying again in 2 s (attempt 2 of 4)" in err
+
+
+def test_a_download_that_is_not_found_fails_at_once(opener):
+    fake = opener([http_error(404, "Not Found")])
+    with pytest.raises(collector_build.FetchError, match="download failed: HTTP Error 404"):
+        collector_build._download(URL, 100)
+    assert len(fake.asked) == 1
+    assert fake.waits == []
+
+
+def test_a_download_gives_up_after_four_tries(opener, capsys):
+    fake = opener([http_error(618, "jwt:expired")] * 4)
+    with pytest.raises(collector_build.FetchError, match="download failed: HTTP Error 618"):
+        collector_build._download(URL, 100)
+    assert fake.asked == [URL] * 4
+    assert fake.waits == [2, 5, 10]
+    assert capsys.readouterr().err.count("trying again") == 3
+
+
+def test_network_errors_and_server_errors_are_tried_again(opener):
+    fake = opener(
+        [
+            urllib.error.URLError("connection reset"),
+            TimeoutError("timed out"),
+            http_error(503, "Service Unavailable"),
+            b"body",
+        ]
+    )
+    assert collector_build._download(URL, 100) == b"body"
+    assert len(fake.asked) == 4
+
+
+def test_a_download_over_the_limit_is_refused(opener):
+    opener([b"x" * 11])
+    with pytest.raises(collector_build.FetchError, match="larger than 10 bytes"):
+        collector_build._download(URL, 10)
+
+
+def test_a_download_cut_off_part_way_is_tried_again(opener):
+    import http.client
+
+    fake = opener([http.client.IncompleteRead(b"par"), b"body"])
+    assert collector_build._download(URL, 100) == b"body"
+    assert len(fake.asked) == 2
+
+
+def test_a_bad_certificate_is_not_tried_again(opener):
+    import ssl
+
+    fake = opener([urllib.error.URLError(ssl.SSLCertVerificationError("bad certificate"))])
+    with pytest.raises(collector_build.FetchError):
+        collector_build._download(URL, 100)
+    assert len(fake.asked) == 1 and fake.waits == []

@@ -38,10 +38,14 @@ it without installing anything:
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import re
+import ssl
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -65,6 +69,11 @@ PRESENTMON_URL = "https://github.com/GameTechDev/PresentMon/releases/download/v{
 # The real file is about 1 MB. Anything far bigger is not it, so stop reading.
 MAX_PRESENTMON_BYTES = 32 * 1024 * 1024
 DOWNLOAD_TIMEOUT_SECONDS = 60
+# GitHub sometimes answers a release download with an error that a second try
+# does not get (an expired signed link to its file store, HTTP 618). So try up
+# to four times, waiting this many seconds before each new try.
+DOWNLOAD_RETRY_WAITS = (2, 5, 10)
+_sleep = time.sleep  # the tests swap this out so they do not wait
 
 TEMPERATURE_PINS = "temperature-tools.json"
 LIBRARY_FOLDER = "lhm"  # tools/lhm/
@@ -194,18 +203,50 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _worth_retrying(error: Exception) -> bool:
+    """Network trouble, a timeout, a cut-off download or a server-side error
+    may pass; a 404, a 403 or a bad certificate will not, so they fail at once."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500 or error.code in (408, 429)  # 618 is GitHub's expired link
+    reason = getattr(error, "reason", error)  # a URLError wraps the real cause
+    bad_certificate = isinstance(reason, ssl.SSLCertVerificationError)
+    return not bad_certificate  # URLError, timeouts, IncompleteRead
+
+
 def _download(url: str, limit: int) -> bytes:
     """The body at an https URL, or FetchError. Reads at most limit bytes, so
-    something far bigger than the pinned file is never held whole."""
+    something far bigger than the pinned file is never held whole.
+
+    A failure that may pass is tried again, always from the original URL, so
+    GitHub hands out a fresh redirect instead of the expired one."""
     if not url.lower().startswith("https://"):
         raise FetchError(f"not an https address: {url}")
     opener = urllib.request.build_opener(_HttpsOnly)
-    request = urllib.request.Request(url, headers={"User-Agent": "pcdoctor-collector-build"})
-    try:
-        with opener.open(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
-            data = response.read(limit + 1)
-    except (OSError, ValueError) as error:  # URLError and timeouts are OSErrors
-        raise FetchError(f"download failed: {error}") from error
+    attempts = len(DOWNLOAD_RETRY_WAITS) + 1
+    for attempt in range(1, attempts + 1):
+        request = urllib.request.Request(url, headers={"User-Agent": "pcdoctor-collector-build"})
+        try:
+            with opener.open(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
+                data = response.read(limit + 1)
+            break
+        except ValueError as error:
+            raise FetchError(f"download failed: {error}") from error
+        # URLError, HTTPError and timeouts are OSErrors; a body cut off
+        # part-way is an http.client.IncompleteRead.
+        except (OSError, http.client.HTTPException) as error:
+            if attempt == attempts or not _worth_retrying(error):
+                raise FetchError(f"download failed: {error}") from error
+            if isinstance(error, urllib.error.HTTPError):
+                reason = f"HTTP {error.code}: {error.reason}"
+            else:
+                reason = str(error)
+            wait = DOWNLOAD_RETRY_WAITS[attempt - 1]
+            print(
+                f"download failed ({reason}), trying again in {wait} s "
+                f"(attempt {attempt + 1} of {attempts})",
+                file=sys.stderr,
+            )
+            _sleep(wait)
     if len(data) > limit:
         raise FetchError(f"the download is larger than {limit} bytes, so it is not the pinned file")
     return data
