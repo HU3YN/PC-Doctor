@@ -503,7 +503,17 @@ for load at the start. Left:
 
 ### Step 4 - Small follow-ups
 
-1. After real cases exist: retrain `ml/frames` and compare with the rule.
+1. **Done 2026-12-01** (results.md, "Frame-time model on three real
+   captures"): the rule is right on all three real cases; the model calls
+   both smooth ones stutter. Next: in `ml/frames/dataset.py` make the smooth
+   capped play's blips wider (up to just under 2x) and denser (tens per 1,000
+   frames), keep capped stutter at 2x and over, add a hard-negative test, and
+   hold out a fourth smooth capped capture before scoring again. Training
+   needs the `pc-doctor` cloud environment (it allows download.pytorch.org);
+   the Default one does not.
+2. Decide with the owner whether one frame of exactly two refresh intervals
+   at a 60 fps cap (33.3 ms) is stutter: the definition says yes, the owner's
+   label for that run says smooth.
 
 ## Rules for the project
 

@@ -159,6 +159,32 @@ figure.
 | Likely cause | The synthetic data had no vsync-capped (60 Hz) pacing and no alt-tab gaps, and the loader clipped frames to 1 s so a gap looked like a freeze |
 | After the fix (same day) | Synthetic data gained capped pacing, capped stutter and alt-tab gaps; frames over 1 s are dropped before windowing, as the analyzer does; retrained with the same settings (19 s, same container). Model flags 3 of 28 windows (was 10), the rule 2; steady windows: 1 false alarm of 26 (was 5 of 23 - the window count changes once gaps are removed); alt-tab windows: 0 (was 3); model and rule agree on 27 of 28. The model still calls the whole capture "stutter" (from that one window and the two windows with 53/67 ms frames), so this case still fails for the model. Real recall is unknown: there is no real stutter capture yet |
 
+### Frame-time model on three real captures (2026-12-01)
+
+The same model and settings as above (600 series, 8 epochs, seed 1234;
+retrained, 20.2 s wall), in a separate cloud session (4 vCPU, CPU only,
+Python 3.13.18, torch 2.15.0+cpu), scored on the three real cases in
+`eval/cases/`. Three captures of one game on one PC, labels from the owner's
+account: a check, not an accuracy figure. Synthetic test set unchanged
+(model 87/87 caught, 1 of 363 false alarms); ONNX matches PyTorch (largest
+difference 7.6e-6).
+
+| Case (label) | Windows of 512 frames | Rule | Model |
+|---|---|---|---|
+| GTA V at 60 Hz with alt-tabs (smooth) | 28 | No stutter on the whole capture; 2 windows flagged (they hold 66.6 and 53.1 ms frames) | Stutter (wrong): 3 windows, the same as on 2026-11-30 |
+| GTA V uncapped at 360 Hz (stutter) | 102 | Stutter (right); 20 of 20 windows holding the 42 frames of 100 ms+ caught | Stutter (right); 20 of 20 caught |
+| GTA V at a 60 fps cap (smooth) | 35 | No stutter (right); 1 window flagged (a single 33.3 ms frame - two refresh intervals, which the 2x definition counts) | Stutter (wrong): 24 of 35 windows flagged |
+
+Why the model fails the 60 fps capture: its frames have many small blips the
+synthetic data never has - 362 frames of 1.5x the median or more (about 20
+per 1,000 frames, up to 43 in one window), 181 of them at 1.7-2.0x - while the
+generator's smooth capped play has 0.5-8 blips per 1,000 frames at 1.3-1.7x
+and its capped stutter starts at 2x. The model's call follows the blip count.
+Proposed (not done): wider and denser blips in the generator's smooth capped
+play, up to just under 2x, and a fourth smooth capped capture held out for the
+check, so the one real smooth case is not used up by tuning. The rule needs no
+change from this.
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this
