@@ -122,6 +122,26 @@ read. Windows had been running for 477 hours (about 20 days) without a restart.
 | Collector overhead | 0.15% of the whole CPU (16 logical processors) over 300 s: the collector 4.9 CPU-seconds (peak working set 250 MB), PresentMon 2.6 CPU-seconds |
 | Analyzer (rules 2026.11.6) | Two warnings: stutter ("1% low is 28 FPS against 176 FPS average", 46 spikes, 37 of 100 ms or more, worst 504 ms) and one likely freeze with the game on screen (2.2 s at 0:41). 23 checks passed, 7 had no data (CPU temperature and throttling, SSD wear, drive temperature, Memory Diagnostic, battery, GPU throttling). The stutter is real by the numbers; its cause is not known yet. Most likely the game building shaders or streaming new areas (DirectX 12), or something else on the PC using the CPU or disk at those moments. The owner can tell by playing the same stretch twice |
 
+### Fifth real run: as administrator, with the temperature driver (2026-12-01)
+
+Same PC, same day, PowerShell collector 0.1.0 (Windows PowerShell 5.1), a
+300 s capture with GTA V, this time **as administrator** with a yes to the
+temperature driver. Memory Integrity is on (the owner's answer, 2026-11-29).
+The owner had changed GTA's settings to smooth the stutter of the run above.
+
+| Check | Result |
+|---|---|
+| Temperature driver | **Worked with Memory Integrity on.** PawnIO 2.2.0.0 installed in about 5 s, the sensors were read through LibreHardwareMonitorLib, and at the end: "The temperature driver is removed: nothing of it is left on this PC" (`temperature_driver.removed: true`). Before that, the run first removed a PawnIO that an earlier PC Doctor capture had installed and could not remove (7 s) - the leftover clean-up worked on a real PC |
+| CPU temperature | The first real reading: 46.5-54.0 C (median 49.5 C) on the Ryzen 7 9800X3D, CPU power 35-83 W, CPU load median 20%, clock up to 5,225 MHz. LibreHardwareMonitor listed 182 sensors, the RAM modules' temperatures among them |
+| Frames | 17,978 frames over the whole 300 s: average 59.9 fps (capped; sync interval 1), median frame 16.6 ms, 99th percentile 28.3 ms, worst 33.3 ms, no frame of 50 ms or more. Present mode "Hardware Composed: Independent Flip" |
+| Against the run above | The hitches are gone (worst frame 33 ms, was 504 ms; 1% low 33.8 fps against 59.9, was 28 against 176) - but at a 60 fps cap the GPU was at a median 17% load (was 85%) and the CPU at 20% (was 41%), so this shows the stalls stop when the game is held to 60 fps, not where between 60 and 176 they start |
+| Other sensors | GPU 34-39 C, RAM 85-89% of 32 GB in use (again), video memory 25-33% |
+| Collector overhead | 0.28% of the whole CPU: the collector 2.8 CPU-seconds, PresentMon 0.8, the temperature reader 9.8 CPU-seconds (peak working set 157 MB) |
+| Analyzer (rules 2026.11.7) | No faults in 30 checks; 2 had no data (Memory Diagnostic, battery). SSD wear and drive temperature were read this time (administrator) |
+
+This copy of the collector predates the monitor-maximum fix (it still recorded
+75 Hz for the 360 Hz screen; the analyzer and run page now ignore that).
+
 ### Frame-time model on the first real capture (2026-11-30)
 
 The model in `ml/frames` (trained on synthetic data only: 600 series, 8

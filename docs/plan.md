@@ -297,7 +297,13 @@ table wrapper scrolls sideways, which breaks a page-level sticky header).
 | Monitor maximum | WMI's mode list said 75 Hz for this 360 Hz screen: the collector drops a listed maximum below what Windows offers, the rule and the run page ignore it in old runs |
 | Case | `eval/cases/2026-12-01-gta5-360hz-cpu-stutter` (owner's yes): stutter expected, refresh warning must not fire. Real cases 2/2 |
 
-**Next from the owner (said 2026-12-01):** another capture as administrator
+**Done the same day:** the capture as administrator - the temperature driver
+worked with Memory Integrity on (results.md, "Fifth real run"); with GTA held
+to 60 fps the hitches were gone. Open: which earlier capture left PawnIO
+installed (the fifth run removed it at the start), and whether to add the
+fifth run as a case (no fault expected).
+
+**Asked of the owner (2026-12-01), now done:** another capture as administrator
 (PCDoctor.cmd, yes at the Windows prompt, y to the temperature driver) - the
 real temperature-driver test with Memory Integrity on - and a try at smoothing
 GTA's stutter with its settings (a separate run, so the two can be compared).
@@ -306,12 +312,12 @@ elevation line is broken (it never runs in CI). Open question: was the 2.2 s
 gap at 0:41 a loading screen?
 
 ### Known gaps (tidied 2026-12-01)
-- **Needs the owner's PC:** everything since the GTA V capture is untried
-  there - above all the temperature driver with Memory Integrity on (the
-  VM reads 0 C, so CPU temperature on real hardware is unproven) and
-  whether nvidia-smi is now accepted. Next capture: set the XG27ACDNG to
-  360 Hz first, then GTA V, answering y to the temperature driver. The
-  owner's PC is not offered to cloud sessions; runs come as zips.
+- **Proven on the owner's PC (2026-12-01):** the temperature driver with
+  Memory Integrity on (installed, read the CPU at 46.5-54 C, removed; a
+  leftover from an earlier capture was removed too), nvidia-smi, the 360 Hz
+  setting. Still untried there: anti-cheat games with the driver, and
+  where the stutter starts between a 60 fps cap and uncapped (~176 fps).
+  The owner's PC is not offered to cloud sessions; runs come as zips.
 - The release zip itself has never run on a real PC (both real runs used a
   git copy), and no `collector-v*` tag has been pushed (the release
   workflow passed a manual dry run on 2026-11-24).
@@ -320,7 +326,6 @@ gap at 0:41 a loading screen?
 - The first real run's findings (disk retry on "Disk 3", 0x9F blue screen,
   25 October) fit the owner's answers (USB-C drive, crash at shutdown) but
   the owner has not re-attached that zip to make it a labelled case.
-- Anti-cheat games are untested with the temperature driver.
 - The LED model needs real photos; the frame-time model needs more real
   cases than the one so far.
 - PostgreSQL 19 (Dependabot #21, done 2026-12-01 at the owner's word): new
