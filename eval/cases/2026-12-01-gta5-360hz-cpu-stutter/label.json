@@ -1,0 +1,14 @@
+{
+  "expected": [
+    "performance.stutter"
+  ],
+  "must_not": [
+    "display.refresh_below_max"
+  ],
+  "description": "Owner's PC, GTA V, 5-minute capture, not as administrator (no CPU temperature). Monitor now at 360 Hz (owner set it, 2026-12-01) so the refresh warning must not fire. Stutter is real by the numbers (1% low 28 FPS against 176 FPS average, 42 frames of 100 ms to 1.5 s); in nearly all of them the game's CPU work stalled while the GPU waited. The owner thinks the game's settings may be the cause and will try to smooth it out. The 2.2 s gap at 0:41 with the game in front is not labelled: whether it was a loading screen is not known.",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V, 5-minute capture, not as administrator (no CPU temperature). Monitor now at 360 Hz (owner set it, 2026-12-01) so the refresh warning must not fire. Stutter is real by the numbers (1% low 28 FPS against 176 FPS average, 42 frames of 100 ms to 1.5 s); in nearly all of them the game's CPU work stalled while the GPU waited. The owner thinks the game's settings may be the cause and will try to smooth it out. The 2.2 s gap at 0:41 with the game in front is not labelled: whether it was a loading screen is not known.",
+  "source": "owner-pc",
+  "added": "2026-12-01",
+  "run_zip_sha256": "b38fb5c0540b09362112cc5f52a58c00e470aca183730c5644b13d10e32c0868"
+}

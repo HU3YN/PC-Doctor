@@ -1,0 +1,103 @@
+{
+    "os":  {
+               "caption":  "Microsoft Windows 11 Pro",
+               "version":  "10.0.26200",
+               "build":  "26200",
+               "architecture":  "64-bit",
+               "last_boot":  "2026-11-11T13:30:38Z",
+               "uptime_hours":  477
+           },
+    "system":  {
+                   "manufacturer":  "ASUS",
+                   "model":  "System Product Name",
+                   "type":  "desktop"
+               },
+    "cpu":  [
+                {
+                    "name":  "AMD Ryzen 7 9800X3D 8-Core Processor",
+                    "manufacturer":  "AuthenticAMD",
+                    "cores":  8,
+                    "threads":  16,
+                    "max_clock_mhz":  4700
+                }
+            ],
+    "gpu":  [
+                {
+                    "name":  "NVIDIA GeForce RTX 5080",
+                    "driver_version":  "32.0.16.1714",
+                    "driver_date":  "2026-09-17T00:00:00Z",
+                    "vram_bytes":  17094934528,
+                    "resolution":  "2560x1440",
+                    "refresh_hz":  359
+                },
+                {
+                    "name":  "AMD Radeon(TM) Graphics",
+                    "driver_version":  "32.0.21045.16010",
+                    "driver_date":  "2026-10-16T00:00:00Z",
+                    "vram_bytes":  536870912,
+                    "resolution":  null,
+                    "refresh_hz":  null
+                }
+            ],
+    "displays":  [
+                     {
+                         "adapter":  "NVIDIA GeForce RTX 5080",
+                         "resolution":  "2560x1440",
+                         "refresh_hz":  360,
+                         "max_refresh_hz_at_resolution":  360,
+                         "max_refresh_hz":  360,
+                         "monitor":  "XG27ACDNG",
+                         "monitor_max_refresh_hz":  75
+                     },
+                     {
+                         "adapter":  "NVIDIA GeForce RTX 5080",
+                         "resolution":  "3840x2160",
+                         "refresh_hz":  60,
+                         "max_refresh_hz_at_resolution":  60,
+                         "max_refresh_hz":  75,
+                         "monitor":  "Smart M80C",
+                         "monitor_max_refresh_hz":  75
+                     }
+                 ],
+    "memory":  {
+                   "total_bytes":  34359738368,
+                   "slots_total":  4,
+                   "modules":  [
+                                   {
+                                       "slot":  "DIMM 1",
+                                       "capacity_bytes":  17179869184,
+                                       "speed_mhz":  4800,
+                                       "configured_speed_mhz":  6000,
+                                       "manufacturer":  "Corsair",
+                                       "part_number":  "CMH32GX5M2M6000Z36",
+                                       "type":  "DDR5",
+                                       "form_factor":  "DIMM",
+                                       "bank":  "P0 CHANNEL A"
+                                   },
+                                   {
+                                       "slot":  "DIMM 1",
+                                       "capacity_bytes":  17179869184,
+                                       "speed_mhz":  4800,
+                                       "configured_speed_mhz":  6000,
+                                       "manufacturer":  "Corsair",
+                                       "part_number":  "CMH32GX5M2M6000Z36",
+                                       "type":  "DDR5",
+                                       "form_factor":  "DIMM",
+                                       "bank":  "P0 CHANNEL B"
+                                   }
+                               ]
+               },
+    "motherboard":  {
+                        "manufacturer":  "ASUSTeK COMPUTER INC.",
+                        "product":  "TUF GAMING B650-E WIFI",
+                        "version":  "Rev 1.xx"
+                    },
+    "bios":  {
+                 "vendor":  "American Megatrends Inc.",
+                 "version":  "3602",
+                 "release_date":  "2025-11-13T00:00:00Z"
+             },
+    "power_plan":  "Balanced",
+    "power_plan_guid":  "381b4222-f694-41f0-9685-ff5bb260df2e",
+    "battery":  null
+}

@@ -1,0 +1,71 @@
+{
+    "schema_version":  1,
+    "run_id":  "ab61b988-fe81-4aef-ab1f-e7633c89cac2",
+    "collector":  {
+                      "name":  "pcdoctor-collector-ps",
+                      "version":  "0.1.0",
+                      "powershell":  "5.1.26100.9818"
+                  },
+    "started_at":  "2026-12-01T10:27:49Z",
+    "finished_at":  "2026-12-01T10:33:12Z",
+    "mode":  "capture",
+    "label":  "\u003ccomputer\u003e",
+    "capture":  {
+                    "requested_seconds":  300,
+                    "actual_seconds":  300,
+                    "target_process":  "GTA5.exe",
+                    "load_at_start":  {
+                                          "busy":  true,
+                                          "gpu_load_pct":  66,
+                                          "cpu_load_pct":  36,
+                                          "drawing_process":  "GTA5.exe",
+                                          "drawing_3d_pct":  75,
+                                          "waited_seconds":  0
+                                      },
+                    "presentmon":  {
+                                       "used":  true,
+                                       "version":  "2.6.0",
+                                       "file":  "presentmon.csv",
+                                       "exit_code":  0,
+                                       "frames":  52390,
+                                       "other_processes_removed":  2
+                                   },
+                    "foreground":  {
+                                       "samples_known":  300,
+                                       "samples_game_foreground":  300
+                                   },
+                    "temperature_driver":  null,
+                    "overhead":  {
+                                     "seconds":  300,
+                                     "logical_processors":  16,
+                                     "collector":  {
+                                                       "cpu_seconds":  4.86,
+                                                       "avg_core_pct":  1.62,
+                                                       "avg_total_pct":  0.1,
+                                                       "peak_working_set_mb":  250.19
+                                                   },
+                                     "presentmon":  {
+                                                        "cpu_seconds":  2.62,
+                                                        "avg_core_pct":  0.88,
+                                                        "avg_total_pct":  0.05,
+                                                        "peak_working_set_mb":  null
+                                                    },
+                                     "temperature_reader":  null,
+                                     "total_avg_total_pct":  0.15
+                                 },
+                    "sensors":  {
+                                    "source":  "windows+nvidia-smi",
+                                    "interval_seconds":  1,
+                                    "file":  "sensors.csv",
+                                    "samples":  300
+                                }
+                },
+    "event_window_days":  30,
+    "is_admin":  false,
+    "warnings":  [
+                     "Not running as administrator: disk wear and temperature counters and frame times may be unavailable. Start PCDoctor.cmd instead to be asked for administrator rights.",
+                     "Disk wear, temperature and error counters could not be read (this needs administrator rights).",
+                     "PresentMon needs administrator rights to record frame times; it may record nothing.",
+                     "There is no CPU temperature in this run: reading it needs administrator rights: start PCDoctor.cmd and allow them. LibreHardwareMonitor with Options \u003e Remote Web Server \u003e Run also works."
+                 ]
+}

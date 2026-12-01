@@ -1,0 +1,21 @@
+02:27:39  WARNING: Not running as administrator: disk wear and temperature counters and frame times may be unavailable. Start PCDoctor.cmd instead to be asked for administrator rights.
+02:27:49  Reading PC specs ...
+02:27:51  Reading hardware events from the last 30 days ...
+02:27:52  Reading disk health ...
+02:27:54  WARNING: Disk wear, temperature and error counters could not be read (this needs administrator rights).
+02:27:54  WARNING: PresentMon needs administrator rights to record frame times; it may record nothing.
+GPU temperature cross-check: nvidia-smi 43.0 C; Windows adapter counters 43.0 C, 43.2 C
+02:27:57  WARNING: There is no CPU temperature in this run: reading it needs administrator rights: start PCDoctor.cmd and allow them. LibreHardwareMonitor with Options > Remote Web Server > Run also works.
+02:28:11  Under load (a program drawing, GPU 66%, CPU 36%): capturing.
+02:28:11  Frame times: PresentMon 2.6.0
+02:28:11  Capturing for 300 seconds ...
+02:33:11  Waiting for PresentMon to finish ...
+PresentMon: Started recording.
+PresentMon: Stopped recording.
+PresentMon: warning: PresentMon requires elevated privilege in order to query processes that are
+PresentMon: short-running or started on another account.  Without it, those processes will
+PresentMon: be listed as '<unknown>' and they can't be targeted by --process_name nor trigger
+PresentMon: --terminate_on_proc_exit.
+02:33:12  Frame times: 52390 frames from GTA5.exe
+02:33:12  PC Doctor itself used about 0.15% of the CPU during the capture.
+PC Doctor itself used about 0.15% of the CPU during the capture.
