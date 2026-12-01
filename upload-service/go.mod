@@ -7,7 +7,7 @@ toolchain go1.26.11
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/prometheus/client_golang v1.25.0
-	github.com/redis/go-redis/v9 v9.24.0
+	github.com/redis/go-redis/v9 v9.24.1
 )
 
 require (
