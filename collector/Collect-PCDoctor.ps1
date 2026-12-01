@@ -409,17 +409,30 @@ if ($Mode -eq 'Capture') {
         Write-Host "`r  Capturing ...          "
     }
 
+    # With LibreHardwareMonitor, the columns it left empty that Windows can
+    # give are filled from Windows' counters for the same second. The main one
+    # is cpu_perf_pct (CPU speed relative to rated speed, used by the
+    # throttling checks): LibreHardwareMonitor has no such sensor, so it was
+    # empty in every driver capture until 2026-12-01. Only the one _Total
+    # processor counter is read, and only when a column it gives is empty.
+    # How many samples took each column from Windows goes to the log.
+    $windowsFilled = @{}
+    $readSample = {
+        $lhmSample = $null
+        if ($sensorSource -eq 'librehardwaremonitor') {
+            $lhmSample = ConvertTo-PCDoctorSample -Sensors (Get-PCDoctorLhmSensors -Url $LhmUrl) -GpuPrefix $gpuPrefix
+        } elseif ($sensorSource -eq 'librehardwaremonitorlib') {
+            $lhmSample = ConvertTo-PCDoctorSample -Sensors (Get-PCDoctorLhmReaderSensors -Reader $lhmReader) -GpuPrefix $gpuPrefix
+        } else {
+            return (Get-PCDoctorWindowsSample -NvidiaSmi $nvidiaSmi)
+        }
+        if (-not (Test-PCDoctorSampleNeeds -Sample $lhmSample -Columns (Get-PCDoctorWindowsCpuColumns))) { return $lhmSample }
+        $merge = Merge-PCDoctorSample -Sample $lhmSample -Fallback (Get-PCDoctorWindowsCpuReading)
+        foreach ($column in $merge.FilledFrom) { $windowsFilled[$column] = 1 + [int]$windowsFilled[$column] }
+        return $merge.Sample
+    }
     # Is anything running? Checked now, not after the capture: the first real
     # capture of this project recorded five minutes of an idle desktop.
-    $readSample = {
-        if ($sensorSource -eq 'librehardwaremonitor') {
-            ConvertTo-PCDoctorSample -Sensors (Get-PCDoctorLhmSensors -Url $LhmUrl) -GpuPrefix $gpuPrefix
-        } elseif ($sensorSource -eq 'librehardwaremonitorlib') {
-            ConvertTo-PCDoctorSample -Sensors (Get-PCDoctorLhmReaderSensors -Reader $lhmReader) -GpuPrefix $gpuPrefix
-        } else {
-            Get-PCDoctorWindowsSample -NvidiaSmi $nvidiaSmi
-        }
-    }
     $loadSamples = New-Object System.Collections.Generic.List[object]
     $drawingReadings = New-Object System.Collections.Generic.List[object]
     foreach ($i in 1..3) { $loadSamples.Add((& $readSample)); $drawingReadings.Add((Get-PCDoctorDrawingProcess)); Start-Sleep -Milliseconds 700 }
@@ -502,6 +515,7 @@ if ($Mode -eq 'Capture') {
     $selfStart = Get-PCDoctorProcessUsage -Process $selfProcess
     $lhmStart = $(if ($lhmReader) { Get-PCDoctorProcessUsage -Process $lhmReader.Process } else { $null })
     $null = Get-PCDoctorForegroundProcessId   # compiles the helper before the clock starts
+    $windowsFilled.Clear()   # count only the captured samples, not the load check's
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $tick = 0
     while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
@@ -523,6 +537,10 @@ if ($Mode -eq 'Capture') {
     $lhmEnd = $(if ($lhmReader) { Get-PCDoctorProcessUsage -Process $lhmReader.Process } else { $null })
     if ($interactive) { Write-Progress -Activity 'PC Doctor capture' -Completed }
     $sampleCount = $rows.Count
+    if ($windowsFilled.Count -gt 0) {
+        $log.Add('Columns filled from Windows counters where the sensors gave none: ' +
+            (@($windowsFilled.Keys | Sort-Object | ForEach-Object { '{0} ({1} of {2} samples)' -f $_, $windowsFilled[$_], $sampleCount }) -join ', '))
+    }
     # Written now, with game_foreground still empty, so the sensors are kept
     # even if the run is stopped while PresentMon finishes; rewritten below
     # once the game is known.

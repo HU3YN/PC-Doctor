@@ -1125,6 +1125,90 @@ function Get-PCDoctorNvidiaSmiReport {
     return @($lines)
 }
 
+function ConvertFrom-PCDoctorProcessorInfo {
+    # Windows' "Processor Information" counters (instances of
+    # Win32_PerfFormattedData_Counters_ProcessorInformation) -> the CPU columns
+    # of sensors.csv: load, speed relative to rated speed, clock, and the
+    # busiest core. Pure, so it is tested without hardware. Given only the
+    # _Total instance, the busiest core stays empty.
+    param([object[]]$Items)
+    $cpu = @{ cpu_load_pct = $null; cpu_perf_pct = $null; cpu_clock_mhz = $null; cpu_core_max_load_pct = $null }
+    $coreMax = $null
+    foreach ($item in @($Items)) {
+        if ($null -eq $item) { continue }
+        $load = $null
+        if ($null -ne $item.PercentProcessorUtility) { $load = [double]$item.PercentProcessorUtility }
+        elseif ($null -ne $item.PercentProcessorTime) { $load = [double]$item.PercentProcessorTime }
+        if ($null -ne $load) { $load = [math]::Min(100.0, $load) }
+        if ($item.Name -eq '_Total') {
+            $cpu['cpu_load_pct'] = $load
+            if ($null -ne $item.PercentProcessorPerformance -and [double]$item.PercentProcessorPerformance -gt 0) {
+                $cpu['cpu_perf_pct'] = [double]$item.PercentProcessorPerformance
+            }
+            $frequency = $null
+            try { $frequency = $item.ActualFrequency } catch { }
+            if ($null -ne $frequency -and [double]$frequency -gt 0) { $cpu['cpu_clock_mhz'] = [double]$frequency }
+        } elseif ($item.Name -notmatch '_Total$' -and $null -ne $load) {
+            if ($null -eq $coreMax -or $load -gt $coreMax) { $coreMax = $load }
+        }
+    }
+    $cpu['cpu_core_max_load_pct'] = $coreMax
+    return $cpu
+}
+
+# The columns Get-PCDoctorWindowsCpuReading can give. Everything else a
+# LibreHardwareMonitor sample lacks (the GPU hot spot, for one) Windows has no
+# counter for, or only a slower one.
+$script:WindowsCpuColumns = @('cpu_load_pct', 'cpu_perf_pct', 'cpu_clock_mhz')
+function Get-PCDoctorWindowsCpuColumns { , $script:WindowsCpuColumns }
+
+function Get-PCDoctorWindowsCpuReading {
+    # The cheap per-second Windows reading used next to LibreHardwareMonitor:
+    # only the _Total instance of the same "Processor Information" class the
+    # Windows-only path reads (one object, not one per core), and nothing
+    # else - no memory, GPU or nvidia-smi query. Gives the CPU speed relative
+    # to its rated speed ("% Processor Performance"), which LibreHardwareMonitor
+    # has no sensor for, plus load and clock as a fallback.
+    $items = Get-PCDoctorCim -ClassName 'Win32_PerfFormattedData_Counters_ProcessorInformation' -Filter "Name = '_Total'"
+    $cpu = ConvertFrom-PCDoctorProcessorInfo -Items $items
+    $reading = @{}
+    foreach ($column in $script:WindowsCpuColumns) { $reading[$column] = $cpu[$column] }
+    return $reading
+}
+
+function Test-PCDoctorSampleNeeds {
+    # True when the sample leaves at least one of $Columns empty, so a
+    # fallback reading is worth taking. A missing sample needs everything.
+    param([hashtable]$Sample, [string[]]$Columns)
+    if ($null -eq $Sample) { return $true }
+    foreach ($column in @($Columns)) {
+        if (-not $Sample.ContainsKey($column) -or $null -eq $Sample[$column]) { return $true }
+    }
+    return $false
+}
+
+function Merge-PCDoctorSample {
+    # One sensors.csv row from two readings of the same second: every value
+    # $Sample has is kept as it is, and only its empty columns are filled from
+    # $Fallback. Used to add Windows' counters to LibreHardwareMonitor's
+    # sensors without ever replacing one of LibreHardwareMonitor's readings.
+    # Returns a new hashtable with every sensors.csv column; FilledFrom lists
+    # the columns that came from $Fallback (for the log).
+    param([hashtable]$Sample, [hashtable]$Fallback)
+    $merged = @{}
+    $filled = New-Object System.Collections.Generic.List[string]
+    foreach ($column in $script:SensorColumns) {
+        $value = $null
+        if ($Sample -and $Sample.ContainsKey($column)) { $value = $Sample[$column] }
+        if ($null -eq $value -and $Fallback -and $Fallback.ContainsKey($column) -and $null -ne $Fallback[$column]) {
+            $value = $Fallback[$column]
+            $filled.Add($column)
+        }
+        $merged[$column] = $value
+    }
+    return @{ Sample = $merged; FilledFrom = $filled.ToArray() }
+}
+
 function Get-PCDoctorWindowsSample {
     # Readings Windows can give without any extra tool: CPU load and speed, RAM
     # use, GPU load, and on AMD and Intel cards the GPU temperature (and fan)
@@ -1138,25 +1222,8 @@ function Get-PCDoctorWindowsSample {
     foreach ($column in $script:SensorColumns) { $sample[$column] = $null }
 
     $processors = Get-PCDoctorCim -ClassName 'Win32_PerfFormattedData_Counters_ProcessorInformation'
-    $coreMax = $null
-    foreach ($item in $processors) {
-        $load = $null
-        if ($null -ne $item.PercentProcessorUtility) { $load = [double]$item.PercentProcessorUtility }
-        elseif ($null -ne $item.PercentProcessorTime) { $load = [double]$item.PercentProcessorTime }
-        if ($null -ne $load) { $load = [math]::Min(100.0, $load) }
-        if ($item.Name -eq '_Total') {
-            $sample['cpu_load_pct'] = $load
-            if ($null -ne $item.PercentProcessorPerformance -and [double]$item.PercentProcessorPerformance -gt 0) {
-                $sample['cpu_perf_pct'] = [double]$item.PercentProcessorPerformance
-            }
-            $frequency = $null
-            try { $frequency = $item.ActualFrequency } catch { }
-            if ($null -ne $frequency -and [double]$frequency -gt 0) { $sample['cpu_clock_mhz'] = [double]$frequency }
-        } elseif ($item.Name -notmatch '_Total$' -and $null -ne $load) {
-            if ($null -eq $coreMax -or $load -gt $coreMax) { $coreMax = $load }
-        }
-    }
-    $sample['cpu_core_max_load_pct'] = $coreMax
+    $cpu = ConvertFrom-PCDoctorProcessorInfo -Items $processors
+    foreach ($column in @($cpu.Keys)) { $sample[$column] = $cpu[$column] }
 
     $os = (Get-PCDoctorCim -ClassName 'Win32_OperatingSystem') | Select-Object -First 1
     if ($os -and $os.TotalVisibleMemorySize -gt 0) {

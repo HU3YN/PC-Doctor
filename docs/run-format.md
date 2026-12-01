@@ -75,7 +75,11 @@ means the same as `null`.
 ## sensors.csv columns
 
 `cpu_temp_c`, `cpu_load_pct`, `cpu_core_max_load_pct`, `cpu_clock_mhz`,
-`cpu_perf_pct` (speed relative to rated speed, from Windows), `cpu_power_w`,
+`cpu_perf_pct` (speed relative to rated speed, from Windows' "% Processor
+Performance" counter whatever `sensors.source` is; with a LibreHardwareMonitor
+source it was empty before 2026-12-01, and since then any of `cpu_load_pct`,
+`cpu_perf_pct` and `cpu_clock_mhz` that LibreHardwareMonitor left empty is
+filled from Windows' counters for the same second), `cpu_power_w`,
 `gpu_temp_c`, `gpu_hotspot_c`, `gpu_load_pct`, `gpu_clock_mhz`, `gpu_power_w`,
 `gpu_fan_rpm`, `gpu_vram_used_pct`, `ram_used_pct`, then, always last,
 `game_foreground` (added 2026-11-30): `1` if the captured game

@@ -431,6 +431,99 @@ Describe 'LibreHardwareMonitor mapping' {
     }
 }
 
+Describe 'Windows counters next to LibreHardwareMonitor' {
+    BeforeAll {
+        function script:Cpu($name, $utility, $perf, $frequency) {
+            [pscustomobject]@{ Name = $name; PercentProcessorUtility = $utility; PercentProcessorTime = $null; PercentProcessorPerformance = $perf; ActualFrequency = $frequency }
+        }
+    }
+
+    It 'reads load, speed relative to rated speed, clock and the busiest core from the processor counters' {
+        $cpu = ConvertFrom-PCDoctorProcessorInfo -Items @(
+            Cpu '_Total' 130.0 112.5 5225
+            Cpu '0,_Total' 120.0 112.5 5225
+            Cpu '0,0' 40.0 112.5 5225
+            Cpu '0,1' 91.0 112.5 5225
+        )
+        $cpu['cpu_load_pct'] | Should -Be 100          # utility above 100 is capped
+        $cpu['cpu_perf_pct'] | Should -Be 112.5
+        $cpu['cpu_clock_mhz'] | Should -Be 5225
+        $cpu['cpu_core_max_load_pct'] | Should -Be 91  # per-group totals are not cores
+    }
+
+    It 'leaves a zero speed or clock empty and copes with no counters' {
+        $cpu = ConvertFrom-PCDoctorProcessorInfo -Items @(Cpu '_Total' 20.0 0 0)
+        $cpu['cpu_load_pct'] | Should -Be 20
+        $cpu['cpu_perf_pct'] | Should -BeNullOrEmpty
+        $cpu['cpu_clock_mhz'] | Should -BeNullOrEmpty
+        $cpu['cpu_core_max_load_pct'] | Should -BeNullOrEmpty
+        $none = ConvertFrom-PCDoctorProcessorInfo -Items @()
+        @($none.Values | Where-Object { $null -ne $_ }).Count | Should -Be 0
+    }
+
+    It 'fills cpu_perf_pct into a LibreHardwareMonitor sample and keeps every LibreHardwareMonitor reading' {
+        # The shape of the owner's driver capture of 2026-12-01: everything but
+        # cpu_perf_pct and the GPU hot spot came from LibreHardwareMonitor.
+        $lhm = ConvertTo-PCDoctorSample -Sensors @(
+            New-Sensor '/intelcpu/0/temperature/8' 'Temperature' 'CPU Package' 49.6
+            New-Sensor '/intelcpu/0/load/0' 'Load' 'CPU Total' 17.8
+            New-Sensor '/intelcpu/0/clock/1' 'Clock' 'P-Core #1' 5225.0
+            New-Sensor '/ram/load/0' 'Load' 'Memory' 86.0
+        )
+        $lhm['cpu_perf_pct'] | Should -BeNullOrEmpty
+        Test-PCDoctorSampleNeeds -Sample $lhm -Columns (Get-PCDoctorWindowsCpuColumns) | Should -BeTrue
+        $windows = @{ cpu_load_pct = 25.0; cpu_perf_pct = 104.5; cpu_clock_mhz = 4000.0 }
+        $merge = Merge-PCDoctorSample -Sample $lhm -Fallback $windows
+        $merge.Sample['cpu_perf_pct'] | Should -Be 104.5
+        $merge.Sample['cpu_load_pct'] | Should -Be 17.8     # LibreHardwareMonitor's, not Windows'
+        $merge.Sample['cpu_clock_mhz'] | Should -Be 5225
+        $merge.Sample['cpu_temp_c'] | Should -Be 49.6
+        $merge.Sample['ram_used_pct'] | Should -Be 86
+        $merge.Sample['gpu_hotspot_c'] | Should -BeNullOrEmpty
+        (@($merge.FilledFrom) -join ',') | Should -Be 'cpu_perf_pct'
+        $merge.Sample.Keys.Count | Should -Be (Get-PCDoctorSensorColumns).Count
+        # The row writes the merged value in the cpu_perf_pct column.
+        $row = Format-PCDoctorSensorRow -ElapsedSeconds 1 -Sample $merge.Sample
+        $header = (Get-PCDoctorSensorHeader).Split(',')
+        $row.Split(',')[[array]::IndexOf($header, 'cpu_perf_pct')] | Should -Be '104.5'
+    }
+
+    It 'fills CPU columns LibreHardwareMonitor could not read at all' {
+        $empty = ConvertTo-PCDoctorSample -Sensors @()
+        $merge = Merge-PCDoctorSample -Sample $empty -Fallback @{ cpu_load_pct = 25.0; cpu_perf_pct = 98.0; cpu_clock_mhz = $null }
+        $merge.Sample['cpu_load_pct'] | Should -Be 25
+        $merge.Sample['cpu_perf_pct'] | Should -Be 98
+        $merge.Sample['cpu_clock_mhz'] | Should -BeNullOrEmpty
+        (@($merge.FilledFrom | Sort-Object) -join ',') | Should -Be 'cpu_load_pct,cpu_perf_pct'
+    }
+
+    It 'survives a missing Windows reading or a missing sample' {
+        $lhm = @{ cpu_temp_c = 60.0 }
+        $merge = Merge-PCDoctorSample -Sample $lhm -Fallback $null
+        $merge.Sample['cpu_temp_c'] | Should -Be 60
+        $merge.Sample['cpu_perf_pct'] | Should -BeNullOrEmpty
+        @($merge.FilledFrom).Count | Should -Be 0
+        $only = Merge-PCDoctorSample -Sample $null -Fallback @{ cpu_perf_pct = 100.0 }
+        $only.Sample['cpu_perf_pct'] | Should -Be 100
+    }
+
+    It 'asks Windows only when a column it can give is empty' {
+        $full = @{ cpu_load_pct = 1.0; cpu_perf_pct = 2.0; cpu_clock_mhz = 3.0 }
+        Test-PCDoctorSampleNeeds -Sample $full -Columns (Get-PCDoctorWindowsCpuColumns) | Should -BeFalse
+        Test-PCDoctorSampleNeeds -Sample @{ cpu_load_pct = 1.0 } -Columns (Get-PCDoctorWindowsCpuColumns) | Should -BeTrue
+        Test-PCDoctorSampleNeeds -Sample $null -Columns @('cpu_perf_pct') | Should -BeTrue
+        (Get-PCDoctorWindowsCpuColumns) | Should -Contain 'cpu_perf_pct'
+        foreach ($column in (Get-PCDoctorWindowsCpuColumns)) { (Get-PCDoctorSensorColumns) | Should -Contain $column }
+    }
+
+    It 'reads the _Total processor counter on this PC' {
+        $reading = Get-PCDoctorWindowsCpuReading
+        (@($reading.Keys | Sort-Object) -join ',') | Should -Be 'cpu_clock_mhz,cpu_load_pct,cpu_perf_pct'
+        $reading['cpu_load_pct'] | Should -Not -BeNullOrEmpty
+        if ($null -ne $reading['cpu_perf_pct']) { $reading['cpu_perf_pct'] | Should -BeGreaterThan 0 }
+    }
+}
+
 Describe 'sensors.csv rows' {
     It 'uses the fixed column order and a dot for decimals' {
         $sample = @{}
