@@ -102,6 +102,26 @@ The GPU temperature came from Windows' own adapter counters, so on this
 NVIDIA card that source works; it could not be compared with nvidia-smi in
 this run.
 
+### Fourth real run: GTA V at 360 Hz (2026-12-01)
+
+Same PC, PowerShell collector 0.1.0 (Windows PowerShell 5.1), a 300 s capture
+with GTA V running and the XG27ACDNG now set to 360 Hz. **Not as
+administrator** (the run says `is_admin: false`; how the collector was started
+is not recorded), so the temperature driver was not offered: there is still
+no CPU temperature from real hardware, and disk wear and temperature were not
+read. Windows had been running for 477 hours (about 20 days) without a restart.
+
+| Check | Result |
+|---|---|
+| Monitor | XG27ACDNG at 360 Hz at 2560x1440 (Windows offers 360 Hz) - the setting took; "Screen refresh rate" passed. The second screen (Samsung M80C) ran at 60 Hz at 3840x2160, its maximum offered there. The monitor's listed modes from WMI still stop at 75 Hz, so that number is wrong for this screen (being fixed: not used when Windows offers more) |
+| nvidia-smi | Accepted and used. GPU temperature cross-check at the start: nvidia-smi 43.0 C, Windows' adapter counters (D3DKMT) 43.0 C and 43.2 C - the two sources agree on this RTX 5080 |
+| Frames | 52,390 frames from GTA5.exe over the whole 300 s, all "Hardware: Independent Flip", vsync off (sync interval 0, tearing allowed). Median frame time 5.34 ms (187 fps), 99th percentile 15.8 ms, 99.9th 17.4 ms. 42 frames of 100 ms to 1.5 s, spread over the whole run in short bursts (for example at 78.7, 80.7, 82.5 and 84.6 s), and one gap of 2.16 s ending at 42.6 s with the game in front |
+| Where the long frames came from | In the hitch frames PresentMon's CPU-busy time was about the whole frame (median 100% of it) while the GPU was busy about 5 ms and waiting the rest: the game's own CPU work stalled, not the graphics card. Their timing was not tied to the collector's once-a-second sensor reads (phase concentration 0.16 over 42 hitches, against 0.04 for normal frames - not significant), so there is no sign that the collector's nvidia-smi calls caused them |
+| Sensors | GPU load median 85% (max 98%), GPU temperature 44-68 C, CPU load median 41%, busiest core median 68% (max 100%), CPU clock 5,133-5,240 MHz, video memory 33-49%, RAM 85-87% of 32 GB in use for the whole run. The game had the foreground for all 300 one-second samples |
+| Event log | No hardware events in the last 30 days |
+| Collector overhead | 0.15% of the whole CPU (16 logical processors) over 300 s: the collector 4.9 CPU-seconds (peak working set 250 MB), PresentMon 2.6 CPU-seconds |
+| Analyzer (rules 2026.11.6) | Two warnings: stutter ("1% low is 28 FPS against 176 FPS average", 46 spikes, 37 of 100 ms or more, worst 504 ms) and one likely freeze with the game on screen (2.2 s at 0:41). 23 checks passed, 7 had no data (CPU temperature and throttling, SSD wear, drive temperature, Memory Diagnostic, battery, GPU throttling). The stutter is real by the numbers; its cause is not known yet. Most likely the game building shaders or streaming new areas (DirectX 12), or something else on the PC using the CPU or disk at those moments. The owner can tell by playing the same stretch twice |
+
 ### Frame-time model on the first real capture (2026-11-30)
 
 The model in `ml/frames` (trained on synthetic data only: 600 series, 8
