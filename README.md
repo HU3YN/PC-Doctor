@@ -48,9 +48,9 @@ account yet - [what is verified](docs/results.md) and
    same stop code, same kind of fault, same parts, similar wording - the
    earlier job shows up with its fix, under "You have seen this before".
 
-There is also a **Look up** page: type a stop code (`0x124`) or describe a
-problem ("restarts under load") to get what it means, where to look first, and
-your own earlier cases.
+There is also a **Look up a stop code** page (under **Tools** for the
+master): type a stop code (`0x124`) or describe a problem ("restarts under
+load") to get what it means, where to look first, and your own earlier cases.
 
 ## Who sees what
 
@@ -74,7 +74,7 @@ There are three kinds of visitor.
 | **Starts Windows and has a network** | Open the PC Doctor address in its browser, download the collector, run it. It uploads the result and opens the private diagnosis link. No sign-in. |
 | **Starts Windows, no network** | Run the collector from a USB stick. The result is saved on the stick; drop the zip on the **Runs** page later. |
 | **Will not start** | On the master, open **Photos** and show the QR code. Scan it with a phone and snap the error screen, the motherboard LEDs or the damaged part. The photo lands in the master's inbox within seconds, with any stop code already read and matched to earlier jobs. No app or sign-in on the phone. |
-| **Shows nothing at all** | **Won't start** has a checklist for each symptom (dead, debug LED on DRAM, beeps, ...). |
+| **Shows nothing at all** | **Won't start** (under **Tools** for the master) has a checklist for each symptom (dead, debug LED on DRAM, beeps, ...). |
 
 Every route ends the same way for the master: **Log this job**. The work log
 is the memory: next time the same stop code, part or symptom turns up, the
@@ -84,7 +84,7 @@ earlier job and its fix are shown first.
 
 With an Anthropic API key set (`ANTHROPIC_API_KEY` in `.env`), two buttons
 appear for the master: **Describe with AI** on a photo (reads debug LEDs,
-code displays and visible damage that plain OCR cannot) and **Draft the rest
+code displays and visible damage that plain OCR cannot) and **Fill empty fields
 with AI** on the job form. It runs only when pressed, fills only empty fields,
 is told never to invent a cause or fix, and its output is a draft to check.
 What you ask it about is sent to Anthropic. Without a key, everything else
@@ -145,9 +145,10 @@ through it.
 
 ### Watching a capture live
 
-On the master, **Live** starts a session and shows an address. Give it to the
-Rust capture collector (`--live-url`) and the page draws frame times and
-temperatures while the game runs. The finished run is uploaded as usual.
+On the master, **Tools > Live capture** starts a session and shows an
+address. Give it to the Rust capture collector (`--live-url`) and the page
+draws frame times and temperatures while the game runs. The finished run is
+uploaded as usual.
 
 ### By hand
 
@@ -160,7 +161,7 @@ docker compose down
 ```
 
 Data stays in Docker volumes between restarts (`docker compose down -v`
-deletes it - use **Work log > Backup** first). Without Docker, see
+deletes it - use **Work log > Back up (.json)** first). Without Docker, see
 [`api/README.md`](api/README.md) and [`web/README.md`](web/README.md).
 
 **PostgreSQL 16 to 19 (December 2026).** The database moved to PostgreSQL 19

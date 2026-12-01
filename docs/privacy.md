@@ -192,6 +192,17 @@ machine and the fix, never the customer. The form says so, and an entry that
 looks like it contains an email address, a phone number, a serial number or a
 customer's name is flagged with a warning. Your own job number is fine.
 
+## The copy left by the PostgreSQL upgrade
+
+The move from PostgreSQL 16 to 19 (December 2026) copies the database into a
+new volume and keeps the old one as a backup: the `pgdata` Docker volume, or
+the `pgdata` folder on the database volume in Kubernetes. That backup is a
+full copy of the database at the time of the upgrade - runs, work log,
+accounts and private links. Anything deleted in the dashboard afterwards is
+still in it. Once the upgraded database has everything, remove it: `docker
+volume rm <project>_pgdata` (README, "By hand"), or delete the folder on the
+Kubernetes volume.
+
 ## For shop machines (KT Electronics)
 
 - Ask the owner before running the collector on a shop or customer machine.

@@ -30,7 +30,7 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
 
 - Dashboard: http://localhost:8080 (as before)
 - Upload service: http://localhost:8090
-- Prometheus: http://localhost:9090 (Status > Targets should show three "UP")
+- Prometheus: http://localhost:9090 (Status > Target health should show three "UP")
 - Grafana: http://localhost:3000 - sign in as `admin` with your `GRAFANA_PASSWORD`, open the "PC Doctor" dashboard
 
 Send a run through the queue and open its private link:
@@ -161,7 +161,7 @@ then open http://localhost:3000.
 
 ### Before you rely on it
 
-- Back up: **Work log > Backup** in the dashboard, and `pg_dump` from the `db` pod.
+- Back up: **Work log > Back up (.json)** in the dashboard, and `pg_dump` from the `db` pod.
 - PostgreSQL 16 to 19 (December 2026): the `db` pod's `upgrade-from-16`
   container copies an existing PostgreSQL 16 database (the `pgdata` folder
   on the same volume) into PostgreSQL 19 once, and the database reports
