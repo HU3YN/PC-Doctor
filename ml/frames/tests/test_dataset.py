@@ -101,7 +101,7 @@ def test_capped_series_sit_on_one_refresh_interval_with_blips_under_the_line():
         assert np.all(s.base_ms == interval)
         assert any(abs(interval - 1000 / hz) / (1000 / hz) <= 0.016 for hz in ds.REFRESH_HZ)
         ratio = s.frame_ms / s.base_ms
-        assert ratio.max() <= 1.7 + 1e-9  # blips are 1.3-1.7x; jitter stays well below
+        assert ratio.max() <= 1.95 + 1e-9  # blips are 1.3-1.95x; jitter stays well below
         assert not ds.stutter_frames(s.frame_ms, s.base_ms).any()
     w = ds.to_windows(_series_of("capped_blips", 40, seed=21))
     assert w.positives == 0
@@ -119,8 +119,38 @@ def test_capped_stutter_frames_are_whole_intervals_over_the_line():
         k = s.frame_ms[stutter] / s.base_ms[stutter]
         np.testing.assert_allclose(k, np.floor(k), atol=0.031 * k.max())  # k * interval * (1..1.03)
         assert (s.frame_ms[stutter] - s.base_ms[stutter] >= ds.SPIKE_MIN_EXTRA_MS).all()
-        # Everything that is not a stutter frame stays under 1.7x.
-        assert (s.frame_ms[~stutter] / s.base_ms[~stutter]).max() <= 1.7 + 1e-9
+        # Everything that is not a stutter frame stays under 1.95x.
+        assert (s.frame_ms[~stutter] / s.base_ms[~stutter]).max() <= 1.95 + 1e-9
+
+
+def test_capped_blips_cover_the_real_60fps_capture():
+    """The 60 fps capture of 2026-12-01: 1.7-1.95x blips, up to 43 per window, smooth.
+
+    The generator must make blips that large and that dense, and still label
+    them smooth, or the model learns that such windows are stutter.
+    """
+    series = _series_of("capped_blips", 60, seed=24)
+    ratios = np.concatenate([s.frame_ms / s.base_ms for s in series])
+    assert ((ratios >= 1.8) & (ratios < 2.0)).sum() > 100
+    w = ds.to_windows(series)
+    assert w.positives == 0
+    blips_per_window = ((w.frames / np.median(w.frames, axis=1, keepdims=True)) >= 1.5).sum(axis=1)
+    assert blips_per_window.max() >= 30
+    assert (blips_per_window <= 2).any()  # sparse series still exist
+    # Long-short runs: a blip two frames after another blip.
+    long_ = ratios >= 1.3
+    assert (long_[:-2] & long_[2:]).sum() > 50
+
+
+def test_a_dense_60hz_window_just_under_2x_is_smooth():
+    """Hard negative from the real capture: many 29-32 ms frames at 60 fps, none 2x."""
+    base = np.full(ds.WINDOW, 1000 / 60)
+    frames = base.copy()
+    frames[5::12] = [29.8, 31.2, 32.5, 28.0] * (len(frames[5::12]) // 4) + [29.0] * (
+        len(frames[5::12]) % 4
+    )
+    frames[6::12] = 4.8
+    assert ds.window_label(frames, base) == 0
 
 
 def test_a_real_vsync_shape_is_labeled_like_the_repo_rule():

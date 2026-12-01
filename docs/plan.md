@@ -507,16 +507,24 @@ for load at the start. Left:
 ### Step 4 - Small follow-ups
 
 1. **Done 2026-12-01** (results.md, "Frame-time model on three real
-   captures"): the rule is right on all three real cases; the model calls
-   both smooth ones stutter. Next: in `ml/frames/dataset.py` make the smooth
-   capped play's blips wider (up to just under 2x) and denser (tens per 1,000
-   frames), keep capped stutter at 2x and over, add a hard-negative test, and
-   hold out a fourth smooth capped capture before scoring again. Training
-   needs the `pc-doctor` cloud environment (it allows download.pytorch.org);
-   the Default one does not.
-2. Decide with the owner whether one frame of exactly two refresh intervals
-   at a 60 fps cap (33.3 ms) is stutter: the definition says yes, the owner's
-   label for that run says smooth.
+   captures" and "... after the capped-blip fix"): smooth capped play in the
+   generator now has 1.3-1.95x blips, up to 90 per 1,000 frames, and
+   long-short runs. The model is now right on the 60 fps capture (0 of 35
+   windows) and still catches all 20 hitch windows; it still calls the 60 Hz
+   alt-tab capture stutter because of its 53 and 67 ms frames. Next: score
+   the next smooth capped capture (the 165 FPS run, if smooth) as the held-out
+   check. Training needs the `pc-doctor` cloud environment (it allows
+   download.pytorch.org); the Default one does not.
+2. Waiting on the owner: is a single 53-67 ms frame a "noticeable frame
+   drop"? Their labels say no (the 60 Hz alt-tab run is smooth); studies put
+   a just-noticeable spike at about 50-75 ms. A 75 ms floor on the label makes
+   all three cases right but is fitted to them (results.md). By the owner's
+   definition the one 33.3 ms frame at a 60 fps cap is not stutter; the
+   label (2x and 8 ms) still counts it, and the rule flags that one window.
+   Any floor between 34 and 50 ms would settle it.
+3. The model calls a capture "stutter" if any window is flagged; the rule
+   needs about 4 spikes a minute. Consider a per-capture rate for the model
+   too, so two isolated frames in five minutes do not decide the capture.
 
 ## Rules for the project
 

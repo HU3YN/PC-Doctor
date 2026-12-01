@@ -185,6 +185,37 @@ play, up to just under 2x, and a fourth smooth capped capture held out for the
 check, so the one real smooth case is not used up by tuning. The rule needs no
 change from this.
 
+### Frame-time model after the capped-blip fix (2026-12-01)
+
+The generator's smooth capped play now has blips of 1.3-1.95x (was 1.3-1.7x),
+0.5-90 per 1,000 frames (was 0.5-8), a make-up frame after about a third of
+them (was half), and long-short runs in some series. Two new tests cover the
+60 fps capture's shape. Retrained with the same settings (600 series, 8
+epochs, seed 1234; 20.3 s wall, 4 vCPU cloud container, CPU only, torch
+2.15.0+cpu); best epoch 4. Synthetic test set (a plumbing check): model 89 of
+89 caught, 1 of 361 false alarms; rule 89 of 89, 5 of 361. ONNX matches
+PyTorch (largest difference 3.8e-6).
+
+| Case (label) | Model before | Model after | Rule |
+|---|---|---|---|
+| GTA V at 60 Hz with alt-tabs (smooth) | Stutter (wrong), 3 of 28 windows | Stutter (wrong), 2 of 28: the windows with the 66.6 and 53.1 ms frames, which are stutter frames by the 2x definition | No stutter (right), 2 windows |
+| GTA V uncapped at 360 Hz (stutter) | Stutter (right), 20 of 20 hitch windows | Stutter (right), 20 of 20 hitch windows, 21 windows in all | Stutter (right), 24 windows |
+| GTA V at a 60 fps cap (smooth) | Stutter (wrong), 24 of 35 windows | No stutter (right), 0 of 35 | No stutter (right), 1 window |
+
+The 60 fps capture was the case the fix was made from, so this is not an
+independent check: it shows the blip pattern is now covered, not that the
+model is right on other capped games. The next smooth capped capture is that
+check. Three captures of one game on one PC, labels from the owner's account.
+
+Tried and not kept: a "noticeable" floor on the label (a stutter frame must
+also be at least N ms long). The owner defined stutter as a noticeable frame
+drop; published studies (read only as search summaries, not checked) put a
+just-noticeable single spike at about 50-75 ms. With N = 50 the real-case
+results did not change (the 53 and 67 ms frames still count). With N = 75 all
+three cases came out right, but only because the 53 and 67 ms frames stopped
+counting, which is a choice fitted to these three captures; the synthetic
+false alarms went from 0 to 9 of 374. Waiting on the owner.
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this

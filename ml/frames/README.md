@@ -107,9 +107,13 @@ sometimes sudden changes of frame rate. On top of that, each series is one kind:
 `capped_blips` is a game held at a V-sync or frame-limiter cap: the base is
 flat at one refresh interval of 60, 120, 144, 165, 240 or 360 Hz (sometimes up
 to 1.5% under, like a 59.94 Hz mode), jitter is small (0.5-4%), and single
-frames come in 1.3-1.7x long, about half of them followed by a short frame that
-makes up the time (the real 60 Hz capture has 26.1 ms then 8.6 ms). Under 2x,
-so smooth by the label. `alt_tab` is a smooth series (capped or not, half
+frames come in 1.3-1.95x long, 0.5-90 per 1,000 frames depending on the
+series. About a third are followed by a short frame that makes up the time
+(the real 60 Hz capture has 26.1 ms then 8.6 ms), and some series have short
+long-short runs (27.9, 4.4, 29.8, 4.8, 28.0 ms in the real 60 fps capture).
+Under 2x, so smooth by the label. Until 2026-12-01 the blips stopped at 1.7x
+and 8 per 1,000 frames, and the model called the real 60 fps capture
+(1.7-1.95x, up to 43 per window) stutter. `alt_tab` is a smooth series (capped or not, half
 each) with 1-4 single frames of 1.2-5 s: the player alt-tabbed away. It is
 labeled by the frames around the gaps, so smooth.
 
@@ -256,10 +260,11 @@ modes are gone on this capture, nothing more.
 
 ## Not verified
 
-- **One real labeled capture** (`eval/cases/2026-11-29-gta5-60hz-alttab`,
-  labeled "not stutter"). One case is a sanity check on one game, one PC and
-  one frame cap, not an accuracy for the model or the rule. No real stutter
-  capture exists, so recall on real games is unknown.
+- **Three real labeled captures**, one game (GTA V) on one PC, labels from
+  the owner (`eval/cases/`; results in docs/results.md). That is a check, not
+  an accuracy for the model or the rule. The capped-blip change of 2026-12-01
+  was made from one of them, so it needs a new smooth capped capture to be
+  checked.
 - **GPU not tested.** The build machine has no GPU. The CUDA paths in
   `benchmark.py` (PyTorch `cuda`, ONNX Runtime `CUDAExecutionProvider`) have
   never run.

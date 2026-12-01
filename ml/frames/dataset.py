@@ -217,20 +217,33 @@ def _capped_series(rng: np.random.Generator, n_frames: int) -> tuple[np.ndarray,
     """A game held at a fixed cap (V-sync or a frame limiter): (frames, base).
 
     The base is flat at one refresh interval (60-360 Hz, sometimes a little
-    under, like a 59.94 Hz mode). Jitter is small. A few single frames come in
-    1.3-1.7x long - under the 2x line, so not stutter frames - and about half of
-    them are followed by a short frame that makes up the time, which is what
-    the real 60 Hz capture shows (e.g. 26.1 ms then 8.6 ms).
+    under, like a 59.94 Hz mode). Jitter is small. Single frames come in
+    1.3-1.95x long - under the 2x line, so not stutter frames. About a third of
+    them are followed by a short frame that makes up the time (26.1 ms then
+    8.6 ms in the first real 60 Hz capture), and in some series they come as
+    short long-short runs (27.9, 4.4, 29.8, 4.8, 28.0 ms in the second).
+
+    How many there are varies a lot between series, from 0.5 to 90 per 1,000
+    frames (log-uniform): the first real 60 Hz capture had about 2 per 1,000
+    frames of 1.5x or more, the 60 fps capture of 2026-12-01 about 20 overall
+    and up to 43 in one 512-frame window. Until 2026-12-01 this made at most
+    8 per 1,000 and none over 1.7x, and the model called that capture stutter.
     """
     interval = 1000.0 / (float(rng.choice(REFRESH_HZ)) * rng.uniform(0.985, 1.0))
     base = np.full(n_frames, interval)
     frames = base * np.exp(rng.normal(0.0, rng.uniform(0.005, 0.04), n_frames))
-    blips_per_1000 = rng.uniform(0.5, 8.0)
+    blips_per_1000 = float(np.exp(rng.uniform(np.log(0.5), np.log(90.0))))
+    runs = rng.random() < 0.3  # this series has long-short runs
     for i in rng.integers(0, n_frames, size=rng.poisson(blips_per_1000 * n_frames / 1000)):
         i = int(i)
-        frames[i] = base[i] * rng.uniform(1.3, 1.7)
-        if i + 1 < n_frames and rng.random() < 0.5:
-            frames[i + 1] = max(2 * base[i + 1] - frames[i], MIN_FRAME_MS)
+        n_long = int(rng.integers(2, 5)) if runs and rng.random() < 0.5 else 1
+        for _ in range(n_long):
+            if i >= n_frames:
+                break
+            frames[i] = base[i] * rng.uniform(1.3, 1.95)
+            if i + 1 < n_frames and (n_long > 1 or rng.random() < 0.33):
+                frames[i + 1] = max(2 * base[i + 1] - frames[i], MIN_FRAME_MS)
+            i += 2
     return frames, base
 
 
