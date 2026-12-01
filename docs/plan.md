@@ -157,7 +157,7 @@ Every image bump keeps its digest pin and the action SHAs match their tags.
 | Actions | Running again (the block of 2026-11-15 to about 2026-11-22 lifted by itself or by the owner). Every `ci` and `security` job passed on the working branch, both Windows jobs included |
 | Windows | The real Windows runner fetched PresentMon (SHA-256 and Intel signature checked), and the load check flagged the idle runner at the start ("GPU 14%, CPU 5%") and recorded it, without waiting (non-interactive) |
 | Bundling | Finished and checked: the zip builds the same twice (SHA-256 `276d2861...` for this commit's collector), the API image fetches PresentMon, `Start-PCDoctor.ps1` fetches it without Docker. The Get page no longer claims a zip without PresentMon matches the release |
-| Rust collector | `--start-presentmon` runs only a file with a valid Intel signature (`src/signature.rs`, shared with nvidia-smi); docs name the real file `PresentMon-2.6.0-x64.exe`. Not yet tried against the real PresentMon on Windows |
+| Rust collector | `--start-presentmon` runs only a file with a valid Intel signature (`src/signature.rs`, shared with nvidia-smi); docs name the real file `PresentMon-2.6.0-x64.exe`. Tried on 2026-12-01 in the Windows CI job: the real PresentMon 2.6.0 is accepted and started, a copy with one byte changed is refused and not run |
 | Docs | collector README, README, privacy (the one github.com download), testing, roadmap, SECURITY; threat-model tables now agree with the fixed items (item #14 corrected: `POSTGRES_PASSWORD` still defaults to `pcdoctor`) |
 | Dependabot | #13 was replaced by #17 (dev-tools, 7 updates), which fails: TypeScript 7 vs typescript-eslint 8 (`npm ci` ERESOLVE). Major TypeScript updates are now ignored; Dependabot should regroup #17 without it once this branch is on the default branch. New: #14-#16 (patch/minor web libraries) |
 
@@ -475,19 +475,18 @@ for load at the start. Left:
    Still to do: the owner re-attaches the first run's zip (in
    `collector\runs`) and says yes, then it becomes the first real case in
    `eval/cases/` with that label; check the next quick run names Disk 3 as
-   the USB drive (`physical_disks[].number`, bus type). Consider teaching
-   the disk and 0x9F findings that a removable USB disk is the likely cause
-   when it is the disk named.
+   the USB drive (`physical_disks[].number`, bus type). The disk and 0x9F
+   findings already name a USB drive as the likely cause when the events
+   point at one (`rules/events.py`, `_USB_POWER_NOTE`).
 2. Next capture: with the current default branch and a game running.
    Frame times need nothing else now; after a quick run, check the new
    `displays` entry shows 59 Hz current and 360 Hz offered (or not - which
    tells setting from cable); until Step 1 is finished, CPU
    temperature still needs LibreHardwareMonitor started by hand.
-3. First look at the new `memory.modules[].bank` values: if they tell the
-   two channels apart (e.g. "P0 CHANNEL A" / "P0 CHANNEL B"), extend
-   `memory.single_channel` to flag sticks on one channel (wrong slots). Do
-   not write that rule before seeing real labels. Check
-   `physical_disks[].number` too.
+3. **Done:** the owner's captures report `memory.modules[].bank` as
+   "P0 CHANNEL A" / "P0 CHANNEL B", and `memory.single_channel` already flags
+   sticks that all report one channel; on the owner's PC it stays quiet.
+   `physical_disks[].number` is recorded (disks 0-2, all NVMe, on the owner's PC).
 4. Analyze with `pcdoctor-analyze`, compare with the real PC, fix what real
    hardware shows, record measurements in results.md.
 
