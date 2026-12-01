@@ -1293,7 +1293,7 @@ details[open] > summary {
   white-space: pre-wrap;
   max-width: 72ch;
 }
-.entry-section h3 {
+.entry-section h2 {
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
   color: var(--ink-2);
@@ -1381,6 +1381,18 @@ kbd {
   min-height: 56px;
   padding: var(--s-4);
   width: 100%;
+}
+
+/* Phones: every button and text field at least 44px tall (brief:
+   "44px on the phone pages"); the brand link too, so it is easy to hit. */
+@media (max-width: 760px) {
+  .btn,
+  .btn.small,
+  .brand,
+  input:not([type="checkbox"]):not([type="radio"]),
+  select {
+    min-height: 44px;
+  }
 }
 
 /* ----------------------------------------------------------------- print */

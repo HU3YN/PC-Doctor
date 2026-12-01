@@ -281,7 +281,7 @@ export function WorkLogFormPage() {
           </div>
 
           <section className="section">
-            <h3>The machine</h3>
+            <h2>The machine</h2>
             <div className="form-grid">
               <label className="field">
                 Type
@@ -306,7 +306,7 @@ export function WorkLogFormPage() {
           </section>
 
           <section className="section">
-            <h3>The fault</h3>
+            <h2>The fault</h2>
             <label className="field">
               Symptoms
               <textarea value={form.symptoms} onChange={set("symptoms")} placeholder="What it does, and when." />
@@ -331,7 +331,7 @@ export function WorkLogFormPage() {
           </section>
 
           <section className="section">
-            <h3>For your records</h3>
+            <h2>For your records</h2>
             <div className="form-grid">
               <label className="field">
                 Minutes spent

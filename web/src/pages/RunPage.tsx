@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
-import { CaseCard, Chips, ErrorNotice, Icon, Loading, SeverityBadge, SimilarCases } from "../components/Bits";
+import { CaseCard, Chips, ErrorNotice, Icon, Loading, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
 import { CaptureFacts } from "../components/CaptureFacts";
 import { RunCharts } from "../components/Charts";
 import { KeyReadings } from "../components/KeyReadings";
@@ -123,7 +123,7 @@ function SensorTable({ run }: { run: RunDetail }) {
   return (
     <div className="stack-8">
       <h3>Sensor readings over the whole capture</h3>
-      <div className="table-wrap">
+      <TableWrap label="Sensor readings over the whole capture">
         <table>
           <thead>
             <tr>
@@ -150,7 +150,7 @@ function SensorTable({ run }: { run: RunDetail }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
     </div>
   );
 }
@@ -257,7 +257,7 @@ function Comparison({ runId }: { runId: string }) {
           <h3>
             {group.title} <span className="muted small">({group.runs} other runs)</span>
           </h3>
-          <div className="table-wrap">
+          <TableWrap label={group.title}>
             <table>
               <thead>
                 <tr>
@@ -291,7 +291,7 @@ function Comparison({ runId }: { runId: string }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         </div>
       ))}
     </section>
@@ -317,7 +317,7 @@ function PrivateLinks({ runId }: { runId: string }) {
         Everyone who uploaded this file got their own link to it. Revoking one stops that link working; the run
         and the other links stay.
       </p>
-      <div className="table-wrap">
+      <TableWrap label="Private links table">
         <table>
           <thead>
             <tr>
@@ -351,7 +351,7 @@ function PrivateLinks({ runId }: { runId: string }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
       <ErrorNotice error={revoke.error} />
     </section>
   );

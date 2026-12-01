@@ -39,7 +39,7 @@ export function UploadZone() {
         className={over ? "dropzone over" : "dropzone"}
         role="button"
         tabIndex={0}
-        aria-label="Upload a run"
+        // No aria-label: the button is named by the words it shows (WCAG 2.5.3).
         onClick={() => input.current?.click()}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {

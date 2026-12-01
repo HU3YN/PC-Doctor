@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api";
-import { Chips, ErrorNotice, Icon, Loading, StatusBadge } from "../components/Bits";
+import { Chips, ErrorNotice, Icon, Loading, StatusBadge, TableWrap } from "../components/Bits";
 import { formatDate, formatMinutes } from "../format";
 import { useDebounced } from "../useDebounced";
 
@@ -136,7 +136,7 @@ export function WorkLogPage() {
         )}
 
         {items.length > 0 && (
-          <div className="card flush table-wrap">
+          <TableWrap label="Work log" className="card flush">
             <table>
               <thead>
                 <tr>
@@ -182,7 +182,7 @@ export function WorkLogPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
       </div>
     </div>

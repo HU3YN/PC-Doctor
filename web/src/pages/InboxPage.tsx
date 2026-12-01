@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, type InboxPhoto } from "../api";
-import { Chips, ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
+import { Chips, ErrorNotice, Icon, Loading, SimilarCases, TableWrap } from "../components/Bits";
 import { formatDateTime } from "../format";
 
 function QrPanel() {
@@ -105,7 +105,7 @@ function OpenLinks() {
         Each QR code works until it expires. Revoke one early if it was shared by mistake; photos already sent
         stay in the inbox.
       </p>
-      <div className="table-wrap">
+      <TableWrap label="Open phone links">
         <table>
           <thead>
             <tr>
@@ -139,7 +139,7 @@ function OpenLinks() {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
       <ErrorNotice error={revoke.error} />
     </section>
   );

@@ -1,5 +1,5 @@
 // Small shared pieces: icons, status labels, notices.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import type { SimilarCase, WorkLogBrief } from "../api";
@@ -144,6 +144,34 @@ export function SimilarCases({ cases, empty }: { cases: SimilarCase[]; empty?: s
       {cases.map((item) => (
         <CaseCard key={item.entry.id} entry={item.entry} reasons={item.reasons} />
       ))}
+    </div>
+  );
+}
+
+/** A table box that scrolls sideways on narrow screens. While it actually
+ *  scrolls it is a named, focusable region, so keyboard users can reach the
+ *  hidden columns with the arrow keys (WCAG 2.1.1); otherwise it is not a tab
+ *  stop. */
+export function TableWrap({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const check = () => setScrolls(element.scrollWidth > element.clientWidth + 1);
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    check();
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={box}
+      className={className ? `table-wrap ${className}` : "table-wrap"}
+      {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": label } : {})}
+    >
+      {children}
     </div>
   );
 }

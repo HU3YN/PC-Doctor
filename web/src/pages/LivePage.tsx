@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api, type LiveView } from "../api";
-import { ErrorNotice, Loading } from "../components/Bits";
+import { ErrorNotice, Loading, TableWrap } from "../components/Bits";
 import { SENSOR_CHARTS, TimeChart } from "../components/Charts";
 import { formatNumber } from "../format";
 
@@ -72,11 +72,11 @@ export function LiveListPage() {
                 On the PC being tested, run the capture collector with this address. It is shown only
                 once, and it can only add samples to this session:
               </p>
-              <div className="table-wrap">
+              <TableWrap label="Collector command">
                 <pre className="mono">
                   pcdoctor-capture --process Game.exe --live-url {base + open.data.samples_path}
                 </pre>
-              </div>
+              </TableWrap>
               <p className="small muted">
                 Use HTTPS when the PC is not on your own network. The session ends after 6 hours.{" "}
                 <Link to={`/live/${open.data.id}`}>Watch it</Link>
@@ -95,7 +95,7 @@ export function LiveListPage() {
           </p>
         )}
         {sessions.data && sessions.data.length > 0 && (
-          <div className="table-wrap">
+          <TableWrap label="Live sessions">
             <table>
               <thead>
                 <tr>
@@ -120,7 +120,7 @@ export function LiveListPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
       </section>
     </div>
@@ -201,7 +201,7 @@ export function LivePage() {
       <ErrorNotice error={close.error} />
       <section className="section">
         <h2>The last 10 seconds</h2>
-        <div className="table-wrap">
+        <TableWrap label="The last 10 seconds">
           <table>
             <thead>
               <tr>
@@ -218,7 +218,7 @@ export function LivePage() {
               </tr>
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       </section>
       {view.frames_total === 0 && view.sensor_rows_total === 0 ? (
         <div className="empty">

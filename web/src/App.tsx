@@ -87,6 +87,11 @@ function ToolsMenu() {
       className={here ? "active" : undefined}
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
+      // Tabbing past the last item closes the menu, so it never covers the
+      // element that has the focus.
+      onBlur={(event) => {
+        if (open && !event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
     >
       <summary>Tools</summary>
       <div className="menu">

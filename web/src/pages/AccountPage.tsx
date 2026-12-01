@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice, Icon } from "../components/Bits";
+import { ErrorNotice, Icon, TableWrap } from "../components/Bits";
 import { formatDateTime } from "../format";
 import { ProviderButtons } from "./AuthPages";
 
@@ -151,7 +151,7 @@ export function AccountPage() {
           </p>
         )}
         {members.length > 0 && (
-          <div className="table-wrap">
+          <TableWrap label="Member accounts">
             <table>
               <thead>
                 <tr>
@@ -184,7 +184,7 @@ export function AccountPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
       </section>
     </div>

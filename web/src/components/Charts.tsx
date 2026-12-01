@@ -25,6 +25,10 @@ interface SeriesSpec {
   color: string;
 }
 
+// Axis numbers in the muted text colour: Recharts would paint them in the
+// axis line's colour, which is too faint to read (1.9:1 on the panel).
+const AXIS_TICK = { fill: "var(--muted)" };
+
 function clock(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
@@ -101,12 +105,14 @@ export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, w
               domain={[0, last]}
               tickFormatter={clock}
               stroke="var(--axis)"
+              tick={AXIS_TICK}
               tickLine={false}
               tickCount={7}
             />
             <YAxis
               width={46}
               stroke="var(--axis)"
+              tick={AXIS_TICK}
               axisLine={false}
               tickLine={false}
               domain={zeroBased ? [0, "auto"] : ["auto", "auto"]}

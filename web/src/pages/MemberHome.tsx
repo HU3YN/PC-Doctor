@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice, Loading, SeverityBadge } from "../components/Bits";
+import { ErrorNotice, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { UploadZone } from "../components/UploadZone";
 import { formatDateTime } from "../format";
 
@@ -46,7 +46,7 @@ export function MemberHome() {
         </div>
       )}
       {items.length > 0 && (
-        <div className="card flush table-wrap">
+        <TableWrap label="My runs" className="card flush">
           <table>
             <thead>
               <tr>
@@ -88,7 +88,7 @@ export function MemberHome() {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
     </div>
   );

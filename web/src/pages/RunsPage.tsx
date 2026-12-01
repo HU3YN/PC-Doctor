@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice, Loading, SeverityBadge } from "../components/Bits";
+import { ErrorNotice, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { UploadZone } from "../components/UploadZone";
 import { formatDateTime, formatNumber, shortCpu } from "../format";
 
@@ -57,7 +57,7 @@ export function RunsPage() {
       {runs.isLoading && <Loading what="Loading runs" />}
       {runs.isSuccess && items.length === 0 && <GettingStarted />}
       {items.length > 0 && (
-        <div className="card flush table-wrap">
+        <TableWrap label="Runs" className="card flush">
           <table>
             <thead>
               <tr>
@@ -100,7 +100,7 @@ export function RunsPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
     </div>
   );

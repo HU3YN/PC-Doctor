@@ -1,5 +1,6 @@
 import type { CaptureFacts as Facts, DisplayInfo } from "../api";
 import { formatNumber, hzText } from "../format";
+import { TableWrap } from "./Bits";
 
 const SENSOR_SOURCES: Record<string, string> = {
   librehardwaremonitor: "LibreHardwareMonitor",
@@ -48,7 +49,7 @@ function Screens({ displays }: { displays: DisplayInfo[] }) {
   if (displays.length === 0) return null;
   const hz = (value?: number | null) => (value ? hzText(value) : "-");
   return (
-    <div className="table-wrap">
+    <TableWrap label="Screens">
       <table>
         <thead>
           <tr>
@@ -77,7 +78,7 @@ function Screens({ displays }: { displays: DisplayInfo[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
 }
 

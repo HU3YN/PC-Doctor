@@ -9,7 +9,7 @@ function TextSection({ title, text }: { title: string; text: string }) {
   if (!text) return null;
   return (
     <div className="entry-section">
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       <p className="entry-text">{text}</p>
     </div>
   );
