@@ -1495,3 +1495,89 @@ kbd {
     color: #000000;
   }
 }
+
+/* ------------------------------------------------- compare runs page */
+/* Two runs side by side; one column on phones. */
+.compare-head {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+}
+@media (max-width: 760px) {
+  .compare-head {
+    grid-template-columns: 1fr;
+  }
+}
+.compare-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--status, var(--line));
+  border-radius: var(--radius-box);
+  min-width: 0;
+}
+.compare-run.critical {
+  --status: var(--critical);
+}
+.compare-run.warning {
+  --status: var(--warning);
+}
+.compare-run.ok {
+  --status: var(--good);
+}
+.compare-run-title {
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  overflow-wrap: anywhere;
+}
+/* better / worse: always a word and an icon, the colour only helps. */
+.change-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: var(--s-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+.change-word svg {
+  width: 14px;
+  height: 14px;
+}
+.change-word.better {
+  color: var(--good);
+}
+.change-word.worse {
+  color: var(--warning);
+}
+.compare-findings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.compare-findings li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--s-3);
+  align-items: start;
+}
+.compare-with {
+  max-width: 220px;
+}
+/* On phones the word goes under the difference, so the Change column fits. */
+@media (max-width: 760px) {
+  .change-word {
+    display: flex;
+    justify-content: flex-end;
+    margin: 2px 0 0;
+  }
+  .compare-table td,
+  .compare-table th {
+    padding-right: var(--s-2);
+  }
+}

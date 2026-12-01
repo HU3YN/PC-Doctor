@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
 import { CaseCard, Chips, ErrorNotice, Icon, Loading, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
 import { CaptureFacts } from "../components/CaptureFacts";
+import { CompareWith } from "../components/CompareWith";
 import { RunCharts } from "../components/Charts";
 import { KeyReadings } from "../components/KeyReadings";
 import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeKey } from "../format";
@@ -529,6 +530,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           {shared && <p className="print-only small">{window.location.href}</p>}
         </div>
         <div className="row no-print">
+          {!limited && <CompareWith runId={data.id} />}
           {!limited && (
             <Link className="btn primary" to={`/worklog/new?run=${data.id}`}>
               Log this job

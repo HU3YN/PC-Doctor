@@ -23,6 +23,7 @@ import { WorkLogPage } from "./pages/WorkLogPage";
 const RunPage = lazy(() => import("./pages/RunPage").then((m) => ({ default: m.RunPage })));
 const LivePage = lazy(() => import("./pages/LivePage").then((m) => ({ default: m.LivePage })));
 const LiveListPage = lazy(() => import("./pages/LivePage").then((m) => ({ default: m.LiveListPage })));
+const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
 const InboxPage = lazy(() => import("./pages/InboxPage").then((m) => ({ default: m.InboxPage })));
 
 function Footer({ master }: { master: boolean }) {
@@ -236,6 +237,7 @@ export function App() {
             <Route path="/" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/compare" element={<ComparePage />} />
             <Route path="/worklog" element={<WorkLogPage />} />
             <Route path="/worklog/new" element={<WorkLogFormPage />} />
             <Route path="/worklog/:id" element={<WorkLogEntryPage />} />
