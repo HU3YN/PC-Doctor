@@ -129,6 +129,11 @@ if ($Mode -eq 'Capture') {
         Write-Host "  temperature files fetched by the collector: $($driver.files_fetched)"
         Assert-That ($driver.removed -eq $true) 'temperature driver: removed after the capture'
         Assert-That ($manifest.capture.sensors.source -eq 'librehardwaremonitorlib') "temperature driver: sensors came through it ($($manifest.capture.sensors.source))"
+        # LibreHardwareMonitor has no "CPU speed against rated" sensor; it comes
+        # from Windows' counter in the same second (empty in every driver
+        # capture before 2026-12-01, found on the owner's PC).
+        $perf = $last[[array]::IndexOf($columns, 'cpu_perf_pct')]
+        Assert-That ($perf -match '^\d+(\.\d+)?$') "temperature driver: CPU speed against rated is filled from Windows ($perf)"
         Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'PCDoctorCollector.psm1') -Force -DisableNameChecking
         $left = Get-PCDoctorPawnIOLeftovers
         Write-Host "  leftovers: $($left | ConvertTo-Json -Compress)"
