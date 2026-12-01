@@ -1443,6 +1443,22 @@ kbd {
   .badge {
     border: 1px solid #000000;
   }
+  /* Browsers leave out background colours when printing unless told; the
+     meters and their limit ticks are backgrounds, so keep them. */
+  .meter,
+  .meter .fill,
+  .meter .tick {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .meter {
+    border: 1px solid #777777;
+  }
+  .readout {
+    box-shadow: none;
+    border-right: 1px solid #bbbbbb;
+    border-bottom: 1px solid #bbbbbb;
+  }
   .finding,
   .chart-box,
   .case,

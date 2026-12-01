@@ -63,10 +63,10 @@ export function RunsPage() {
               <tr>
                 <th className="status">Result</th>
                 <th>Diagnosis</th>
-                <th>PC</th>
-                <th className="num">Average FPS</th>
-                <th className="num">1% low FPS</th>
-                <th className="num">Uploaded</th>
+                <th className="desk-only">PC</th>
+                <th className="num desk-only">Average FPS</th>
+                <th className="num desk-only">1% low FPS</th>
+                <th className="num desk-only">Uploaded</th>
               </tr>
             </thead>
             <tbody>
@@ -88,14 +88,25 @@ export function RunsPage() {
                         .filter(Boolean)
                         .join(" · ")}
                     </div>
+                    {/* Phones: the PC, FPS and date columns fold into one line here. */}
+                    <div className="cell-sub phone-only">
+                      {[
+                        run.cpu ? shortCpu(run.cpu) : null,
+                        run.gpu,
+                        run.avg_fps != null ? `${formatNumber(run.avg_fps)} FPS (1% low ${formatNumber(run.fps_1pct_low)})` : null,
+                        formatDateTime(run.created_at),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
                   </td>
-                  <td>
+                  <td className="desk-only">
                     {run.cpu ? shortCpu(run.cpu) : <span className="muted">Unknown CPU</span>}
                     <div className="cell-sub">{[run.gpu, run.ram_gb ? `${run.ram_gb} GB` : null].filter(Boolean).join(" · ")}</div>
                   </td>
-                  <td className="num">{formatNumber(run.avg_fps)}</td>
-                  <td className="num">{formatNumber(run.fps_1pct_low)}</td>
-                  <td className="num muted">{formatDateTime(run.created_at)}</td>
+                  <td className="num desk-only">{formatNumber(run.avg_fps)}</td>
+                  <td className="num desk-only">{formatNumber(run.fps_1pct_low)}</td>
+                  <td className="num muted desk-only">{formatDateTime(run.created_at)}</td>
                 </tr>
               ))}
             </tbody>
