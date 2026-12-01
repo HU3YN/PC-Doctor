@@ -292,8 +292,11 @@ table wrapper scrolls sideways, which breaks a page-level sticky header).
 - Anti-cheat games are untested with the temperature driver.
 - The LED model needs real photos; the frame-time model needs more real
   cases than the one so far.
-- Dependabot: #21 (PostgreSQL 19) fails CI and needs a database migration
-  plan; #1, #3, #5, #8, #10 are held for the owner (see below).
+- Dependabot: #21 (PostgreSQL 19) fails CI: from PostgreSQL 18 the
+  official image keeps its data at a different path in the volume, so the
+  upgrade needs the volume mount changed and a dump and restore of an
+  existing database. The other held five were merged on 2026-12-01 at the
+  owner's word (Redis 8's volume cannot go back to 7).
 
 ## Plan for the next session (execute in this order)
 
