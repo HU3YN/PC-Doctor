@@ -4,6 +4,7 @@ import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-ro
 
 import { api } from "./api";
 import { ErrorNotice, Loading } from "./components/Bits";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AccountPage } from "./pages/AccountPage";
 import { LoginPage, SetupPage } from "./pages/AuthPages";
 import { DeadPcPage } from "./pages/DeadPcPage";
@@ -140,9 +141,11 @@ export function App() {
   if (location.pathname.startsWith("/snap/")) {
     return (
       <main>
-        <Routes>
-          <Route path="/snap/:token" element={<SnapPage />} />
-        </Routes>
+        <ErrorBoundary key={location.pathname}>
+          <Routes>
+            <Route path="/snap/:token" element={<SnapPage />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
     );
   }
@@ -219,6 +222,9 @@ export function App() {
         </div>
       </header>
       <main>
+        {/* A page that fails to load (old files gone after an update) or to
+            render shows a notice here; the top bar stays usable. */}
+        <ErrorBoundary key={location.pathname}>
         <Suspense fallback={<Loading what="Loading the page" />}>
         {auth.data.setup_needed ? (
           <Routes>
@@ -265,6 +271,7 @@ export function App() {
           </Routes>
         )}
         </Suspense>
+        </ErrorBoundary>
       </main>
       <Footer master={master} />
     </>

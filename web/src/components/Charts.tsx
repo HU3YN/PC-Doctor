@@ -71,12 +71,38 @@ interface TimeChartProps {
   series: SeriesSpec[];
   note?: string;
   zeroBased?: boolean;
-  limit?: { value: number; label: string; crossed?: boolean };
+  /** One limit line (kept for callers that draw a single line). */
+  limit?: LimitLine;
+  /** Several limit lines, e.g. one per part on the temperatures chart. */
+  limits?: LimitLine[];
   wide?: boolean;
 }
 
-export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, wide }: TimeChartProps) {
+export interface LimitLine {
+  value: number;
+  label: string;
+  crossed?: boolean;
+}
+
+type LabelPosition = "insideTopRight" | "insideBottomRight";
+
+/** Label positions for limit lines: highest line's label sits above it; a line
+ *  close below its neighbour puts its label underneath so the two don't stack. */
+function placeLimitLabels(lines: LimitLine[]): (LimitLine & { position: LabelPosition })[] {
+  const sorted = [...lines].sort((a, b) => b.value - a.value);
+  const placed: (LimitLine & { position: LabelPosition })[] = [];
+  for (const line of sorted) {
+    const prev = placed[placed.length - 1];
+    const close = prev !== undefined && prev.value - line.value < 8;
+    const position: LabelPosition = close && prev.position === "insideTopRight" ? "insideBottomRight" : "insideTopRight";
+    placed.push({ ...line, position });
+  }
+  return placed;
+}
+
+export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, limits, wide }: TimeChartProps) {
   const last = rows.length > 0 ? Number(rows[rows.length - 1]?.t ?? 0) : 0;
+  const limitLines = placeLimitLabels([...(limit ? [limit] : []), ...(limits ?? [])]);
   return (
     <div className={wide ? "chart-box wide" : "chart-box"}>
       <div className="chart-head">
@@ -123,14 +149,17 @@ export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, w
               cursor={{ stroke: "var(--axis)", strokeWidth: 1 }}
               isAnimationActive={false}
             />
-            {limit && (
+            {/* extendDomain: a limit above (or below) the readings still shows. */}
+            {limitLines.map((line) => (
               <ReferenceLine
-                y={limit.value}
-                stroke={limit.crossed ? "var(--warning)" : "var(--axis)"}
+                key={line.label}
+                y={line.value}
+                ifOverflow="extendDomain"
+                stroke={line.crossed ? "var(--warning)" : "var(--axis)"}
                 strokeDasharray="4 3"
-                label={{ value: limit.label, position: "insideTopRight", fill: "var(--muted)", fontSize: 12 }}
+                label={{ value: line.label, position: line.position, fill: "var(--muted)", fontSize: 12 }}
               />
-            )}
+            ))}
             {series.map((spec) => (
               <Line
                 key={spec.key}
@@ -223,25 +252,28 @@ export const SENSOR_CHARTS: { title: string; unit: string; zeroBased?: boolean; 
   },
 ];
 
-/** A limit line is drawn when the readings come within 15 units of it, so a
- *  cool run's chart is not squashed by an empty band up to the limit. */
-function temperatureLimit(
+/** Limit lines for the temperatures chart: one per part whose peak comes
+ *  within 15 °C of (or goes over) its own warning limit, so a cool run's chart
+ *  is not squashed by an empty band up to the limit, and a part over its limit
+ *  is never hidden behind another part's line. */
+export function temperatureLimits(
   columns: Record<string, (number | null)[] | undefined>,
   limits: Record<string, number>,
-): { value: number; label: string; crossed: boolean } | undefined {
-  const lines: [string, string, string][] = [
-    ["gpu_hotspot_c", "gpu_hotspot_warn_c", "GPU hot spot warning"],
+): Required<LimitLine>[] {
+  const parts: [string, string, string][] = [
     ["cpu_temp_c", "cpu_temp_warn_c", "CPU warning"],
     ["gpu_temp_c", "gpu_temp_warn_c", "GPU warning"],
+    ["gpu_hotspot_c", "gpu_hotspot_warn_c", "GPU hot spot warning"],
   ];
-  for (const [key, name, label] of lines) {
+  const lines: Required<LimitLine>[] = [];
+  for (const [key, name, label] of parts) {
     const limit = limits[name];
-    const values = (columns[key] ?? []).filter((value): value is number => value !== null);
-    if (limit === undefined || values.length === 0) continue;
-    const peak = Math.max(...values);
-    if (peak >= limit - 15) return { value: limit, label: `${label} ${formatNumber(limit)} °C`, crossed: peak >= limit };
+    const values = (columns[key] ?? []).filter((value): value is number => value !== null && Number.isFinite(value));
+    if (limit === undefined || !Number.isFinite(limit) || values.length === 0) continue;
+    const peak = values.reduce((top, value) => Math.max(top, value), -Infinity);
+    if (peak >= limit - 15) lines.push({ value: limit, label: `${label} ${formatNumber(limit)} °C`, crossed: peak >= limit });
   }
-  return undefined;
+  return lines;
 }
 
 export function RunCharts({ series, limits = {} }: { series: Series; limits?: Record<string, number> }) {
@@ -281,7 +313,7 @@ export function RunCharts({ series, limits = {} }: { series: Series; limits?: Re
           zeroBased={chart.zeroBased}
           rows={toRows(sensors.t, columns)}
           series={present}
-          limit={chart.unit === "°C" ? temperatureLimit(columns, limits) : undefined}
+          limits={chart.unit === "°C" ? temperatureLimits(columns, limits) : undefined}
         />,
       );
     }
