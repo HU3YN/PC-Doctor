@@ -8,26 +8,20 @@ import { useDebounced } from "../useDebounced";
 
 export function StopCodeCard({ code, categories }: { code: StopCode; categories: Record<string, string> }) {
   return (
-    <div className="card">
+    <div className="card stack-8">
       <div className="row">
         <span className="chip code">{code.hex}</span>
-        <h3 className="grow" style={{ overflowWrap: "anywhere" }}>
-          {code.name}
-        </h3>
+        <h3 className="grow mono wrap-anywhere">{code.name}</h3>
         {code.meaning && <span className="chip">{categories[code.category] ?? code.category}</span>}
       </div>
       {code.meaning ? (
         <>
-          <p style={{ marginTop: 8 }}>{code.meaning}</p>
-          {code.hardware_likely && (
-            <p className="small muted" style={{ marginTop: 4 }}>
-              Usually a hardware fault rather than software.
-            </p>
-          )}
-          <div className="form-grid" style={{ marginTop: 10 }}>
+          <p className="prose">{code.meaning}</p>
+          {code.hardware_likely && <p className="small muted">Usually a hardware fault rather than software.</p>}
+          <div className="form-grid">
             <div>
               <b className="small">Usual causes, most likely first</b>
-              <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+              <ol className="list">
                 {code.causes.map((cause) => (
                   <li key={cause}>{cause}</li>
                 ))}
@@ -35,7 +29,7 @@ export function StopCodeCard({ code, categories }: { code: StopCode; categories:
             </div>
             <div>
               <b className="small">What to check</b>
-              <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+              <ol className="list">
                 {code.checks.map((check) => (
                   <li key={check}>{check}</li>
                 ))}
@@ -44,9 +38,7 @@ export function StopCodeCard({ code, categories }: { code: StopCode; categories:
           </div>
         </>
       ) : (
-        <p className="muted small" style={{ marginTop: 6 }}>
-          No written guidance for this code yet - the name is from the Windows SDK.
-        </p>
+        <p className="muted small">No written guidance for this code yet - the name is from the Windows SDK.</p>
       )}
     </div>
   );
@@ -73,38 +65,50 @@ export function LookupPage() {
   const found = codes.data ?? [];
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>Look up</h1>
           <p className="sub">
-            Type a stop code or describe the problem. You get what it means, where to look first, and
-            the times you have fixed it before.
+            {master
+              ? "Type a stop code or describe the problem. You get what it means, where to look first, and the times you have fixed it before."
+              : "Type a stop code or describe the problem. You get what it means and where to look first."}
           </p>
         </div>
       </div>
-      <input
-        className="search"
-        type="search"
-        autoFocus
-        placeholder="0x124, VIDEO_TDR, or: restarts under load"
-        aria-label="Stop code or problem"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        style={{ maxWidth: 560, fontSize: "1.05rem" }}
-      />
+      <div className="stack-8">
+        <input
+          className="search"
+          type="search"
+          autoFocus
+          placeholder="0x124, VIDEO_TDR, or: restarts under load"
+          aria-label="Stop code or problem"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        {!master && (
+          <p className="small muted prose">
+            A stop code is the code Windows shows on a blue screen when it crashes, for example{" "}
+            <code>0x124</code> or <code>VIDEO_TDR_FAILURE</code>. It names the kind of fault.
+          </p>
+        )}
+      </div>
       <ErrorNotice error={codes.error ?? cases.error} />
 
       {master && q.length >= 3 && (
-        <section className="stack" style={{ gap: 10 }}>
+        <section className="section">
           <h2>From your work log</h2>
           <SimilarCases cases={cases.data ?? []} empty="Nothing in your work log matches yet." />
         </section>
       )}
 
-      <section className="stack" style={{ gap: 10 }}>
+      <section className="section">
         <h2>{q ? "Blue-screen stop codes" : "Common blue-screen stop codes"}</h2>
-        {found.length === 0 && codes.isSuccess && <p className="muted small">No stop code matches.</p>}
+        {found.length === 0 && codes.isSuccess && (
+          <p className="muted small">
+            No stop code matches. Check the code against the screen, or describe what the PC does instead.
+          </p>
+        )}
         {found.map((code) => (
           <StopCodeCard key={code.code} code={code} categories={categories} />
         ))}

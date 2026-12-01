@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, type RunDetail, type WorkLogEntry, type WorkLogInput } from "../api";
-import { ErrorNotice, Loading, SimilarCases } from "../components/Bits";
+import { ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
 import { splitList, today } from "../format";
 import { useDebounced } from "../useDebounced";
 
@@ -203,12 +203,12 @@ export function WorkLogFormPage() {
 
   if (!loaded) {
     if (existing.error || run.error) return <ErrorNotice error={existing.error ?? run.error} />;
-    return <Loading />;
+    return <Loading what={runId ? "Loading the run" : "Loading the entry"} />;
   }
   const back = entryId !== null ? `/worklog/${entryId}` : runId ? `/runs/${runId}` : "/worklog";
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>{entryId === null ? "Log a job" : "Edit entry"}</h1>
@@ -221,7 +221,7 @@ export function WorkLogFormPage() {
 
       <div className="two-col">
         <form
-          className="card stack"
+          className="card stack-24"
           onSubmit={(event) => {
             event.preventDefault();
             save.mutate();
@@ -229,132 +229,150 @@ export function WorkLogFormPage() {
         >
           {form.run_id && (
             <div className="notice">
+              <Icon name="info" />
               <span className="grow">
                 Linked to a <Link to={`/runs/${form.run_id}`}>PC Doctor run</Link>. Details were filled
                 in from it - change anything.
               </span>
-              <button type="button" className="btn quiet" onClick={() => setForm((current) => ({ ...current, run_id: null }))}>
+              <button type="button" className="btn quiet small" onClick={() => setForm((current) => ({ ...current, run_id: null }))}>
                 Unlink
               </button>
             </div>
           )}
-          <label className="field">
-            Title
-            <input
-              required
-              autoFocus
-              maxLength={200}
-              value={form.title}
-              onChange={set("title")}
-              placeholder="e.g. Restarts under load, no blue screen"
-            />
-          </label>
 
-          <div className="form-grid">
+          <div className="stack">
             <label className="field">
-              Date
-              <input type="date" value={form.occurred_on} onChange={set("occurred_on")} />
+              Title
+              <input
+                required
+                autoFocus
+                maxLength={200}
+                value={form.title}
+                onChange={set("title")}
+                placeholder="e.g. Restarts under load, no blue screen"
+              />
             </label>
-            <label className="field">
-              Status
-              <select value={form.status} onChange={set("status")}>
-                {Object.entries(meta.data?.statuses ?? {}).map(([key, name]) => (
-                  <option key={key} value={key}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Kind of fault
-              <select value={form.category} onChange={set("category")}>
-                {Object.entries(meta.data?.categories ?? {}).map(([key, name]) => (
-                  <option key={key} value={key}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Machine
-              <select value={form.device_type} onChange={set("device_type")}>
-                {Object.entries(meta.data?.device_types ?? {}).map(([key, name]) => (
-                  <option key={key} value={key}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="form-grid">
+              <label className="field">
+                Date
+                <input type="date" value={form.occurred_on} onChange={set("occurred_on")} />
+              </label>
+              <label className="field">
+                Status
+                <select value={form.status} onChange={set("status")}>
+                  {Object.entries(meta.data?.statuses ?? {}).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Kind of fault
+                <select value={form.category} onChange={set("category")}>
+                  {Object.entries(meta.data?.categories ?? {}).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
 
-          <label className="field">
-            The build
-            <input value={form.device} maxLength={300} onChange={set("device")} placeholder="e.g. Ryzen 7 5800X / RTX 3080 / 650 W PSU" />
-          </label>
-          <label className="field">
-            Symptoms
-            <textarea value={form.symptoms} onChange={set("symptoms")} placeholder="What it does, and when." />
-          </label>
-          <div className="form-grid">
+          <section className="section">
+            <h3>The machine</h3>
+            <div className="form-grid">
+              <label className="field">
+                Type
+                <select value={form.device_type} onChange={set("device_type")}>
+                  {Object.entries(meta.data?.device_types ?? {}).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Parts involved
+                <span className="hint">Separate with commas: RTX 3080, B550, 650W PSU</span>
+                <input value={form.components} onChange={set("components")} />
+              </label>
+            </div>
+            <label className="field">
+              The build
+              <input value={form.device} maxLength={300} onChange={set("device")} placeholder="e.g. Ryzen 7 5800X / RTX 3080 / 650 W PSU" />
+            </label>
+          </section>
+
+          <section className="section">
+            <h3>The fault</h3>
+            <label className="field">
+              Symptoms
+              <textarea value={form.symptoms} onChange={set("symptoms")} placeholder="What it does, and when." />
+            </label>
             <label className="field">
               Error codes
               <span className="hint">Separate with commas: 0x124, WHEA-18, POST 55</span>
               <input value={form.error_codes} onChange={set("error_codes")} />
             </label>
             <label className="field">
-              Parts involved
-              <span className="hint">Separate with commas: RTX 3080, B550, 650W PSU</span>
-              <input value={form.components} onChange={set("components")} />
-            </label>
-          </div>
-          <label className="field">
-            What I checked
-            <textarea value={form.steps} onChange={set("steps")} placeholder="Tests, swaps, readings - including what ruled things out." />
-          </label>
-          <label className="field">
-            Root cause
-            <textarea value={form.root_cause} onChange={set("root_cause")} style={{ minHeight: 60 }} />
-          </label>
-          <label className="field">
-            Fix
-            <textarea value={form.fix} onChange={set("fix")} style={{ minHeight: 60 }} />
-          </label>
-          <div className="form-grid">
-            <label className="field">
-              Minutes spent
-              <input type="number" min={0} max={100000} value={form.minutes_spent} onChange={set("minutes_spent")} />
+              What I checked
+              <textarea value={form.steps} onChange={set("steps")} placeholder="Tests, swaps, readings - including what ruled things out." />
             </label>
             <label className="field">
-              Your job number
-              <span className="hint">Optional. Never a customer name.</span>
-              <input value={form.reference} maxLength={80} onChange={set("reference")} />
+              Root cause
+              <textarea value={form.root_cause} onChange={set("root_cause")} />
             </label>
-          </div>
+            <label className="field">
+              Fix
+              <textarea value={form.fix} onChange={set("fix")} />
+            </label>
+          </section>
 
-          <ErrorNotice error={save.error ?? draft.error} />
-          <div className="row">
-            <button className="btn primary" disabled={save.isPending}>
-              {save.isPending ? "Saving ..." : "Save"}
-            </button>
-            {assist.data?.available && (
-              <button type="button" className="btn" disabled={draft.isPending} onClick={() => draft.mutate()}>
-                {draft.isPending ? "Drafting ..." : "Draft the rest with AI"}
+          <section className="section">
+            <h3>For your records</h3>
+            <div className="form-grid">
+              <label className="field">
+                Minutes spent
+                <input type="number" min={0} max={100000} value={form.minutes_spent} onChange={set("minutes_spent")} />
+              </label>
+              <label className="field">
+                Your job number
+                <span className="hint">Optional. Never a customer name.</span>
+                <input value={form.reference} maxLength={80} onChange={set("reference")} />
+              </label>
+            </div>
+          </section>
+
+          <div className="stack-8">
+            <ErrorNotice error={save.error ?? draft.error} />
+            <div className="row">
+              <button className="btn primary" disabled={save.isPending}>
+                {save.isPending ? "Saving..." : "Save"}
               </button>
+              {assist.data?.available && (
+                <button type="button" className="btn" disabled={draft.isPending} onClick={() => draft.mutate()}>
+                  {draft.isPending ? "Drafting..." : "Fill empty fields with AI"}
+                </button>
+              )}
+              <Link className="btn quiet" to={back}>
+                Cancel
+              </Link>
+            </div>
+            {assist.data?.available && (
+              <p className="hint prose">
+                The AI fills only empty fields, from the run or photo and what you typed. It sends
+                that text to the AI provider. Read the draft before saving - it can be wrong.
+              </p>
             )}
-            <Link className="btn" to={back}>
-              Cancel
-            </Link>
           </div>
-          {assist.data?.available && (
-            <p className="muted small">
-              The AI fills only empty fields, from the run or photo and what you typed. It sends
-              that text to the AI provider. Read the draft before saving - it can be wrong.
-            </p>
-          )}
         </form>
 
-        <aside className="stack" style={{ gap: 10 }}>
-          <h2>Seen this before?</h2>
+        <aside className="section">
+          <div className="section-title">
+            <h2>Seen this before?</h2>
+          </div>
           <SimilarCases
             cases={similar.data ?? []}
             empty="Earlier jobs that match will appear here as you type the symptoms and codes."

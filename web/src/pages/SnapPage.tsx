@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice, Loading } from "../components/Bits";
+import { ErrorNotice, Icon, Loading } from "../components/Bits";
 
 export function SnapPage() {
   const { token = "" } = useParams();
@@ -20,12 +20,12 @@ export function SnapPage() {
     onSuccess: (count) => setSent((total) => total + count),
   });
 
-  if (link.isLoading) return <Loading />;
+  if (link.isLoading) return <Loading what="Checking the link" />;
   if (link.error) {
     return (
       <div className="snap stack">
         <h1>This link has expired</h1>
-        <p>Ask for a new QR code on the master computer.</p>
+        <p>Ask for a new QR code on the master computer and scan that one.</p>
       </div>
     );
   }
@@ -33,8 +33,8 @@ export function SnapPage() {
     <div className="snap stack">
       <h1>Send a photo to PC Doctor</h1>
       {link.data?.label && <p className="muted">For: {link.data.label}</p>}
-      <button className="btn primary" disabled={send.isPending} onClick={() => input.current?.click()}>
-        {send.isPending ? "Sending ..." : sent > 0 ? "Take another photo" : "Take a photo"}
+      <button className="btn big primary" disabled={send.isPending} onClick={() => input.current?.click()}>
+        {send.isPending ? "Sending..." : sent > 0 ? "Take another photo" : "Take a photo"}
       </button>
       <input
         ref={input}
@@ -51,8 +51,11 @@ export function SnapPage() {
         }}
       />
       {sent > 0 && !send.isPending && (
-        <div className="notice good">
-          {sent} {sent === 1 ? "photo" : "photos"} sent. It is on the master computer now.
+        <div className="notice good" role="status">
+          <Icon name="ok" />
+          <span className="grow">
+            {sent === 1 ? "1 photo sent. It is" : `${sent} photos sent. They are`} on the master computer now.
+          </span>
         </div>
       )}
       <ErrorNotice error={send.error} />

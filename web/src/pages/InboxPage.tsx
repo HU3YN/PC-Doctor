@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, type InboxPhoto } from "../api";
-import { Chips, ErrorNotice, Loading, SimilarCases } from "../components/Bits";
+import { Chips, ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
 import { formatDateTime } from "../format";
 
 function QrPanel() {
@@ -35,9 +35,9 @@ function QrPanel() {
   }, [path, base]);
 
   return (
-    <div className="card stack" style={{ gap: 10 }}>
+    <div className="card stack-12">
       <h2>Get photos from a phone</h2>
-      <p>
+      <p className="prose">
         Show a QR code, scan it with the phone&apos;s camera, and take the photo. It lands here, already
         read. No app and no sign-in on the phone.
       </p>
@@ -49,12 +49,12 @@ function QrPanel() {
         }}
       >
         <input
+          className="search"
           value={label}
           maxLength={200}
           onChange={(event) => setLabel(event.target.value)}
           placeholder="What is it for? e.g. bench 2, no POST (optional)"
           aria-label="Label for these photos"
-          style={{ maxWidth: 380 }}
         />
         <button className="btn primary" disabled={create.isPending}>
           {image ? "New QR code" : "Show QR code"}
@@ -62,16 +62,15 @@ function QrPanel() {
       </form>
       <ErrorNotice error={create.error} />
       {image && path && (
-        <div className="row" style={{ alignItems: "flex-start", gap: 18 }}>
+        <div className="row-12 top">
           <img className="qr" src={image} alt="QR code for sending photos" />
-          <div className="stack grow" style={{ gap: 6 }}>
-            <p>
-              Scan with the phone&apos;s camera. Works for 12 hours, for as many photos as you like.
-            </p>
-            <p className="small muted" style={{ overflowWrap: "anywhere" }}>{address}</p>
+          <div className="stack-8 grow">
+            <p>Scan with the phone&apos;s camera. Works for 12 hours, for as many photos as you like.</p>
+            <p className="small muted mono">{address}</p>
             {local && (
-              <div className="notice warn small">
-                <span>
+              <div className="notice warn">
+                <Icon name="warning" />
+                <span className="grow">
                   {lan
                     ? "The phone must be on the same network as this computer, and PC Doctor must have been started with -Lan."
                     : "This page is open as localhost, which a phone cannot reach. Start PC Doctor with -Lan (or host it) and open it by its network address."}
@@ -97,9 +96,12 @@ function OpenLinks() {
   const items = links.data ?? [];
   if (items.length === 0) return null;
   return (
-    <div className="card stack" style={{ gap: 10 }}>
-      <h2>Open phone links</h2>
-      <p className="muted small">
+    <section className="section">
+      <div className="section-title">
+        <h2>Open phone links</h2>
+        <span className="muted">{items.length}</span>
+      </div>
+      <p className="muted small prose">
         Each QR code works until it expires. Revoke one early if it was shared by mistake; photos already sent
         stay in the inbox.
       </p>
@@ -110,13 +112,15 @@ function OpenLinks() {
               <th>Label</th>
               <th>Made</th>
               <th>Expires</th>
-              <th />
+              <th>
+                <span className="sr-only">Action</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {items.map((link) => (
               <tr key={link.id}>
-                <td>{link.label || <span className="muted">no label</span>}</td>
+                <td>{link.label || <span className="muted">No label</span>}</td>
                 <td>{formatDateTime(link.created_at)}</td>
                 <td>{formatDateTime(link.expires_at)}</td>
                 <td className="num">
@@ -128,7 +132,7 @@ function OpenLinks() {
                         revoke.mutate(link.id);
                     }}
                   >
-                    Revoke
+                    Revoke link
                   </button>
                 </td>
               </tr>
@@ -137,7 +141,7 @@ function OpenLinks() {
         </table>
       </div>
       <ErrorNotice error={revoke.error} />
-    </div>
+    </section>
   );
 }
 
@@ -158,7 +162,7 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
       <a href={`/api/inbox/${photo.id}/image`} target="_blank" rel="noreferrer">
         <img src={`/api/inbox/${photo.id}/image`} alt="Photo sent from a phone" loading="lazy" />
       </a>
-      <div className="stack" style={{ gap: 8 }}>
+      <div className="stack-8">
         <div className="row">
           <span className="muted small grow">
             {formatDateTime(photo.created_at)}
@@ -166,7 +170,7 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
           </span>
           {photo.work_log_id ? (
             <Link className="btn" to={`/worklog/${photo.work_log_id}`}>
-              Logged - open entry
+              Open work-log entry
             </Link>
           ) : (
             <Link className="btn primary" to={`/worklog/new?${logParams.toString()}`}>
@@ -186,7 +190,7 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
         {photo.stop_codes.map((code) => (
           <div key={code.code}>
             <b>
-              {code.hex} {code.name}
+              <span className="mono">{code.hex}</span> <span className="mono">{code.name}</span>
             </b>
             {code.meaning && <span> - {code.meaning}</span>}
             {code.checks.length > 0 && <div className="small muted">First check: {code.checks[0]}</div>}
@@ -196,44 +200,48 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
           <p className="muted small">
             No stop code could be read automatically.
             {photo.text ? "" : " No text was found in the photo."}
+            {aiAvailable ? " Describe it with AI, or read it off the photo yourself." : " Read it off the photo yourself."}
           </p>
         )}
         <Chips items={[...photo.unknown_codes, ...photo.drivers]} code />
         {photo.ai && (
-          <div className="notice" style={{ display: "block" }}>
-            <b className="small">AI description - check it against the photo</b>
-            <p>{photo.ai.summary}</p>
-            {photo.ai.observations.length > 0 && (
-              <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
-                {photo.ai.observations.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            )}
-            {photo.ai.next_checks.length > 0 && (
-              <p className="small" style={{ marginTop: 4 }}>
-                <b>Try:</b> {photo.ai.next_checks.join(" · ")}
-              </p>
-            )}
-            {photo.ai.uncertain.length > 0 && (
-              <p className="small muted">Could not make out: {photo.ai.uncertain.join("; ")}</p>
-            )}
+          <div className="notice">
+            <Icon name="info" />
+            <div className="stack-4 grow">
+              <b className="small">AI description - check it against the photo</b>
+              <p>{photo.ai.summary}</p>
+              {photo.ai.observations.length > 0 && (
+                <ul className="list">
+                  {photo.ai.observations.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              )}
+              {photo.ai.next_checks.length > 0 && (
+                <p className="small">
+                  <b>Try:</b> {photo.ai.next_checks.join(" · ")}
+                </p>
+              )}
+              {photo.ai.uncertain.length > 0 && (
+                <p className="small muted">Could not make out: {photo.ai.uncertain.join("; ")}</p>
+              )}
+            </div>
           </div>
         )}
         {aiAvailable && !photo.ai && (
-          <div>
+          <div className="row">
             <button className="btn" disabled={describe.isPending} onClick={() => describe.mutate()}>
-              {describe.isPending ? "Looking ..." : "Describe with AI"}
+              {describe.isPending ? "Describing..." : "Describe with AI"}
             </button>
-            <span className="muted small"> Sends this photo to the AI provider.</span>
+            <span className="muted small">Sends this photo to the AI provider.</span>
           </div>
         )}
         <ErrorNotice error={describe.error ?? remove.error} />
         {photo.cases.length > 0 && (
-          <>
-            <b className="small">You have seen this before</b>
+          <div className="stack-8">
+            <h3>You have seen this before</h3>
             <SimilarCases cases={photo.cases} />
-          </>
+          </div>
         )}
       </div>
     </div>
@@ -246,7 +254,7 @@ export function InboxPage() {
   const assist = useQuery({ queryKey: ["assist"], queryFn: api.assist, staleTime: Infinity });
   const items = inbox.data?.items ?? [];
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>Photo inbox</h1>
@@ -261,23 +269,31 @@ export function InboxPage() {
       </div>
       <QrPanel />
       <OpenLinks />
-      <ErrorNotice error={inbox.error} />
-      {inbox.isLoading && <Loading what="Loading photos" />}
-      {inbox.isSuccess && items.length === 0 && (
-        <div className="card empty">
-          <h2>No photos yet</h2>
-          <p>Show the QR code above and scan it with a phone. Photos appear here within seconds.</p>
+      <section className="section">
+        <div className="section-title">
+          <h2>Photos</h2>
+          {items.length > 0 && <span className="muted">{items.length}</span>}
         </div>
-      )}
-      {items.map((photo) => (
-        <PhotoCard key={photo.id} photo={photo} aiAvailable={Boolean(assist.data?.available)} />
-      ))}
-      {assist.data && !assist.data.available && items.length > 0 && (
-        <p className="muted small">
-          The AI helper is off (no API key on this server), so photos are read by OCR only: stop codes on
-          screens, not LEDs or damage.
-        </p>
-      )}
+        <ErrorNotice error={inbox.error} />
+        {inbox.isLoading && <Loading what="Loading photos" />}
+        {inbox.isSuccess && items.length === 0 && (
+          <div className="empty">
+            <p>
+              <b>No photos yet.</b> Show the QR code above and scan it with a phone. Photos appear here within
+              seconds.
+            </p>
+          </div>
+        )}
+        {items.map((photo) => (
+          <PhotoCard key={photo.id} photo={photo} aiAvailable={Boolean(assist.data?.available)} />
+        ))}
+        {assist.data && !assist.data.available && items.length > 0 && (
+          <p className="muted small">
+            The AI helper is off (no API key on this server), so photos are read by OCR only: stop codes on
+            screens, not LEDs or damage.
+          </p>
+        )}
+      </section>
     </div>
   );
 }

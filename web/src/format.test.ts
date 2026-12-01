@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDuration, formatEvidence, formatMinutes, formatNumber, hzText, humanizeKey, splitList } from "./format";
+import { formatDuration, formatEvidence, formatMinutes, formatNumber, hzText, humanizeKey, splitList, shortCpu } from "./format";
 
 describe("formatNumber", () => {
   it("keeps one decimal under 100 and none above", () => {
@@ -59,5 +59,15 @@ describe("hzText", () => {
     expect(hzText(60)).toBe("60 Hz");
     expect(hzText(144)).toBe("144 Hz");
     expect(hzText(59.94)).toBe("60 Hz");
+  });
+});
+
+describe("shortCpu", () => {
+  it("drops the core count, trademarks and graphics suffix", () => {
+    expect(shortCpu("AMD Ryzen 7 9800X3D 8-Core Processor")).toBe("AMD Ryzen 7 9800X3D");
+    expect(shortCpu("Intel(R) Core(TM) i9-13900K")).toBe("Intel Core i9-13900K");
+    expect(shortCpu("AMD Ryzen 7 5800H with Radeon Graphics")).toBe("AMD Ryzen 7 5800H");
+    expect(shortCpu("Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz")).toBe("Intel Core i7-8700");
+    expect(shortCpu("Apple M2")).toBe("Apple M2");
   });
 });

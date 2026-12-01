@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice } from "../components/Bits";
+import { ErrorNotice, Icon } from "../components/Bits";
 
 // Why a Discord or Google sign-in did not go through (set by the server).
 const PROBLEMS: Record<string, string> = {
@@ -20,7 +20,7 @@ export function ProviderButtons({ intent }: { intent: "login" | "link" }) {
   const providers = oauth.data?.providers ?? [];
   if (providers.length === 0) return null;
   return (
-    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+    <div className="row">
       {providers.map((provider) => (
         // A plain link: the browser has to leave for the provider and come back.
         <a key={provider.name} className="btn" href={`/api/auth/oauth/${provider.name}/start?intent=${intent}`}>
@@ -67,11 +67,17 @@ export function LoginPage() {
       }}
     >
       <h1>Sign in</h1>
-      {problem && <div className="notice warn">{problem}</div>}
+      {problem && (
+        <div className="notice warn" role="alert">
+          <Icon name="warning" />
+          <span className="grow">{problem}</span>
+        </div>
+      )}
       <ProviderButtons intent="login" />
       <ProviderNote />
       <p className="muted small">
-        The technician signs in here. Runs, the work log and photos are only visible after signing in.
+        The technician signs in with a username and password. Runs, the work log and photos are
+        visible only after signing in.
       </p>
       <label className="field">
         Username
@@ -83,7 +89,7 @@ export function LoginPage() {
       </label>
       <ErrorNotice error={login.error} />
       <button className="btn primary" disabled={login.isPending}>
-        {login.isPending ? "Signing in ..." : "Sign in"}
+        {login.isPending ? "Signing in..." : "Sign in"}
       </button>
     </form>
   );
@@ -129,7 +135,7 @@ export function SetupPage() {
       </label>
       <ErrorNotice error={setup.error} />
       <button className="btn primary" disabled={setup.isPending}>
-        {setup.isPending ? "Creating ..." : "Create account"}
+        {setup.isPending ? "Creating the account..." : "Create the account"}
       </button>
     </form>
   );

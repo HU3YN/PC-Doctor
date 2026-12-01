@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "./api";
@@ -32,8 +33,8 @@ function Footer({ master }: { master: boolean }) {
         {meta.data?.rules.length ?? "-"} fault types
       </span>
       {master && demo > 0 && (
-        <span className="row" style={{ gap: 6 }}>
-          Demo data is loaded (made-up runs and notes).
+        <span className="row">
+          Demo data is loaded (made-up runs and work-log entries).
           <button className="btn quiet" onClick={() => clear.mutate()} disabled={clear.isPending}>
             Remove demo data
           </button>
@@ -43,9 +44,61 @@ function Footer({ master }: { master: boolean }) {
   );
 }
 
+const TOOLS = [
+  { to: "/lookup", label: "Look up a stop code" },
+  { to: "/wont-start", label: "Won't start" },
+  { to: "/live", label: "Live capture" },
+  { to: "/get", label: "Get the collector" },
+];
+
+/** The master's less-used pages, under one "Tools" menu. Closes on a click
+ *  outside, on Escape and when a page is picked. */
+function ToolsMenu() {
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDetailsElement>(null);
+  const here = TOOLS.some((tool) => location.pathname.startsWith(tool.to));
+  useEffect(() => setOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: MouseEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        box.current?.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  return (
+    <details
+      ref={box}
+      className={here ? "active" : undefined}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Tools</summary>
+      <div className="menu">
+        {TOOLS.map((tool) => (
+          <NavLink key={tool.to} to={tool.to}>
+            {tool.label}
+          </NavLink>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function NotFound() {
   return (
-    <div className="card empty">
+    <div className="empty">
       <h2>Page not found</h2>
       <p>
         <Link to="/">Back to the start</Link>
@@ -118,10 +171,7 @@ export function App() {
               </NavLink>
               <NavLink to="/worklog">Work log</NavLink>
               <NavLink to="/inbox">Photos{waiting > 0 ? ` (${waiting})` : ""}</NavLink>
-              <NavLink to="/lookup">Look up</NavLink>
-              <NavLink to="/wont-start">Won&apos;t start</NavLink>
-              <NavLink to="/live">Live</NavLink>
-              <NavLink to="/get">Get collector</NavLink>
+              <ToolsMenu />
               <NavLink to="/account">Account</NavLink>
             </nav>
           ) : (
@@ -134,21 +184,25 @@ export function App() {
             </nav>
           )}
           {master ? (
-            <span className="row">
-              <Link to="/worklog/new" className="btn primary">
+            <span className="topbar-end">
+              <Link to="/worklog/new" className="btn primary small">
                 + Log a job
               </Link>
-              <button className="btn quiet" onClick={() => logout.mutate()} title={`Signed in as ${auth.data.username}`}>
+              <span className="who">{auth.data.username}</span>
+              <button className="btn quiet small" onClick={() => logout.mutate()}>
                 Sign out
               </button>
             </span>
           ) : member ? (
-            <button className="btn quiet" onClick={() => logout.mutate()} title={`Signed in as ${auth.data.username}`}>
-              Sign out
-            </button>
+            <span className="topbar-end">
+              <span className="who">{auth.data.username}</span>
+              <button className="btn quiet small" onClick={() => logout.mutate()}>
+                Sign out
+              </button>
+            </span>
           ) : (
             !auth.data.setup_needed && (
-              <Link to="/login" className="btn">
+              <Link to="/login" className="btn small">
                 Sign in
               </Link>
             )

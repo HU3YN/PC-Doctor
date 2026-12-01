@@ -34,33 +34,33 @@ describe("CaptureFacts", () => {
     expect(screen.getByText("144 Hz")).toBeInTheDocument();
     expect(screen.getByText("240 Hz")).toBeInTheDocument();
     expect(screen.getByText("DELL G2724D")).toBeInTheDocument();
-    expect(screen.getByText("PC Doctor itself used about 1.4% of the CPU")).toBeInTheDocument();
+    expect(screen.getByText("About 1.4% of the CPU")).toBeInTheDocument();
     expect(screen.getByText("PresentMon")).toBeInTheDocument();
     expect(
-      screen.getByText("CPU temperature through PawnIO 2.2.0.0 - installed for this capture and removed afterwards"),
+      screen.getByText("PawnIO 2.2.0.0 - installed for this capture and removed afterwards"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Load at start: GTA5.exe drawing, GPU 9%, CPU 12%")).toBeInTheDocument();
-    expect(screen.getByText("Sensors read through LibreHardwareMonitorLib through PawnIO")).toBeInTheDocument();
+    expect(screen.getByText("GTA5.exe drawing, GPU 9%, CPU 12%")).toBeInTheDocument();
+    expect(screen.getByText("LibreHardwareMonitorLib through PawnIO")).toBeInTheDocument();
   });
 
   it("words the other driver outcomes and an idle start", () => {
     const { rerender } = render(<CaptureFacts facts={{ temperature_driver: { name: "PawnIO", already_installed: true } }} />);
-    expect(screen.getByText("CPU temperature through PawnIO - already installed, left in place")).toBeInTheDocument();
+    expect(screen.getByText("PawnIO - already installed, left in place")).toBeInTheDocument();
     rerender(<CaptureFacts facts={{ temperature_driver: { name: "PawnIO", asked: true } }} />);
     expect(screen.getByText(/offered, not allowed/)).toBeInTheDocument();
     rerender(<CaptureFacts facts={{ temperature_driver: { installed_by_collector: true, removed: false } }} />);
     expect(screen.getByText(/could not be removed - see the notes/)).toBeInTheDocument();
     rerender(<CaptureFacts facts={{ load_at_start: { busy: false, waited_seconds: 180 } }} />);
-    expect(screen.getByText("Load at start: idle (waited 3 min)")).toBeInTheDocument();
+    expect(screen.getByText("idle (waited 3 min)")).toBeInTheDocument();
   });
 
   it("labels the sensor sources", () => {
     const { rerender } = render(<CaptureFacts facts={{ sensors_source: "windows+nvidia-smi" }} />);
-    expect(screen.getByText("Sensors read through Windows and nvidia-smi")).toBeInTheDocument();
+    expect(screen.getByText("Windows and nvidia-smi")).toBeInTheDocument();
     rerender(<CaptureFacts facts={{ sensors_source: "windows" }} />);
-    expect(screen.getByText("Sensors read through Windows")).toBeInTheDocument();
+    expect(screen.getByText("Windows")).toBeInTheDocument();
     rerender(<CaptureFacts facts={{ sensors_source: "librehardwaremonitor" }} />);
-    expect(screen.getByText("Sensors read through LibreHardwareMonitor")).toBeInTheDocument();
+    expect(screen.getByText("LibreHardwareMonitor")).toBeInTheDocument();
   });
 
   it("renders nothing without facts", () => {

@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api";
-import { ErrorNotice } from "../components/Bits";
+import { ErrorNotice, Icon } from "../components/Bits";
 
 export function GetCollectorPage() {
   const info = useQuery({ queryKey: ["collector"], queryFn: api.collector });
@@ -11,11 +11,11 @@ export function GetCollectorPage() {
   const port = window.location.port ? `:${window.location.port}` : "";
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>Get the collector</h1>
-          <p className="sub">
+          <p className="sub prose">
             The collector is a small read-only script. It runs from a USB stick and saves what it
             finds back onto the stick. The one thing it can install is a temporary temperature
             driver, and only if you say yes.
@@ -29,12 +29,19 @@ export function GetCollectorPage() {
       </div>
       <ErrorNotice error={info.error} />
       {info.data && !info.data.available && (
-        <div className="notice warn">The collector files are not on this server.</div>
+        <div className="notice warn">
+          <Icon name="warning" />
+          <span className="grow">
+            The collector files are not on this server, so there is nothing to download. Point{" "}
+            <code>PCDOCTOR_COLLECTOR_DIR</code> at the <code>collector</code> folder of a PC Doctor
+            checkout and restart the server.
+          </span>
+        </div>
       )}
 
-      <div className="card">
+      <section className="section">
         <h2>With a USB stick</h2>
-        <ol className="steps" style={{ margin: 0 }}>
+        <ol className="list">
           <li>
             Download the zip above and unpack it onto a USB stick. You only do this once - keep the
             stick in your bag.
@@ -53,7 +60,7 @@ export function GetCollectorPage() {
           </li>
         </ol>
         {info.data && (
-          <div className="muted small stack" style={{ marginTop: 10, gap: 6 }}>
+          <div className="muted small stack-8 prose">
             {info.data.includes_presentmon ? (
               <p>
                 Frame-time captures work straight from this one download: PresentMon (Intel&apos;s
@@ -79,36 +86,42 @@ export function GetCollectorPage() {
               </p>
             )}
             {info.data.sha256 && (
-              <p>
-                SHA-256 of the collector zip:{" "}
-                <code style={{ wordBreak: "break-all" }}>{info.data.sha256}</code>.{" "}
-                {info.data.includes_presentmon ? (
-                  <>
-                    It is the same file as the collector release on GitHub for this version; check a
-                    copy with{" "}
-                    <code>gh attestation verify PCDoctor-collector.zip --repo HU3YN/PC-Doctor</code> or
-                    by comparing this hash with the release page.
-                  </>
-                ) : (
-                  <>
-                    Without PresentMon inside, it is not the same file as the GitHub release, so it
-                    will not match the release&apos;s hash or attestation.
-                  </>
-                )}
-              </p>
+              <>
+                <dl className="kv">
+                  <dt>SHA-256 of the zip</dt>
+                  <dd>
+                    <code>{info.data.sha256}</code>
+                  </dd>
+                </dl>
+                <p>
+                  {info.data.includes_presentmon ? (
+                    <>
+                      It is the same file as the collector release on GitHub for this version; check a
+                      copy with{" "}
+                      <code>gh attestation verify PCDoctor-collector.zip --repo HU3YN/PC-Doctor</code>{" "}
+                      or by comparing this hash with the release page.
+                    </>
+                  ) : (
+                    <>
+                      Without PresentMon inside, it is not the same file as the GitHub release, so it
+                      will not match the release&apos;s hash or attestation.
+                    </>
+                  )}
+                </p>
+              </>
             )}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="section">
         <h2>Straight from the PC being checked</h2>
-        <p>
+        <p className="prose">
           If that PC is on the same network as this one, open this page in its browser and download
           the collector there - no stick needed to get it. It can also send its result straight back.
         </p>
         {local ? (
-          <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+          <div className="stack-8 prose">
             <p>
               You are looking at this page on the master computer itself. Other PCs need its network
               address instead of <code>localhost</code>
@@ -123,26 +136,29 @@ export function GetCollectorPage() {
               </p>
             ))}
             <p className="muted small">
-              This only works if PC Doctor was started for the network (<code>Start-PCDoctor.cmd -Lan</code>
-              ). There are no logins yet, so do that only on a network you trust.
+              This only works if PC Doctor was started for the network (
+              <code>Start-PCDoctor.cmd -Lan</code>). Runs, the work log and photos still need a
+              sign-in, but anyone on the network can open the guest page and upload a run, so do
+              that only on a network you trust.
             </p>
           </div>
         ) : (
-          <p style={{ marginTop: 8 }}>
-            To send the result back without a stick, run the collector like this:
-            <br />
-            <code>PCDoctor.cmd -UploadUrl {window.location.origin}</code>
-          </p>
+          <div className="stack-8 prose">
+            <p>To send the result back without a stick, run the collector like this:</p>
+            <p>
+              <code>PCDoctor.cmd -UploadUrl {window.location.origin}</code>
+            </p>
+          </div>
         )}
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="section">
         <h2>The PC will not start at all?</h2>
-        <p>
+        <p className="prose">
           Nothing can run on it, so use <a href="/wont-start">Won&apos;t start</a>: upload a photo of
           the error screen, or pick what you see and get a checklist.
         </p>
-      </div>
+      </section>
     </div>
   );
 }

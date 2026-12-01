@@ -34,7 +34,7 @@ export function UploadZone() {
   }
 
   return (
-    <div className="stack" style={{ gap: 8 }}>
+    <div className="stack-8">
       <div
         className={over ? "dropzone over" : "dropzone"}
         role="button"
@@ -58,7 +58,7 @@ export function UploadZone() {
           send(event.dataTransfer.files);
         }}
       >
-        <strong>{upload.isPending ? "Analysing ..." : "Drop a run here, or click to choose a file"}</strong>
+        <strong>{upload.isPending ? "Uploading and analysing..." : "Drop a run here, or choose a file"}</strong>
         <span className="muted small">
           The <code>PCDoctor-run-....zip</code> the collector made, or a PresentMon <code>.csv</code>
         </span>
@@ -76,7 +76,7 @@ export function UploadZone() {
       </div>
       <ErrorNotice error={upload.error} />
       {upload.isSuccess && upload.data.length > 1 && (
-        <div className="notice good">{upload.data.length} runs uploaded.</div>
+        <div className="notice good" role="status">{upload.data.length} runs uploaded and analysed.</div>
       )}
     </div>
   );

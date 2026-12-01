@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice } from "../components/Bits";
+import { ErrorNotice, Icon } from "../components/Bits";
 import { formatDateTime } from "../format";
 import { ProviderButtons } from "./AuthPages";
 
@@ -30,11 +30,10 @@ function Security() {
     },
   });
   return (
-    <section className="card stack" style={{ gap: 10 }}>
+    <section className="section">
       <h2>Password and sessions</h2>
       <form
-        className="stack"
-        style={{ gap: 10, maxWidth: 420 }}
+        className="stack-12"
         onSubmit={(event) => {
           event.preventDefault();
           change.mutate();
@@ -42,19 +41,26 @@ function Security() {
       >
         <label className="field">
           Current password
-          <input type="password" required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <input className="w-label" type="password" required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
         </label>
         <label className="field">
           New password (10 characters or more)
-          <input type="password" required minLength={10} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+          <input className="w-label" type="password" required minLength={10} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
         </label>
         <ErrorNotice error={change.error} />
-        {change.isSuccess && <p className="small">Password changed. Every other browser has been signed out.</p>}
-        <button className="btn primary" disabled={change.isPending}>
-          Change password
-        </button>
+        {change.isSuccess && (
+          <div className="notice good" role="status">
+            <Icon name="ok" />
+            <span className="grow">Password changed. Every other browser has been signed out.</span>
+          </div>
+        )}
+        <div>
+          <button className="btn primary" disabled={change.isPending}>
+            {change.isPending ? "Changing..." : "Change password"}
+          </button>
+        </div>
       </form>
-      <p className="muted small">
+      <p className="muted small prose mt-8">
         Lost a phone or used a shared computer? Sign out everywhere ends every session of this account, this one
         included.
       </p>
@@ -66,7 +72,7 @@ function Security() {
             if (window.confirm("Sign out on every browser, this one included?")) everywhere.mutate();
           }}
         >
-          Sign out everywhere
+          {everywhere.isPending ? "Signing out..." : "Sign out everywhere"}
         </button>
       </div>
       <ErrorNotice error={everywhere.error} />
@@ -91,71 +97,95 @@ export function AccountPage() {
   const members = (accounts.data ?? []).filter((account) => account.role !== "master");
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>Account</h1>
-          <p className="sub">Sign-in with Discord or Google, and the people who have their own account.</p>
+          <p className="sub">Your password, sign-in with Discord or Google, and the members who have their own account.</p>
         </div>
       </div>
       <ErrorNotice error={identities.error ?? accounts.error ?? unlink.error ?? remove.error} />
 
       <Security />
 
-      <section className="card stack" style={{ gap: 10 }}>
-        <h2>Your sign-in</h2>
+      <section className="section">
+        <h2>Discord and Google sign-in</h2>
         {!configured && (
-          <p className="muted small">
+          <p className="muted small prose">
             Sign-in with Discord or Google is not set up on this server. It needs <code>PCDOCTOR_PUBLIC_URL</code> and
             a client id and secret in <code>.env</code> - see <code>docs/oauth.md</code>. Your password keeps working.
           </p>
         )}
         {(identities.data ?? []).map((identity) => (
-          <div key={identity.id} className="row" style={{ justifyContent: "space-between" }}>
-            <span>
+          <div key={identity.id} className="row">
+            <span className="grow">
               {identity.provider} <span className="muted small">linked {formatDateTime(identity.linked_at)}</span>
             </span>
-            <button className="btn quiet" disabled={unlink.isPending} onClick={() => unlink.mutate(identity.id)}>
+            <button className="btn quiet small" disabled={unlink.isPending} onClick={() => unlink.mutate(identity.id)}>
               Unlink
             </button>
           </div>
         ))}
         <ProviderButtons intent="link" />
         {configured && (
-          <p className="muted small">
+          <p className="muted small prose">
             Linking lets you sign in as the master with that account. Only its id is stored - no name, no email.
           </p>
         )}
       </section>
 
-      <section className="card stack" style={{ gap: 10 }}>
+      <section className="section">
         <h2>Members</h2>
-        <p className="muted small">
+        <p className="muted small prose">
           {oauth.data?.signup
             ? "Sign-up is open: anyone who signs in with Discord or Google gets a member account."
             : "Sign-up is closed (PCDOCTOR_OAUTH_SIGNUP is off): nobody new can make an account."}{" "}
           A member sees only the runs they uploaded - never the work log, photos or other runs.
         </p>
-        {members.length === 0 && <p className="muted">No members.</p>}
-        {members.map((account) => (
-          <div key={account.id} className="row" style={{ justifyContent: "space-between" }}>
-            <span>
-              {account.username}{" "}
-              <span className="muted small">
-                {account.providers.join(", ")} · since {formatDateTime(account.created_at)}
-              </span>
-            </span>
-            <button
-              className="btn quiet"
-              disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm("Remove this member? Their runs stay in your list.")) remove.mutate(account.id);
-              }}
-            >
-              Remove
-            </button>
+        {accounts.isSuccess && members.length === 0 && (
+          <p className="muted">
+            No members yet.{" "}
+            {oauth.data?.signup
+              ? "Anyone who signs in with Discord or Google appears here."
+              : "To let people make one, turn on PCDOCTOR_OAUTH_SIGNUP."}
+          </p>
+        )}
+        {members.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Signs in with</th>
+                  <th>Since</th>
+                  <th>
+                <span className="sr-only">Action</span>
+              </th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((account) => (
+                  <tr key={account.id}>
+                    <td>{account.username}</td>
+                    <td>{account.providers.join(", ")}</td>
+                    <td className="muted">{formatDateTime(account.created_at)}</td>
+                    <td>
+                      <button
+                        className="btn quiet small"
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          if (window.confirm("Remove this member? Their runs stay in your list.")) remove.mutate(account.id);
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
       </section>
     </div>
   );

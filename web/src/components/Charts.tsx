@@ -67,16 +67,17 @@ interface TimeChartProps {
   series: SeriesSpec[];
   note?: string;
   zeroBased?: boolean;
-  limit?: { value: number; label: string };
+  limit?: { value: number; label: string; crossed?: boolean };
+  wide?: boolean;
 }
 
-export function TimeChart({ title, unit, rows, series, note, zeroBased, limit }: TimeChartProps) {
+export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, wide }: TimeChartProps) {
   const last = rows.length > 0 ? Number(rows[rows.length - 1]?.t ?? 0) : 0;
   return (
-    <div className="card">
+    <div className={wide ? "chart-box wide" : "chart-box"}>
       <div className="chart-head">
         <h3>
-          {title} <span className="muted small">({unit})</span>
+          {title}, <span className="unit">{unit}</span>
         </h3>
         {/* One series is named by the title; two or more always get a legend. */}
         {series.length > 1 && (
@@ -119,9 +120,9 @@ export function TimeChart({ title, unit, rows, series, note, zeroBased, limit }:
             {limit && (
               <ReferenceLine
                 y={limit.value}
-                stroke="var(--axis)"
-                strokeDasharray="0"
-                label={{ value: limit.label, position: "insideTopRight", fill: "var(--muted)", fontSize: 11 }}
+                stroke={limit.crossed ? "var(--warning)" : "var(--axis)"}
+                strokeDasharray="4 3"
+                label={{ value: limit.label, position: "insideTopRight", fill: "var(--muted)", fontSize: 12 }}
               />
             )}
             {series.map((spec) => (
@@ -216,7 +217,28 @@ export const SENSOR_CHARTS: { title: string; unit: string; zeroBased?: boolean; 
   },
 ];
 
-export function RunCharts({ series }: { series: Series }) {
+/** A limit line is drawn when the readings come within 15 units of it, so a
+ *  cool run's chart is not squashed by an empty band up to the limit. */
+function temperatureLimit(
+  columns: Record<string, (number | null)[] | undefined>,
+  limits: Record<string, number>,
+): { value: number; label: string; crossed: boolean } | undefined {
+  const lines: [string, string, string][] = [
+    ["gpu_hotspot_c", "gpu_hotspot_warn_c", "GPU hot spot warning"],
+    ["cpu_temp_c", "cpu_temp_warn_c", "CPU warning"],
+    ["gpu_temp_c", "gpu_temp_warn_c", "GPU warning"],
+  ];
+  for (const [key, name, label] of lines) {
+    const limit = limits[name];
+    const values = (columns[key] ?? []).filter((value): value is number => value !== null);
+    if (limit === undefined || values.length === 0) continue;
+    const peak = Math.max(...values);
+    if (peak >= limit - 15) return { value: limit, label: `${label} ${formatNumber(limit)} °C`, crossed: peak >= limit };
+  }
+  return undefined;
+}
+
+export function RunCharts({ series, limits = {} }: { series: Series; limits?: Record<string, number> }) {
   const charts = [];
   const frames = series.frames;
   if (frames && frames.t.length > 1) {
@@ -226,12 +248,13 @@ export function RunCharts({ series }: { series: Series }) {
         title="Frame time"
         unit="ms"
         zeroBased
+        wide
         rows={toRows(frames.t, { max_ms: frames.max_ms, avg_ms: frames.avg_ms })}
         series={[
           { key: "avg_ms", label: "Average", color: "var(--series-1)" },
           { key: "max_ms", label: "Slowest frame", color: "var(--series-2)" },
         ]}
-        note="Lower and flatter is better. Tall orange peaks are the stutters: single frames that took far longer than the ones around them."
+        note="Lower and flatter is better. Peaks in the slowest-frame line are stutters: single frames that took far longer than the ones around them."
       />,
     );
   }
@@ -252,10 +275,11 @@ export function RunCharts({ series }: { series: Series }) {
           zeroBased={chart.zeroBased}
           rows={toRows(sensors.t, columns)}
           series={present}
+          limit={chart.unit === "°C" ? temperatureLimit(columns, limits) : undefined}
         />,
       );
     }
   }
   if (charts.length === 0) return null;
-  return <div className="stack">{charts}</div>;
+  return <div className="charts">{charts}</div>;
 }

@@ -1,83 +1,82 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
 import { CaseCard, Chips, ErrorNotice, Icon, Loading, SeverityBadge, SimilarCases } from "../components/Bits";
 import { CaptureFacts } from "../components/CaptureFacts";
 import { RunCharts } from "../components/Charts";
+import { KeyReadings } from "../components/KeyReadings";
 import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeKey } from "../format";
 
-function FindingCard({ finding, categories }: { finding: Finding; categories: Record<string, string> }) {
+function FindingRow({ finding, categories }: { finding: Finding; categories: Record<string, string> }) {
   const evidence = Object.entries(finding.evidence);
   return (
-    <article className={`finding ${finding.severity}`}>
-      <div className="row">
+    <li className="finding">
+      <div>
         <SeverityBadge level={finding.severity} />
-        <span className="chip">{categories[finding.category] ?? finding.category}</span>
-        <Chips items={finding.error_codes} code />
       </div>
-      <h3>{finding.title}</h3>
-      <p className="summary">{finding.summary}</p>
-      {finding.next_checks.length > 0 && (
-        <>
-          <div className="next-title">What to check next</div>
-          <ol>
-            {finding.next_checks.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        </>
-      )}
-      {evidence.length > 0 && (
-        <details>
-          <summary>The numbers behind this</summary>
-          <dl className="evidence">
-            {evidence.map(([key, value]) => (
-              <div key={key} style={{ display: "contents" }}>
-                <dt>{humanizeKey(key)}</dt>
-                <dd>{formatEvidence(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      )}
-    </article>
+      <div className="what">
+        <h3>{finding.title}</h3>
+        <div className="meta">
+          <span className="chip">{categories[finding.category] ?? finding.category}</span>
+          <Chips items={finding.error_codes} code />
+        </div>
+        <p className="summary">{finding.summary}</p>
+        {finding.next_checks.length > 0 && (
+          <div>
+            <div className="next-title">What to check next</div>
+            <ol>
+              {finding.next_checks.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          </div>
+        )}
+        {evidence.length > 0 && (
+          <details>
+            <summary>The numbers behind this</summary>
+            <dl className="evidence">
+              {evidence.map(([key, value]) => (
+                <div key={key} className="contents">
+                  <dt>{humanizeKey(key)}</dt>
+                  <dd>{formatEvidence(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
+      </div>
+    </li>
   );
 }
 
-function Tiles({ run }: { run: RunDetail }) {
-  const frames = run.frame_stats;
-  const sensors = run.sensor_stats;
-  const tiles: { label: string; value: string; unit?: string; note?: string }[] = [];
-  if (frames) {
-    tiles.push({ label: "Average FPS", value: formatNumber(frames.avg_fps) });
-    tiles.push({
-      label: "1% low FPS",
-      value: formatNumber(frames.fps_1pct_low),
-      note: "average of the slowest 1% of frames",
-    });
-    tiles.push({
-      label: "Frame spikes",
-      value: formatNumber(frames.spike_count),
-      note: `${formatNumber(frames.spikes_per_min)} per minute · ${frames.hitch_count} of 100 ms+`,
-    });
-  }
-  if (sensors.cpu_temp_c) tiles.push({ label: "CPU peak", value: formatNumber(sensors.cpu_temp_c.max), unit: "°C" });
-  if (sensors.gpu_temp_c) tiles.push({ label: "GPU peak", value: formatNumber(sensors.gpu_temp_c.max), unit: "°C" });
-  if (tiles.length === 0) return null;
+function Findings({
+  id,
+  title,
+  aside,
+  findings,
+  categories,
+}: {
+  id: string;
+  title: string;
+  aside?: string;
+  findings: Finding[];
+  categories: Record<string, string>;
+}) {
+  if (findings.length === 0) return null;
   return (
-    <div className="tiles">
-      {tiles.map((tile) => (
-        <div className="tile" key={tile.label}>
-          <div className="label">{tile.label}</div>
-          <div className="value">
-            {tile.value} {tile.unit && <small>{tile.unit}</small>}
-          </div>
-          {tile.note && <div className="note">{tile.note}</div>}
-        </div>
-      ))}
-    </div>
+    <section className="stack-8" aria-labelledby={id}>
+      <div className="section-title">
+        <h2 id={id}>{title}</h2>
+        {aside && <span className="muted">{aside}</span>}
+      </div>
+      <ul className="findings">
+        {findings.map((finding) => (
+          <FindingRow key={finding.code + finding.title} finding={finding} categories={categories} />
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -85,26 +84,36 @@ const CHECK_ICON: Record<Check["status"], string> = { passed: "ok", found: "warn
 
 function Checks({ checks }: { checks: Check[] }) {
   const passed = checks.filter((check) => check.status === "passed");
+  const found = checks.filter((check) => check.status === "found");
   const skipped = checks.filter((check) => check.status === "no_data" || check.status === "error");
   return (
-    <div className="card">
-      <h2>What was checked</h2>
-      <p className="muted small" style={{ marginBottom: 8 }}>
-        {passed.length} checks passed. {skipped.length} could not run because this run does not have the
-        data they need{skipped.length > 0 ? " - a capture with PresentMon and LibreHardwareMonitor fills most of them in." : "."}
-      </p>
-      <div className="checks">
-        {[...passed, ...skipped].map((check) => (
-          <div key={check.code} className={`check ${check.status}`}>
+    <section className="section" aria-labelledby="checks">
+      <div className="section-title">
+        <h2 id="checks">What was checked</h2>
+        <span className="muted">
+          {found.length} found something · {passed.length} passed · {skipped.length} not checked
+        </span>
+      </div>
+      {skipped.length > 0 && (
+        <p className="muted small prose">
+          &quot;Not checked&quot; means this run does not have the data the check needs. A 5-minute capture with a
+          game running, as administrator, fills most of them in.
+        </p>
+      )}
+      <ul className="checks">
+        {[...found, ...passed, ...skipped].map((check) => (
+          <li key={check.code} className={`check ${check.status}`}>
             <Icon name={CHECK_ICON[check.status]} />
             <span>
               {check.title}
+              {check.status === "found" && " - found"}
               {check.status === "no_data" && " - not checked"}
+              {check.status === "error" && " - failed to run"}
             </span>
-          </div>
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>
+    </section>
   );
 }
 
@@ -112,42 +121,46 @@ function SensorTable({ run }: { run: RunDetail }) {
   const rows = Object.entries(run.sensor_stats);
   if (rows.length === 0) return null;
   return (
-    <div className="card table-wrap">
-      <h2>Sensor readings</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Reading</th>
-            <th className="num">Lowest</th>
-            <th className="num">Average</th>
-            <th className="num">95% of the time below</th>
-            <th className="num">Highest</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([key, stat]) => (
-            <tr key={key}>
-              <td>{stat.label}</td>
-              <td className="num">{formatNumber(stat.min, stat.unit)}</td>
-              <td className="num">{formatNumber(stat.avg, stat.unit)}</td>
-              <td className="num">{formatNumber(stat.p95, stat.unit)}</td>
-              <td className="num">{formatNumber(stat.max, stat.unit)}</td>
+    <div className="stack-8">
+      <h3>Sensor readings over the whole capture</h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Sensor</th>
+              <th className="num">Lowest</th>
+              <th className="num">Average</th>
+              <th className="num">95% of the time below</th>
+              <th className="num">Highest</th>
+              <th>Unit</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map(([key, stat]) => (
+              <tr key={key}>
+                <td>{stat.label}</td>
+                <td className="num">{formatNumber(stat.min)}</td>
+                <td className="num">{formatNumber(stat.avg)}</td>
+                <td className="num">{formatNumber(stat.p95)}</td>
+                <td className="num">
+                  <b>{formatNumber(stat.max)}</b>
+                </td>
+                <td className="muted">{stat.unit}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
-/** The diagnosis of one run. With `shared`, it is a guest's private link:
- *  the same diagnosis, without the master's tools or work log. */
 function List({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
   return (
     <div>
       <strong>{title}</strong>
-      <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+      <ol className="list">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
@@ -164,29 +177,34 @@ function Troubleshooter({ runId, categories }: { runId: string; categories: Reco
   if (!assist.data?.available) return null;
   const answer = ask.data;
   return (
-    <section className="card stack" style={{ gap: 10 }}>
-      <div className="section-title">
-        <h2>Ask the troubleshooter</h2>
-      </div>
-      <p className="muted small">
-        Sends this run's findings, and your matching earlier jobs, to the AI provider. It suggests the most likely
-        cause and how to confirm it. Treat it as a second opinion to check, not a verdict.
+    <section className="section no-print" aria-labelledby="troubleshooter">
+      <h2 id="troubleshooter">Ask the troubleshooter</h2>
+      <p className="muted small prose">
+        Sends this run&apos;s findings, and your matching earlier jobs, to the AI provider. It suggests the most
+        likely cause and how to confirm it. A second opinion to check, not a verdict.
       </p>
-      <div className="row" style={{ gap: 8 }}>
+      <form
+        className="row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          ask.mutate();
+        }}
+      >
         <input
           className="grow"
           value={question}
           maxLength={2000}
-          placeholder="Optional: what do you want to know? (e.g. could this be the PSU?)"
+          placeholder="Optional question, e.g. could this be the PSU?"
+          aria-label="Question for the troubleshooter"
           onChange={(event) => setQuestion(event.target.value)}
         />
-        <button className="btn" disabled={ask.isPending} onClick={() => ask.mutate()}>
-          {ask.isPending ? "Thinking ..." : "Find the likely cause"}
+        <button className="btn" disabled={ask.isPending}>
+          {ask.isPending ? "Asking the AI provider..." : "Find the likely cause"}
         </button>
-      </div>
+      </form>
       <ErrorNotice error={ask.error} />
       {answer && (
-        <div className="stack" style={{ gap: 10 }}>
+        <div className="stack-12">
           <div>
             <strong>{answer.likely_cause || "No clear cause."}</strong>
             <div className="muted small">
@@ -196,7 +214,7 @@ function Troubleshooter({ runId, categories }: { runId: string; categories: Reco
           {answer.because.length > 0 && (
             <div>
               <strong>Based on</strong>
-              <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+              <ul className="list">
                 {answer.because.map((reason) => (
                   <li key={reason.finding + reason.why}>
                     <code>{reason.finding}</code>: {reason.why}
@@ -223,15 +241,19 @@ function Comparison({ runId }: { runId: string }) {
   if (!data) return null;
   const shown = data.groups.filter((group) => group.metrics.length > 0);
   return (
-    <section className="card stack" style={{ gap: 10 }}>
-      <h2>Compared with the same build</h2>
-      <p className="muted small">
-        {data.gpu ?? "Unknown graphics card"} in {data.application ?? "an unknown game"}. Only your own stored
-        runs count, and nothing is shown with fewer than {data.minimum} of them.
+    <section className="section no-print" aria-labelledby="comparison">
+      <div className="section-title">
+        <h2 id="comparison">Compared with the same build</h2>
+        <span className="muted">
+          {data.gpu ?? "Unknown graphics card"} in {data.application ?? "an unknown game"}
+        </span>
+      </div>
+      <p className="muted small prose">
+        Only your own stored runs count, and nothing is shown with fewer than {data.minimum} of them.
       </p>
-      {shown.length === 0 && <p>{data.reason}</p>}
+      {shown.length === 0 && <p className="prose">{data.reason}</p>}
       {shown.map((group) => (
-        <div key={group.title} className="stack" style={{ gap: 6 }}>
+        <div key={group.title} className="stack-8">
           <h3>
             {group.title} <span className="muted small">({group.runs} other runs)</span>
           </h3>
@@ -240,26 +262,31 @@ function Comparison({ runId }: { runId: string }) {
               <thead>
                 <tr>
                   <th>Reading</th>
-                  <th>This run</th>
-                  <th>Middle half of the others</th>
-                  <th>Better than</th>
+                  <th className="num">This run</th>
+                  <th className="num">Lower quartile</th>
+                  <th className="num">Median</th>
+                  <th className="num">Upper quartile</th>
+                  <th className="num">Better than</th>
+                  <th>Unit</th>
                 </tr>
               </thead>
               <tbody>
                 {group.metrics.map((metric) => (
                   <tr key={metric.key}>
-                    <td>{metric.label}</td>
                     <td>
-                      {formatNumber(metric.value)} {metric.unit}
+                      {metric.label}
+                      <div className="cell-sub">{metric.higher_is_better ? "higher is better" : "lower is better"}</div>
                     </td>
-                    <td>
-                      {formatNumber(metric.q1)} to {formatNumber(metric.q3)} {metric.unit} (median{" "}
-                      {formatNumber(metric.median)})
+                    <td className="num">
+                      <b>{formatNumber(metric.value)}</b>
                     </td>
-                    <td>
+                    <td className="num">{formatNumber(metric.q1)}</td>
+                    <td className="num">{formatNumber(metric.median)}</td>
+                    <td className="num">{formatNumber(metric.q3)}</td>
+                    <td className="num">
                       {metric.better_than_pct}% of {metric.peers}
-                      <span className="muted small">{metric.higher_is_better ? " (higher is better)" : " (cooler is better)"}</span>
                     </td>
+                    <td className="muted">{metric.unit}</td>
                   </tr>
                 ))}
               </tbody>
@@ -284,9 +311,9 @@ function PrivateLinks({ runId }: { runId: string }) {
   const items = links.data ?? [];
   if (items.length === 0) return null;
   return (
-    <section className="card stack" style={{ gap: 10 }}>
-      <h2>Private links</h2>
-      <p className="muted small">
+    <section className="section no-print" aria-labelledby="private-links">
+      <h2 id="private-links">Private links</h2>
+      <p className="muted small prose">
         Everyone who uploaded this file got their own link to it. Revoking one stops that link working; the run
         and the other links stay.
       </p>
@@ -297,7 +324,9 @@ function PrivateLinks({ runId }: { runId: string }) {
               <th>Label they typed</th>
               <th>Made</th>
               <th>By</th>
-              <th />
+              <th>
+                <span className="sr-only">Action</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -315,7 +344,7 @@ function PrivateLinks({ runId }: { runId: string }) {
                         revoke.mutate(link.id);
                     }}
                   >
-                    Revoke
+                    Revoke link
                   </button>
                 </td>
               </tr>
@@ -328,12 +357,65 @@ function PrivateLinks({ runId }: { runId: string }) {
   );
 }
 
+/** The PC as a short key/value list, beside the verdict. */
+function PcSpec({ run }: { run: RunDetail }) {
+  const rows: [string, string | number | null | undefined][] = [
+    ["CPU", run.device.cpu],
+    ["GPU", run.device.gpu],
+    ["RAM", run.ram_gb ? `${run.ram_gb} GB` : null],
+    ["Board", run.device.motherboard],
+    ["Windows", run.device.os],
+  ];
+  const shown = rows.filter(([, value]) => value !== null && value !== undefined && value !== "");
+  if (shown.length === 0) return null;
+  return (
+    <dl className="kv" aria-label="This PC">
+      {shown.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function countText(critical: number, warning: number, notes: number): string {
+  const parts = [];
+  if (critical) parts.push(`${critical} critical`);
+  if (warning) parts.push(`${warning} ${warning === 1 ? "warning" : "warnings"}`);
+  if (notes) parts.push(`${notes} ${notes === 1 ? "note" : "notes"}`);
+  return parts.join(", ");
+}
+
+// A closed <details> prints closed. Open them all for printing, so the
+// evidence is on paper, and close the ones that were closed afterwards.
+function usePrintOpensDetails() {
+  useEffect(() => {
+    let opened: HTMLDetailsElement[] = [];
+    const before = () => {
+      opened = Array.from(document.querySelectorAll("details:not([open])"));
+      opened.forEach((item) => (item.open = true));
+    };
+    const after = () => opened.forEach((item) => (item.open = false));
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
+  }, []);
+}
+
+/** The diagnosis of one run. With `shared`, it is a guest's private link:
+ *  the same diagnosis, without the master's tools or work log. */
 export function RunPage({ shared = false, mine = false }: { shared?: boolean; mine?: boolean }) {
   // A member looking at their own run sees what a guest sees through a link.
   const limited = shared || mine;
   const { id = "", key = "" } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
+  usePrintOpensDetails();
   const run = useQuery({
     queryKey: shared ? ["shared", key] : mine ? ["my-run", id] : ["run", id],
     queryFn: () => (shared ? api.sharedRun(key) : mine ? api.myRun(id) : api.run(id)),
@@ -375,21 +457,24 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   });
 
   if (run.isLoading) return <Loading what="Loading the run" />;
-  if (run.error || !run.data) return <ErrorNotice error={run.error ?? "Run not found."} />;
+  if (run.error || !run.data) return <ErrorNotice error={run.error ?? "Run not found. It may have been deleted."} />;
   const data = run.data;
   const categories = meta.data?.categories ?? {};
+  const limits = meta.data?.limits ?? {};
   const problems = data.findings.filter((finding) => finding.severity !== "info");
   const notes = data.findings.filter((finding) => finding.severity === "info");
-  const device = [data.device.cpu, data.device.gpu, data.ram_gb ? `${data.ram_gb} GB RAM` : null, data.device.motherboard, data.device.os]
-    .filter(Boolean)
-    .join(" · ");
+  const ran = data.checks.filter((check) => check.status === "passed" || check.status === "found").length;
+  const counts = countText(data.critical_count, data.warning_count, notes.length);
+  const when = data.captured_at
+    ? `Collected ${formatDateTime(data.captured_at)}`
+    : `Uploaded ${formatDateTime(data.created_at)}`;
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           {!limited && (
-            <Link to="/" className="small">
+            <Link to="/" className="crumb no-print">
               &larr; All runs
             </Link>
           )}
@@ -398,7 +483,6 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           ) : editing ? (
             <form
               className="row"
-              style={{ marginTop: 6 }}
               onSubmit={(event) => {
                 event.preventDefault();
                 rename.mutate();
@@ -406,12 +490,12 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
             >
               <input
                 autoFocus
+                className="w-label"
                 value={label}
                 maxLength={200}
                 onChange={(event) => setLabel(event.target.value)}
                 placeholder="Label, e.g. bench 3 after repaste"
                 aria-label="Run label"
-                style={{ width: 320 }}
               />
               <button className="btn primary" disabled={rename.isPending}>
                 Save
@@ -421,8 +505,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
               </button>
             </form>
           ) : (
-            <h1 style={{ marginTop: 4 }}>
-              {data.label || "Unlabelled run"}{" "}
+            <div className="row">
+              <h1>{data.label || "Unlabelled run"}</h1>
               <button
                 className="btn quiet small"
                 onClick={() => {
@@ -432,124 +516,122 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
               >
                 Rename
               </button>
-            </h1>
+            </div>
           )}
-          <p className="sub small">
-            {data.captured_at ? `Collected ${formatDateTime(data.captured_at)}` : `Uploaded ${formatDateTime(data.created_at)}`}
-            {data.mode === "capture" && data.frame_stats ? ` · ${formatDuration(data.frame_stats.duration_s)} of ${data.frame_stats.application}` : ""}
+          <p className="sub">
+            {when}
+            {data.mode === "capture" && data.frame_stats
+              ? ` · ${formatDuration(data.frame_stats.duration_s)} of ${data.frame_stats.application}`
+              : ""}
             {data.mode === "quick" ? " · quick health check" : ""}
-            {data.is_demo ? " · demo data" : ""}
+            {data.is_demo ? " · demo data (made up)" : ""}
           </p>
+          {shared && <p className="print-only small">{window.location.href}</p>}
         </div>
-        <div className="row" hidden={limited}>
-          <Link className="btn primary" to={`/worklog/new?run=${data.id}`}>
-            Log this job
-          </Link>
-          <a className="btn" href={`/api/runs/${data.id}/download`}>
-            Download
-          </a>
-          <button
-            className="btn danger"
-            disabled={remove.isPending}
-            onClick={() => {
-              if (window.confirm("Delete this run? Work-log entries made from it are kept.")) remove.mutate();
-            }}
-          >
-            Delete
-          </button>
+        <div className="row no-print">
+          {!limited && (
+            <Link className="btn primary" to={`/worklog/new?run=${data.id}`}>
+              Log this job
+            </Link>
+          )}
+          {limited && (
+            <button className="btn" onClick={() => window.print()}>
+              Print
+            </button>
+          )}
+          {!limited && (
+            <a className="btn" href={`/api/runs/${data.id}/download`}>
+              Download the run (.zip)
+            </a>
+          )}
+          {!limited && (
+            <button
+              className="btn danger"
+              disabled={remove.isPending}
+              onClick={() => {
+                if (window.confirm("Delete this run? Work-log entries made from it are kept.")) remove.mutate();
+              }}
+            >
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
       <ErrorNotice error={rename.error ?? reanalyze.error ?? remove.error} />
 
-      <div className={`verdict ${data.verdict}`}>
-        <div className="grow">
+      <div className="verdict">
+        <div>
           <SeverityBadge level={data.verdict} />
-          <div className="headline" style={{ marginTop: 6 }}>
-            {data.headline}
-          </div>
-          {device && <div className="muted small" style={{ marginTop: 4 }}>{device}</div>}
+          <p className="headline">{data.headline}</p>
+          <p className="counts">
+            {counts ? `${counts} · ` : ""}
+            {ran} of {data.checks.length} checks ran
+          </p>
         </div>
+        <PcSpec run={data} />
       </div>
 
       {shared && (
         <div className="notice">
-          <span>
-            This page is private to this link - bookmark it or copy the address to come back.
-            Nobody else&apos;s results are visible from here.
+          <Icon name="info" />
+          <span className="grow">
+            This page is private to this link. Bookmark it or copy the address to come back; nobody else&apos;s
+            results are visible from here.
           </span>
         </div>
       )}
 
       {data.rules_outdated && !limited && (
         <div className="notice warn">
+          <Icon name="warning" />
           <span className="grow">This run was analysed with older rules. Analyse it again to apply the current ones.</span>
-          <button className="btn" onClick={() => reanalyze.mutate()} disabled={reanalyze.isPending}>
-            {reanalyze.isPending ? "Analysing ..." : "Analyse again"}
+          <button className="btn small" onClick={() => reanalyze.mutate()} disabled={reanalyze.isPending}>
+            {reanalyze.isPending ? "Analysing..." : "Analyse again"}
           </button>
         </div>
       )}
 
-      <Tiles run={data} />
+      <Findings id="problems" title="What is wrong" aside="most serious first" findings={problems} categories={categories} />
 
-      {problems.length > 0 && (
-        <section className="stack" style={{ gap: 12 }}>
-          <div className="section-title">
-            <h2>What is wrong</h2>
+      {!limited && data.work_log.length > 0 && (
+        <section className="section no-print" aria-labelledby="logged">
+          <h2 id="logged">Logged from this run</h2>
+          <div className="stack-8">
+            {data.work_log.map((entry) => (
+              <CaseCard key={entry.id} entry={entry} />
+            ))}
           </div>
-          {problems.map((finding) => (
-            <FindingCard key={finding.code + finding.title} finding={finding} categories={categories} />
-          ))}
         </section>
       )}
 
-      {!limited && <Troubleshooter runId={data.id} categories={categories} />}
-
-      {!limited && data.frame_stats && <Comparison runId={data.id} />}
-
-      {(data.similar_cases.length > 0 || data.work_log.length > 0) && (
-        <section className="stack" style={{ gap: 12 }}>
-          {data.work_log.length > 0 && (
-            <>
-              <div className="section-title">
-                <h2>Logged from this run</h2>
-              </div>
-              {data.work_log.map((entry) => (
-                <CaseCard key={entry.id} entry={entry} />
-              ))}
-            </>
-          )}
-          {data.similar_cases.length > 0 && (
-            <>
-              <div className="section-title">
-                <h2>You have seen this before</h2>
-                <span className="muted small">from your work log</span>
-              </div>
-              <SimilarCases cases={data.similar_cases} />
-            </>
-          )}
-        </section>
-      )}
-
-      {notes.length > 0 && (
-        <section className="stack" style={{ gap: 12 }}>
+      {!limited && data.similar_cases.length > 0 && (
+        <section className="section no-print" aria-labelledby="seen-before">
           <div className="section-title">
-            <h2>Worth knowing</h2>
+            <h2 id="seen-before">You have seen this before</h2>
+            <span className="muted">from your work log</span>
           </div>
-          {notes.map((finding) => (
-            <FindingCard key={finding.code + finding.title} finding={finding} categories={categories} />
-          ))}
+          <SimilarCases cases={data.similar_cases} />
         </section>
       )}
+
+      <KeyReadings run={data} limits={limits} />
+
+      <Findings id="notes" title="Worth knowing" aside="not faults" findings={notes} categories={categories} />
 
       {hasCharts && (
-        <section className="stack" style={{ gap: 12 }}>
+        <section className="section" aria-labelledby="during">
           <div className="section-title">
-            <h2>During the capture</h2>
+            <h2 id="during">During the capture</h2>
+            {data.frame_stats && (
+              <span className="muted">
+                {formatNumber(data.frame_stats.frames)} frames of {data.frame_stats.application}
+              </span>
+            )}
           </div>
-          {series.isLoading && <Loading what="Loading charts" />}
+          {series.isLoading && <Loading what="Loading the charts" />}
           <ErrorNotice error={series.error} />
-          {series.data && <RunCharts series={series.data} />}
+          {series.data && <RunCharts series={series.data} limits={limits} />}
           <SensorTable run={data} />
         </section>
       )}
@@ -558,18 +640,20 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
 
       <Checks checks={data.checks} />
 
-      {!limited && <PrivateLinks runId={data.id} />}
-
       {data.analysis_notes.length > 0 && (
-        <div className="card">
-          <h2>Notes about this run</h2>
-          <ul style={{ margin: 0, paddingLeft: 20 }}>
+        <section className="section" aria-labelledby="run-notes">
+          <h2 id="run-notes">Notes about this run</h2>
+          <ul className="list">
             {data.analysis_notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
+
+      {!limited && <Troubleshooter runId={data.id} categories={categories} />}
+      {!limited && data.frame_stats && <Comparison runId={data.id} />}
+      {!limited && <PrivateLinks runId={data.id} />}
     </div>
   );
 }

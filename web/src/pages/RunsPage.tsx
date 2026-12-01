@@ -4,15 +4,15 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNotice, Loading, SeverityBadge } from "../components/Bits";
 import { UploadZone } from "../components/UploadZone";
-import { formatDateTime, formatNumber } from "../format";
+import { formatDateTime, formatNumber, shortCpu } from "../format";
 
 function GettingStarted() {
   const client = useQueryClient();
   const demo = useMutation({ mutationFn: api.loadDemo, onSuccess: () => client.invalidateQueries() });
   return (
-    <div className="card empty">
+    <div className="empty">
       <h2>No runs yet</h2>
-      <p>A run is a snapshot of one PC, made by the collector.</p>
+      <p className="prose">A run is one PC&apos;s event log, specs and (for a capture) frame times and sensors, packed by the collector.</p>
       <ol className="steps">
         <li>
           Copy the <code>collector</code> folder to the PC you want to check (a USB stick works).
@@ -24,14 +24,12 @@ function GettingStarted() {
           Drop the <code>.zip</code> it makes onto this page.
         </li>
       </ol>
-      <p style={{ marginTop: 16 }}>
+      <p className="mt-16">
         <button className="btn" onClick={() => demo.mutate()} disabled={demo.isPending}>
-          {demo.isPending ? "Loading ..." : "Load demo data to look around"}
+          {demo.isPending ? "Loading the demo data..." : "Load demo data to look around"}
         </button>
       </p>
-      <p className="muted small" style={{ marginTop: 6 }}>
-        Demo data is made up, clearly marked, and removed with one click.
-      </p>
+      <p className="muted small mt-4">Demo runs are made up, marked "Demo", and removed with one click at the bottom of the page.</p>
       <ErrorNotice error={demo.error} />
     </div>
   );
@@ -43,11 +41,15 @@ export function RunsPage() {
   const items = runs.data?.items ?? [];
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>Runs</h1>
-          <p className="sub">Upload a run to find out what is wrong with a PC, in plain English.</p>
+          <p className="sub">
+            {items.length > 0
+              ? `${items.length} ${items.length === 1 ? "run" : "runs"}, newest first. Open one for the findings and the numbers behind them.`
+              : "Drop a collector zip below to analyse a PC."}
+          </p>
         </div>
       </div>
       <UploadZone />
@@ -55,22 +57,22 @@ export function RunsPage() {
       {runs.isLoading && <Loading what="Loading runs" />}
       {runs.isSuccess && items.length === 0 && <GettingStarted />}
       {items.length > 0 && (
-        <div className="card table-wrap" style={{ padding: 0 }}>
+        <div className="card flush table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Result</th>
+                <th className="status">Result</th>
                 <th>Diagnosis</th>
                 <th>PC</th>
-                <th className="num">Avg FPS</th>
-                <th className="num">1% low</th>
-                <th>Uploaded</th>
+                <th className="num">Average FPS</th>
+                <th className="num">1% low FPS</th>
+                <th className="num">Uploaded</th>
               </tr>
             </thead>
             <tbody>
               {items.map((run) => (
                 <tr key={run.id} className="clickable" onClick={() => navigate(`/runs/${run.id}`)}>
-                  <td>
+                  <td className="status">
                     <SeverityBadge level={run.verdict} />
                   </td>
                   <td>
@@ -81,19 +83,19 @@ export function RunsPage() {
                     >
                       {run.headline}
                     </Link>
-                    <div className="muted small">
+                    <div className="cell-sub">
                       {[run.label, run.mode === "capture" ? "Capture" : run.mode === "quick" ? "Quick check" : "", run.is_demo ? "Demo" : ""]
                         .filter(Boolean)
                         .join(" · ")}
                     </div>
                   </td>
-                  <td className="small">
-                    {run.cpu ?? <span className="muted">Unknown CPU</span>}
-                    <div className="muted">{[run.gpu, run.ram_gb ? `${run.ram_gb} GB` : null].filter(Boolean).join(" · ")}</div>
+                  <td>
+                    {run.cpu ? shortCpu(run.cpu) : <span className="muted">Unknown CPU</span>}
+                    <div className="cell-sub">{[run.gpu, run.ram_gb ? `${run.ram_gb} GB` : null].filter(Boolean).join(" · ")}</div>
                   </td>
                   <td className="num">{formatNumber(run.avg_fps)}</td>
                   <td className="num">{formatNumber(run.fps_1pct_low)}</td>
-                  <td className="small muted">{formatDateTime(run.created_at)}</td>
+                  <td className="num muted">{formatDateTime(run.created_at)}</td>
                 </tr>
               ))}
             </tbody>

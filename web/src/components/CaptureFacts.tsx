@@ -23,7 +23,7 @@ export function driverText(driver: Driver): string | null {
   } else if (driver.installed_by_collector) what = "could not be removed - see the notes";
   else if (driver.asked) what = "offered, not allowed";
   if (!what) return null;
-  return `CPU temperature through ${name} - ${what}`;
+  return `${name} - ${what}`;
 }
 
 type Load = NonNullable<Facts["load_at_start"]>;
@@ -35,11 +35,11 @@ export function loadText(load: Load): string | null {
       load.gpu_load_pct != null ? `GPU ${formatNumber(load.gpu_load_pct)}%` : null,
       load.cpu_load_pct != null ? `CPU ${formatNumber(load.cpu_load_pct)}%` : null,
     ].filter(Boolean);
-    return `Load at start: ${parts.join(", ")}`;
+    return parts.join(", ");
   }
   if (load.busy === false) {
     const minutes = load.waited_seconds ? Math.max(1, Math.round(load.waited_seconds / 60)) : 0;
-    return `Load at start: idle${minutes ? ` (waited ${minutes} min)` : ""}`;
+    return `idle${minutes ? ` (waited ${minutes} min)` : ""}`;
   }
   return null;
 }
@@ -56,9 +56,9 @@ function Screens({ displays }: { displays: DisplayInfo[] }) {
             <th>Connected to</th>
             <th className="num">Resolution</th>
             <th className="num">Running at</th>
-            <th className="num">Windows offers (this resolution)</th>
-            <th className="num">Windows offers (any)</th>
-            <th className="num">Screen says</th>
+            <th className="num">Offered at this resolution</th>
+            <th className="num">Offered, any mode</th>
+            <th className="num">Screen&apos;s own maximum</th>
           </tr>
         </thead>
         <tbody>
@@ -67,7 +67,9 @@ function Screens({ displays }: { displays: DisplayInfo[] }) {
               <td>{d.monitor || "-"}</td>
               <td>{d.adapter || "-"}</td>
               <td className="num">{d.resolution || "-"}</td>
-              <td className="num">{hz(d.refresh_hz)}</td>
+              <td className="num">
+                <b>{hz(d.refresh_hz)}</b>
+              </td>
               <td className="num">{hz(d.max_refresh_hz_at_resolution)}</td>
               <td className="num">{hz(d.max_refresh_hz)}</td>
               <td className="num">{hz(d.monitor_max_refresh_hz)}</td>
@@ -89,14 +91,14 @@ function Overhead({ overhead }: { overhead: NonNullable<Facts["overhead"]> }) {
     ] as const
   ).filter(([, part]) => part);
   return (
-    <div>
-      <div>PC Doctor itself used about {formatNumber(overhead.total_avg_total_pct)}% of the CPU</div>
+    <div className="stack-4">
+      <div>About {formatNumber(overhead.total_avg_total_pct)}% of the CPU</div>
       {rows.length > 0 && (
         <details>
           <summary>Per program</summary>
           <dl className="evidence">
             {rows.map(([label, part]) => (
-              <div key={label} style={{ display: "contents" }}>
+              <div key={label} className="contents">
                 <dt>{label}</dt>
                 <dd>
                   {formatNumber(part?.avg_total_pct)}% of the CPU ({formatNumber(part?.avg_core_pct)}% of one
@@ -119,17 +121,43 @@ export function CaptureFacts({ facts }: { facts?: Facts | null }) {
   const displays = facts.displays ?? [];
   const driver = facts.temperature_driver ? driverText(facts.temperature_driver) : null;
   const load = facts.load_at_start ? loadText(facts.load_at_start) : null;
-  const source = facts.sensors_source ? `Sensors read through ${sensorSourceLabel(facts.sensors_source)}` : null;
+  const source = facts.sensors_source ? sensorSourceLabel(facts.sensors_source) : null;
   const overhead = facts.overhead && facts.overhead.total_avg_total_pct != null ? facts.overhead : null;
   if (displays.length === 0 && !driver && !load && !source && !overhead) return null;
   return (
-    <div className="card stack" style={{ gap: 8 }} data-testid="capture-facts">
-      <h2>About this capture</h2>
+    <section className="section" data-testid="capture-facts" aria-labelledby="capture-facts">
+      <h2 id="capture-facts">About this capture</h2>
+      {(load || source || driver || overhead) && (
+        <dl className="kv">
+          {load && (
+            <>
+              <dt>Load at start</dt>
+              <dd>{load}</dd>
+            </>
+          )}
+          {source && (
+            <>
+              <dt>Sensors read through</dt>
+              <dd>{source}</dd>
+            </>
+          )}
+          {driver && (
+            <>
+              <dt>CPU temperature driver</dt>
+              <dd>{driver}</dd>
+            </>
+          )}
+          {overhead && (
+            <>
+              <dt>PC Doctor&apos;s own load</dt>
+              <dd>
+                <Overhead overhead={overhead} />
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
       {displays.length > 0 && <Screens displays={displays} />}
-      {load && <div>{load}</div>}
-      {source && <div>{source}</div>}
-      {driver && <div>{driver}</div>}
-      {overhead && <Overhead overhead={overhead} />}
-    </div>
+    </section>
   );
 }

@@ -101,3 +101,16 @@ export function hzText(value: number): string {
   if (hz % 10 === 9 || hz === 143 || hz === 164) hz += 1;
   return `${hz} Hz`;
 }
+
+/** A CPU's marketing name without the noise, for tight table cells:
+ *  "AMD Ryzen 7 5800X 8-Core Processor" -> "AMD Ryzen 7 5800X",
+ *  "Intel(R) Core(TM) i9-13900K" -> "Intel Core i9-13900K". */
+export function shortCpu(name: string): string {
+  return name
+    .replace(/\((R|TM|tm|r)\)/g, "")
+    .replace(/\s+\d+-Core Processor$/i, "")
+    .replace(/\s+with Radeon Graphics$/i, "")
+    .replace(/\s+CPU\s+@\s+[\d.]+\s*GHz$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}

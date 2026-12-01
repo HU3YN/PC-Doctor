@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, type NoBootSymptom, type PhotoReading } from "../api";
-import { ErrorNotice, Loading, SimilarCases } from "../components/Bits";
+import { ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
 import { StopCodeCard } from "./LookupPage";
 
 function logLink(fields: Record<string, string>): string {
@@ -17,20 +17,26 @@ function PhotoResult({ reading, categories }: { reading: PhotoReading; categorie
   const top = reading.stop_codes[0];
   const nothing = codes.length === 0 && reading.drivers.length === 0;
   return (
-    <div className="stack" style={{ gap: 12 }}>
+    <div className="stack-12">
       {nothing ? (
         <div className="notice warn">
-          <span>
-            No stop code could be read from this photo. Photos of screens are hard: get closer, hold
-            the phone square to the screen, avoid glare, and make sure the code is in focus. You can
-            also type the code into <Link to="/lookup">Look up</Link>.
+          <Icon name="warning" />
+          <span className="grow">
+            No stop code could be read from this photo. Take it again closer, square on to the screen,
+            with no glare and the code in focus. Or type the code into <Link to="/lookup">Look up</Link>.
           </span>
         </div>
       ) : (
         <div className="notice good">
+          <Icon name="ok" />
           <span className="grow">
-            Read from the photo: <b>{codes.join(", ") || "no stop code"}</b>
-            {reading.drivers.length > 0 && <> · blamed driver: <b>{reading.drivers.join(", ")}</b></>}
+            Read from the photo: <b className="mono">{codes.join(", ") || "no stop code"}</b>
+            {reading.drivers.length > 0 && (
+              <>
+                {" "}
+                · blamed driver: <b className="mono">{reading.drivers.join(", ")}</b>
+              </>
+            )}
             . Check it against the screen - reading photos is not perfect.
           </span>
           <Link
@@ -47,41 +53,50 @@ function PhotoResult({ reading, categories }: { reading: PhotoReading; categorie
         </div>
       )}
       {reading.cases.length > 0 && (
-        <>
-          <h2>You have seen this before</h2>
+        <div className="stack-8">
+          <h3>You have seen this before</h3>
           <SimilarCases cases={reading.cases} />
-        </>
+        </div>
       )}
       {reading.stop_codes.map((code) => (
         <StopCodeCard key={code.code} code={code} categories={categories} />
       ))}
       {reading.unknown_codes.length > 0 && (
         <p className="muted small">
-          {reading.unknown_codes.join(", ")} is not in the built-in stop-code list.
+          <span className="mono">{reading.unknown_codes.join(", ")}</span> is not in the built-in stop-code
+          list. Check it against the screen.
         </p>
       )}
       {reading.text && (
         <details>
           <summary>All the text read from the photo</summary>
-          <pre className="entry-text small" style={{ marginTop: 6 }}>{reading.text}</pre>
+          <pre className="entry-text small">{reading.text}</pre>
         </details>
       )}
     </div>
   );
 }
 
-function SymptomCard({ symptom, categories, guest }: { symptom: NoBootSymptom; categories: Record<string, string>; guest: boolean }) {
+function SymptomSection({
+  symptom,
+  categories,
+  guest,
+}: {
+  symptom: NoBootSymptom;
+  categories: Record<string, string>;
+  guest: boolean;
+}) {
   return (
-    <div className="card">
-      <div className="row">
-        <h3 className="grow">{symptom.title}</h3>
-        <span className="chip">{categories[symptom.category] ?? symptom.category}</span>
+    <section className="section">
+      <div className="section-title">
+        <h2>{symptom.title}</h2>
+        <span className="muted">{categories[symptom.category] ?? symptom.category}</span>
       </div>
-      <p style={{ marginTop: 6 }}>{symptom.meaning}</p>
-      <div className="form-grid" style={{ marginTop: 10 }}>
+      <p className="prose">{symptom.meaning}</p>
+      <div className="form-grid">
         <div>
           <b className="small">Usual causes, most likely first</b>
-          <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+          <ol className="list">
             {symptom.causes.map((cause) => (
               <li key={cause}>{cause}</li>
             ))}
@@ -89,19 +104,19 @@ function SymptomCard({ symptom, categories, guest }: { symptom: NoBootSymptom; c
         </div>
         <div>
           <b className="small">What to try, in order</b>
-          <ol style={{ margin: "4px 0 0", paddingLeft: 20 }}>
+          <ol className="list">
             {symptom.checks.map((check) => (
               <li key={check}>{check}</li>
             ))}
           </ol>
         </div>
       </div>
-      <p style={{ marginTop: 12 }} hidden={guest}>
+      <p hidden={guest}>
         <Link className="btn" to={logLink({ title: symptom.title, category: symptom.category })}>
           Log this job
         </Link>
       </p>
-    </div>
+    </section>
   );
 }
 
@@ -117,35 +132,37 @@ export function DeadPcPage({ guest = false }: { guest?: boolean }) {
   const symptom = guide.data?.find((item) => item.key === picked);
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>Won&apos;t start</h1>
           <p className="sub">
-            For a PC that cannot run the collector: one that blue-screens before Windows loads, or
-            does not start at all.
+            {guest
+              ? "For a PC that does not start at all, or shows a blue screen (the screen Windows shows when it crashes) before Windows loads. Pick what you see to get the checks, most likely cause first."
+              : "For a PC that cannot run the collector: one that blue-screens before Windows loads, or does not start at all."}
           </p>
         </div>
       </div>
 
-      <div className="card stack" style={{ gap: 10 }} hidden={guest}>
+      <section className="section" hidden={guest}>
         <h2>It shows an error: take a photo</h2>
-        <p className="small">
-          From a phone, the <Link to="/inbox">photo inbox</Link> is quicker: scan a QR code and snap.
-        </p>
-        <p>
+        <p className="prose">
           Photograph the blue screen with your phone and upload it. The stop code is read off the
-          photo and looked up, along with any earlier job that had it. The photo is not stored.
+          photo and looked up, along with any earlier job that had it. The photo is not stored. From a
+          phone, the <Link to="/inbox">photo inbox</Link> is quicker: scan a QR code and snap.
         </p>
         {info.data && !info.data.photo_reading && (
           <div className="notice warn">
-            Photo reading is not installed on this server (it needs the Tesseract OCR program; the
-            Docker version includes it). Type the code into <Link to="/lookup">Look up</Link> instead.
+            <Icon name="warning" />
+            <span className="grow">
+              Photo reading is not installed on this server (it needs the Tesseract OCR program; the
+              Docker version includes it). Type the code into <Link to="/lookup">Look up</Link> instead.
+            </span>
           </div>
         )}
         <div className="row">
           <button className="btn primary" onClick={() => input.current?.click()} disabled={photo.isPending}>
-            {photo.isPending ? "Reading the photo ..." : "Choose or take a photo"}
+            {photo.isPending ? "Reading the photo..." : "Choose or take a photo"}
           </button>
           <input
             ref={input}
@@ -164,18 +181,17 @@ export function DeadPcPage({ guest = false }: { guest?: boolean }) {
         </div>
         <ErrorNotice error={photo.error} />
         {photo.data && <PhotoResult reading={photo.data} categories={categories} />}
-      </div>
+      </section>
 
-      <div className="card stack" style={{ gap: 10 }}>
+      <section className="section">
         <h2>It shows nothing, or stops early: what do you see?</h2>
-        {guide.isLoading && <Loading />}
+        {guide.isLoading && <Loading what="Loading the checklist" />}
         <ErrorNotice error={guide.error} />
         <div className="row">
           {(guide.data ?? []).map((item) => (
             <button
               key={item.key}
-              className={item.key === picked ? "btn primary" : "btn"}
-              style={{ whiteSpace: "normal", textAlign: "left" }}
+              className={`btn wrap${guest ? " big" : ""}${item.key === picked ? " primary" : ""}`}
               aria-pressed={item.key === picked}
               onClick={() => setPicked(item.key === picked ? "" : item.key)}
             >
@@ -183,8 +199,8 @@ export function DeadPcPage({ guest = false }: { guest?: boolean }) {
             </button>
           ))}
         </div>
-      </div>
-      {symptom && <SymptomCard symptom={symptom} categories={categories} guest={guest} />}
+      </section>
+      {symptom && <SymptomSection symptom={symptom} categories={categories} guest={guest} />}
     </div>
   );
 }

@@ -215,6 +215,8 @@ export interface Meta {
   categories: Record<string, string>;
   statuses: Record<string, string>;
   device_types: Record<string, string>;
+  /** The analyzer's limits, by Thresholds field name (cpu_temp_warn_c ...). */
+  limits?: Record<string, number>;
   rules: Rule[];
 }
 
@@ -362,7 +364,19 @@ function describe(detail: unknown, status: number): string {
       })
       .join("; ");
   }
-  return `The server answered with an error (${status}).`;
+  return fallbackMessage(status);
+}
+
+/** What happened and what to do, for errors the server did not explain. */
+export function fallbackMessage(status: number): string {
+  if (status === 401) return "You are signed out. Sign in again and retry.";
+  if (status === 403) return "This account is not allowed to do that. Sign in as the master account.";
+  if (status === 404) return "Not found: it was deleted, or the link was revoked. Check the address.";
+  if (status === 413) return "The file is too large for this server. Upload the run zip as the collector made it.";
+  if (status === 429) return "Too many requests in a short time. Wait a minute and try again.";
+  if (status >= 500)
+    return `The server failed (error ${status}). Try again; if it keeps failing, check the server's log.`;
+  return `The server refused the request (error ${status}).`;
 }
 
 export interface LiveSummary {

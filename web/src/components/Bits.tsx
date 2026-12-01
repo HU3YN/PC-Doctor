@@ -1,10 +1,12 @@
-// Small shared pieces: icons, badges, notices.
-import type { ReactNode } from "react";
+// Small shared pieces: icons, status labels, notices.
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import type { SimilarCase, WorkLogBrief } from "../api";
 import { formatDate } from "../format";
 
+// Own 16px icons. The shapes differ, not just the colours: triangle =
+// critical, circle with ! = warning, check = ok, dash = not checked.
 const PATHS: Record<string, ReactNode> = {
   critical: <path d="M8 1.5 15 14H1L8 1.5Zm0 4.2v4.1m0 1.9v.4" />,
   warning: <path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Zm0 3.2v4m0 2v.4" />,
@@ -34,16 +36,18 @@ export function Icon({ name }: { name: string }) {
 const SEVERITY_WORD: Record<string, string> = {
   critical: "Critical",
   warning: "Warning",
-  info: "Info",
+  info: "Note",
   ok: "No faults",
+  passed: "OK",
+  dash: "Not judged",
 };
 
-/** A status is always an icon plus a word - never color alone. */
-export function SeverityBadge({ level }: { level: string }) {
+/** A status is always an icon plus a word - never colour alone. */
+export function SeverityBadge({ level, word }: { level: string; word?: string }) {
   return (
     <span className={`badge ${level}`}>
-      <Icon name={level} />
-      {SEVERITY_WORD[level] ?? level}
+      <Icon name={level === "passed" ? "ok" : level} />
+      {word ?? SEVERITY_WORD[level] ?? level}
     </span>
   );
 }
@@ -69,15 +73,28 @@ export function ErrorNotice({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : String(error);
   return (
     <div className="notice error" role="alert">
-      <span>{message}</span>
+      <Icon name="critical" />
+      <span className="grow">{message}</span>
     </div>
   );
 }
 
+/** "Loading the run" - shown only when the wait passes 300 ms, so quick
+ *  loads do not flash a message. */
 export function Loading({ what = "Loading" }: { what?: string }) {
-  return <p className="muted">{what} ...</p>;
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(true), 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <p className="muted" role="status" aria-live="polite">
+      {shown ? `${what}...` : ""}
+    </p>
+  );
 }
 
+/** Codes or tags as plain text: mono for codes, muted for words. */
 export function Chips({ items, code = false }: { items: string[]; code?: boolean }) {
   if (items.length === 0) return null;
   return (
@@ -96,16 +113,16 @@ export function CaseCard({ entry, reasons }: { entry: WorkLogBrief; reasons?: st
   return (
     <div className="case">
       <div className="row">
+        <StatusBadge status={entry.status} />
         <Link className="row-title grow" to={`/worklog/${entry.id}`}>
           {entry.title}
         </Link>
-        <StatusBadge status={entry.status} />
       </div>
       <div className="muted small">
         {formatDate(entry.occurred_on)}
         {entry.device ? ` · ${entry.device}` : ""}
       </div>
-      {reasons && reasons.length > 0 && <div className="why">{reasons.join(" · ")}</div>}
+      {reasons && reasons.length > 0 && <div className="why">Matches: {reasons.join("; ")}</div>}
       {entry.root_cause && (
         <p className="fix">
           <b>Cause:</b> {entry.root_cause}
@@ -123,7 +140,7 @@ export function CaseCard({ entry, reasons }: { entry: WorkLogBrief; reasons?: st
 export function SimilarCases({ cases, empty }: { cases: SimilarCase[]; empty?: string }) {
   if (cases.length === 0) return empty ? <p className="muted small">{empty}</p> : null;
   return (
-    <div className="stack" style={{ gap: 10 }}>
+    <div className="stack-8">
       {cases.map((item) => (
         <CaseCard key={item.entry.id} entry={item.entry} reasons={item.reasons} />
       ))}

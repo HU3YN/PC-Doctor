@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api";
-import { Chips, ErrorNotice, Loading, SimilarCases, StatusBadge } from "../components/Bits";
+import { Chips, ErrorNotice, Icon, Loading, SimilarCases, StatusBadge } from "../components/Bits";
 import { formatDate, formatMinutes } from "../format";
 
-function Section({ title, text }: { title: string; text: string }) {
+function TextSection({ title, text }: { title: string; text: string }) {
   if (!text) return null;
   return (
     <div className="entry-section">
@@ -45,26 +45,28 @@ export function WorkLogEntryPage() {
   });
 
   if (entry.isLoading) return <Loading what="Loading the entry" />;
-  if (entry.error || !data) return <ErrorNotice error={entry.error ?? "Entry not found."} />;
+  if (entry.error || !data)
+    return (
+      <div className="stack-12">
+        <ErrorNotice error={entry.error ?? "This entry is not in the work log. It may have been deleted."} />
+        <p>
+          <Link to="/worklog">Back to the work log</Link>
+        </p>
+      </div>
+    );
 
-  const facts = [
-    meta.data?.categories[data.category] ?? data.category,
-    meta.data?.device_types[data.device_type] ?? data.device_type,
-    data.device,
-    formatMinutes(data.minutes_spent),
-    data.reference ? `Ref ${data.reference}` : "",
-  ].filter(Boolean);
+  const hasText = Boolean(data.symptoms || data.steps || data.root_cause || data.fix);
 
   return (
-    <div className="stack">
+    <div className="stack-24">
       <div className="page-head">
         <div>
-          <Link to="/worklog" className="small">
+          <Link to="/worklog" className="crumb">
             &larr; Work log
           </Link>
-          <h1 style={{ marginTop: 4 }}>{data.title}</h1>
-          <p className="sub small">
-            {formatDate(data.occurred_on)} · {facts.join(" · ")}
+          <h1>{data.title}</h1>
+          <p className="sub">
+            {formatDate(data.occurred_on)}
             {data.is_demo ? " · demo data" : ""}
           </p>
         </div>
@@ -80,7 +82,7 @@ export function WorkLogEntryPage() {
               if (window.confirm("Delete this work-log entry?")) remove.mutate();
             }}
           >
-            Delete
+            {remove.isPending ? "Deleting..." : "Delete"}
           </button>
         </div>
       </div>
@@ -88,7 +90,8 @@ export function WorkLogEntryPage() {
       <ErrorNotice error={remove.error} />
       {data.privacy_warnings.length > 0 && (
         <div className="notice warn">
-          <span>
+          <Icon name="warning" />
+          <span className="grow">
             <b>Check for customer data.</b> {data.privacy_warnings.join(" ")} The work log is for the
             machine and the fix - never who owns it.
           </span>
@@ -96,30 +99,75 @@ export function WorkLogEntryPage() {
       )}
 
       <div className="two-col">
-        <div className="card stack">
-          {(data.error_codes.length > 0 || data.components.length > 0) && (
-            <div className="row">
-              <Chips items={data.error_codes} code />
-              <Chips items={data.components} />
+        <div className="stack-24">
+          <dl className="kv">
+            <dt>Kind of fault</dt>
+            <dd>{meta.data?.categories[data.category] ?? data.category}</dd>
+            <dt>Machine</dt>
+            <dd>{meta.data?.device_types[data.device_type] ?? data.device_type}</dd>
+            {data.device && (
+              <>
+                <dt>Build</dt>
+                <dd>{data.device}</dd>
+              </>
+            )}
+            {data.error_codes.length > 0 && (
+              <>
+                <dt>Error codes</dt>
+                <dd>
+                  <Chips items={data.error_codes} code />
+                </dd>
+              </>
+            )}
+            {data.components.length > 0 && (
+              <>
+                <dt>Parts involved</dt>
+                <dd>{data.components.join(", ")}</dd>
+              </>
+            )}
+            {data.minutes_spent ? (
+              <>
+                <dt>Time spent</dt>
+                <dd>{formatMinutes(data.minutes_spent)}</dd>
+              </>
+            ) : null}
+            {data.reference && (
+              <>
+                <dt>Job number</dt>
+                <dd className="mono">{data.reference}</dd>
+              </>
+            )}
+            {data.run_id && (
+              <>
+                <dt>Diagnosed from</dt>
+                <dd>
+                  <Link to={`/runs/${data.run_id}`}>{data.run_label || "PC Doctor run"}</Link>
+                </dd>
+              </>
+            )}
+          </dl>
+
+          {hasText ? (
+            <div className="stack">
+              <TextSection title="Symptoms" text={data.symptoms} />
+              <TextSection title="What I checked" text={data.steps} />
+              <TextSection title="Root cause" text={data.root_cause} />
+              <TextSection title="Fix" text={data.fix} />
             </div>
-          )}
-          <Section title="Symptoms" text={data.symptoms} />
-          <Section title="What I checked" text={data.steps} />
-          <Section title="Root cause" text={data.root_cause} />
-          <Section title="Fix" text={data.fix} />
-          {!data.symptoms && !data.steps && !data.root_cause && !data.fix && (
-            <p className="muted">No details yet. Edit this entry to add what you found.</p>
-          )}
-          {data.run_id && (
-            <p className="small">
-              Diagnosed from run: <Link to={`/runs/${data.run_id}`}>{data.run_label || "open run"}</Link>
-            </p>
+          ) : (
+            <p className="muted">No symptoms, checks or fix yet. Edit this entry to add what you found.</p>
           )}
         </div>
-        <div className="stack" style={{ gap: 10 }}>
-          <h2>Similar jobs</h2>
-          <SimilarCases cases={similar.data ?? []} empty="No similar jobs in the log yet." />
-        </div>
+
+        <section className="section">
+          <div className="section-title">
+            <h2>Similar jobs</h2>
+          </div>
+          <SimilarCases
+            cases={similar.data ?? []}
+            empty="No similar jobs in the log yet. They appear here once you log jobs with matching symptoms, codes or parts."
+          />
+        </section>
       </div>
     </div>
   );
