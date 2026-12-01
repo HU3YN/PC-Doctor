@@ -287,6 +287,24 @@ table wrapper scrolls sideways, which breaks a page-level sticky header).
 | Docs | README, deploy, testing, threat model, privacy (the old database volume is a full copy until removed) |
 | Speed | Chart, live and photo pages load on first use: first load 840 kB to 362 kB |
 
+### Done on 2026-12-01, the owner's 360 Hz capture
+
+| Item | What was done |
+|---|---|
+| Capture | GTA V, 5 minutes, monitor now at 360 Hz, **not as administrator** (so no temperature driver and no CPU temperature). results.md, "Fourth real run" |
+| Confirmed on real hardware | The 360 Hz setting (refresh check passes); nvidia-smi accepted, and it agrees with Windows' adapter counters (43.0 C both) |
+| Stutter | Real by the numbers (1% low 28 FPS against 176 average). Nearly every long frame was the game's CPU work stalling while the GPU waited; the stutter finding now says so (rules 2026.11.7). Not tied to the collector's sensor reads |
+| Monitor maximum | WMI's mode list said 75 Hz for this 360 Hz screen: the collector drops a listed maximum below what Windows offers, the rule and the run page ignore it in old runs |
+| Case | `eval/cases/2026-12-01-gta5-360hz-cpu-stutter` (owner's yes): stutter expected, refresh warning must not fire. Real cases 2/2 |
+
+**Next from the owner (said 2026-12-01):** another capture as administrator
+(PCDoctor.cmd, yes at the Windows prompt, y to the temperature driver) - the
+real temperature-driver test with Memory Integrity on - and a try at smoothing
+GTA's stutter with its settings (a separate run, so the two can be compared).
+If that run is again not elevated after a yes at the prompt, PCDoctor.cmd's
+elevation line is broken (it never runs in CI). Open question: was the 2.2 s
+gap at 0:41 a loading screen?
+
 ### Known gaps (tidied 2026-12-01)
 - **Needs the owner's PC:** everything since the GTA V capture is untried
   there - above all the temperature driver with Memory Integrity on (the
