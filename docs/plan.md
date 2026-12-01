@@ -17,9 +17,8 @@ session', starting at Step 0."
 - **Waiting on the owner (desktop PC):** set the XG27ACDNG to 360 Hz; a GTA V
   capture with the current default branch, answering y to the temperature
   driver (Memory Integrity is on - the real test); later one capture from the
-  release zip itself. Decisions: the five held Dependabot updates (#1 Python
-  3.15 hold; #3, #5, #8, #10 pass CI), the collector-v1.0.0 release (draft
-  notes in release-notes/), private vulnerability reporting.
+  release zip itself. The collector-v1.0.0 release and private vulnerability
+  reporting are done (2026-12-01, Step 3).
 - **Working style the owner asked for:** use helper agents for the simpler,
   separable tasks (each in its own files, told not to commit), do the harder
   or security-sensitive parts yourself, test and commit each piece, push, read
@@ -492,17 +491,19 @@ for load at the start. Left:
 4. Analyze with `pcdoctor-analyze`, compare with the real PC, fix what real
    hardware shows, record measurements in results.md.
 
-### Step 3 - With the owner's yes (given 2026-12-01)
+### Step 3 - With the owner's yes (done 2026-12-01)
 
-1. `$script:CollectorVersion` is 1.0.0 and the release workflow now appends
-   `docs/release-notes/<tag>.md` to the notes it writes (branch
-   `claude/collector-v1.0.0`). After CI is green and the default branch is
-   fast-forwarded, push the tag `collector-v1.0.0` from it, and check the
-   release with `gh attestation verify` on the owner's PC (this session's
-   network cannot reach Sigstore's trust root).
-2. The owner turns on private vulnerability reporting (Settings > Advanced
-   Security > Private vulnerability reporting > Enable). SECURITY.md already
-   points reporters there; the API refuses this change from a cloud session.
+1. **Done:** collector-v1.0.0 is published
+   (github.com/HU3YN/PC-Doctor/releases/tag/collector-v1.0.0, tag on
+   e3bedb4; the release job passed and appended
+   `docs/release-notes/collector-v1.0.0.md`). This session's proxy refuses
+   tag pushes, so the owner pushed the tag. Left: the owner checks the
+   download with `gh attestation verify PCDoctor-collector.zip --repo
+   HU3YN/PC-Doctor` (this network cannot reach Sigstore's trust root), and
+   one capture from the release zip itself, which moves "A capture from this
+   release zip itself" in the release notes to proven.
+2. **Done:** private vulnerability reporting is on (the owner turned it on;
+   the API reads `enabled: true`).
 
 ### Step 4 - Small follow-ups
 
