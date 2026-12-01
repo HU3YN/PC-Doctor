@@ -20,7 +20,9 @@ services:
       # this mount (19/docker), so a later upgrade can run beside it.
       - pgdata19:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pcdoctor -d pcdoctor"]
+      # Over TCP: during its first start PostgreSQL briefly runs a socket-only
+      # server, which must not count as ready for db-upgrade and the API.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pcdoctor -d pcdoctor"]
       interval: 5s
       timeout: 3s
       retries: 12

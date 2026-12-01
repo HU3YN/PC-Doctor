@@ -44,14 +44,15 @@ jobs:
         database: [sqlite, postgres]
     services:
       postgres:
-        image: postgres:16
+        # The version docker-compose.yml runs.
+        image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
         env:
           POSTGRES_USER: pcdoctor
           POSTGRES_PASSWORD: pcdoctor
           POSTGRES_DB: pcdoctor_test
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U pcdoctor" --health-interval 5s
+          --health-cmd "pg_isready -h 127.0.0.1 -U pcdoctor" --health-interval 5s
           --health-timeout 5s --health-retries 10
     env:
       PCDOCTOR_TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql://pcdoctor:pcdoctor@localhost:5432/pcdoctor_test' || '' }}
