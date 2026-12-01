@@ -513,6 +513,12 @@ def refresh_below_max(run: RunData, t: Thresholds) -> list[Finding] | None:
         monitor_max = _number(display.get("monitor_max_refresh_hz"))
         if not current or current <= 0 or not offered or offered <= 0:
             continue
+        # Windows only offers modes the screen accepts, so a screen list below
+        # what Windows offers is an incomplete list (WMI often misses the high
+        # refresh modes in EDID extension blocks). Older runs recorded it.
+        offered_any = _number(display.get("max_refresh_hz"))
+        if monitor_max and monitor_max < max(offered, offered_any or 0):
+            monitor_max = None
         judged += 1
         monitor = str(display.get("monitor") or "").strip()
         adapter = str(display.get("adapter") or "").strip()

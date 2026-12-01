@@ -61,9 +61,16 @@ means the same as `null`.
   the driver offers at the current resolution, or `null`), `max_refresh_hz`
   (the highest at any resolution, or `null`), `monitor` (the model name from
   the screen's EDID, or `null`) and `monitor_max_refresh_hz` (the highest rate
-  the EDID lists, or `null`). EDID lists are often incomplete for high refresh
-  rates, so a `null` or low value there proves nothing. `gpu[].refresh_hz`
-  stays as it was.
+  in the mode list Windows reads from the screen through WMI
+  (`WmiMonitorListedSupportedSourceModes`), or `null`). That list is often
+  incomplete: it can miss the high refresh modes, which live in the EDID's
+  extension blocks. Since Windows only offers modes the screen accepts, a
+  listed maximum below `max_refresh_hz` or `max_refresh_hz_at_resolution` means
+  the list is incomplete, and the collector records `null` instead (since
+  2026-12-01; older runs can hold such a low number, and the analyzer and the
+  web page ignore it). A value equal to or above what Windows offers is kept:
+  above it, it suggests the cable or port is the limit. A `null` proves
+  nothing. `gpu[].refresh_hz` stays as it was.
 
 ## sensors.csv columns
 

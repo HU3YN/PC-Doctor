@@ -144,6 +144,21 @@ Describe 'Displays and monitors' {
         $display = @(ConvertTo-PCDoctorDisplays -Screens @($screen) -Monitors @{ 'X' = [ordered]@{ name = 'Only one'; max_refresh_hz = 144 } })[0]
         $display.monitor | Should -Be 'Only one'
     }
+    It 'drops a WMI-listed maximum below what Windows offers, and keeps one that is equal or higher' {
+        # A 360 Hz screen whose WMI mode list stops at 75 Hz (seen on real hardware).
+        $screen = [pscustomobject]@{ Adapter = 'GPU'; Width = 2560; Height = 1440; Refresh = 360; MaxAtResolution = 360; Max = 360; MonitorInterface = $null }
+        $display = @(ConvertTo-PCDoctorDisplays -Screens @($screen) -Monitors @{ 'X' = [ordered]@{ name = 'XG27ACDNG'; max_refresh_hz = 75 } })[0]
+        $display.monitor | Should -Be 'XG27ACDNG'
+        $display.max_refresh_hz | Should -Be 360
+        $display.monitor_max_refresh_hz | Should -BeNullOrEmpty
+        # Windows offers only 60 Hz, the screen lists 144 Hz: kept, it is the cable or port clue.
+        $slow = [pscustomobject]@{ Adapter = 'GPU'; Width = 2560; Height = 1440; Refresh = 60; MaxAtResolution = 60; Max = 60; MonitorInterface = $null }
+        $display = @(ConvertTo-PCDoctorDisplays -Screens @($slow) -Monitors @{ 'X' = [ordered]@{ name = 'Fast'; max_refresh_hz = 144 } })[0]
+        $display.monitor_max_refresh_hz | Should -Be 144
+        # Equal is kept too.
+        $display = @(ConvertTo-PCDoctorDisplays -Screens @($slow) -Monitors @{ 'X' = [ordered]@{ name = 'Same'; max_refresh_hz = 60 } })[0]
+        $display.monitor_max_refresh_hz | Should -Be 60
+    }
     It 'leaves the monitor out when two screens cannot be told apart, and turns 0 and 1 Hz into no reading' {
         $screens = @(
             [pscustomobject]@{ Adapter = 'GPU'; Width = 1920; Height = 1080; Refresh = 1; MaxAtResolution = 0; Max = 0; MonitorInterface = $null },

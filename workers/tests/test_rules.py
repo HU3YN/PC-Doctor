@@ -734,6 +734,19 @@ def test_refresh_rate_cable_or_port_limit():
     assert system.refresh_below_max(_screen(59, 60, 60), T) == []
 
 
+def test_refresh_rate_ignores_incomplete_screen_list():
+    # Real run 2026-12-01: an ASUS XG27ACDNG at 360 Hz whose WMI mode list
+    # stopped at 75 Hz.
+    assert system.refresh_below_max(_screen(360, 360, 75, monitor="XG27ACDNG"), T) == []
+    # Left at 60 Hz, the finding uses Windows' number and drops the wrong one.
+    finding = one(system.refresh_below_max(_screen(59, 360, 75, monitor="XG27ACDNG"), T))
+    assert finding.title == "XG27ACDNG runs at 60 Hz, but can do 360 Hz"
+    assert "75" not in finding.summary
+    assert finding.evidence["monitor_max_refresh_hz"] is None
+    # Below the highest rate offered at any resolution is just as incomplete.
+    assert system.refresh_below_max(_screen(59, 60, 144, max_refresh_hz=165), T) == []
+
+
 def test_refresh_rate_hz_names():
     assert system._hz_text(59) == "60 Hz"
     assert system._hz_text(119) == "120 Hz"

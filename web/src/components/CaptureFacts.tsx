@@ -48,6 +48,13 @@ export function loadText(load: Load): string | null {
 function Screens({ displays }: { displays: DisplayInfo[] }) {
   if (displays.length === 0) return null;
   const hz = (value?: number | null) => (value ? hzText(value) : "-");
+  // Windows only offers modes the screen accepts, so a screen list below what
+  // Windows offers is incomplete (older runs recorded such numbers).
+  const listed = (d: DisplayInfo) => {
+    const value = d.monitor_max_refresh_hz;
+    const offered = Math.max(d.max_refresh_hz ?? 0, d.max_refresh_hz_at_resolution ?? 0);
+    return value && value >= offered ? value : null;
+  };
   return (
     <TableWrap label="Screens">
       <table>
@@ -59,7 +66,7 @@ function Screens({ displays }: { displays: DisplayInfo[] }) {
             <th className="num">Running at</th>
             <th className="num">Offered at this resolution</th>
             <th className="num">Offered, any mode</th>
-            <th className="num">Screen&apos;s own maximum</th>
+            <th className="num">Listed by the screen</th>
           </tr>
         </thead>
         <tbody>
@@ -73,7 +80,7 @@ function Screens({ displays }: { displays: DisplayInfo[] }) {
               </td>
               <td className="num">{hz(d.max_refresh_hz_at_resolution)}</td>
               <td className="num">{hz(d.max_refresh_hz)}</td>
-              <td className="num">{hz(d.monitor_max_refresh_hz)}</td>
+              <td className="num">{hz(listed(d))}</td>
             </tr>
           ))}
         </tbody>

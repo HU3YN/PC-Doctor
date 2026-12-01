@@ -43,6 +43,24 @@ describe("CaptureFacts", () => {
     expect(screen.getByText("LibreHardwareMonitorLib through PawnIO")).toBeInTheDocument();
   });
 
+  it("hides a screen-listed maximum below what Windows offers", () => {
+    const row = (offered: number) => ({
+      adapter: "NVIDIA GeForce RTX 5080",
+      resolution: "2560x1440",
+      refresh_hz: offered,
+      max_refresh_hz_at_resolution: offered,
+      max_refresh_hz: offered,
+      monitor: "XG27ACDNG",
+      monitor_max_refresh_hz: 75,
+    });
+    const { rerender } = render(<CaptureFacts facts={{ displays: [row(360)] }} />);
+    expect(screen.getByText("Listed by the screen")).toBeInTheDocument();
+    expect(screen.queryByText("75 Hz")).not.toBeInTheDocument();
+    expect(screen.getAllByText("360 Hz")).toHaveLength(3);
+    rerender(<CaptureFacts facts={{ displays: [row(60)] }} />);
+    expect(screen.getByText("75 Hz")).toBeInTheDocument();
+  });
+
   it("words the other driver outcomes and an idle start", () => {
     const { rerender } = render(<CaptureFacts facts={{ temperature_driver: { name: "PawnIO", already_installed: true } }} />);
     expect(screen.getByText("PawnIO - already installed, left in place")).toBeInTheDocument();

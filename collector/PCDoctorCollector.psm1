@@ -332,9 +332,9 @@ function ConvertFrom-PCDoctorWmiString {
 }
 
 function Get-PCDoctorMonitors {
-    # Each monitor's model name and the highest refresh rate its EDID lists,
-    # keyed by ConvertTo-PCDoctorMonitorKey. The serial number in the EDID is
-    # never read.
+    # Each monitor's model name and the highest refresh rate WMI lists for it
+    # (not always complete, see ConvertTo-PCDoctorDisplays), keyed by
+    # ConvertTo-PCDoctorMonitorKey. The serial number in the EDID is never read.
     $monitors = @{}
     foreach ($id in (Get-PCDoctorCim -Namespace 'root/wmi' -ClassName 'WmiMonitorID')) {
         $key = ConvertTo-PCDoctorMonitorKey $id.InstanceName
@@ -369,14 +369,23 @@ function ConvertTo-PCDoctorDisplays {
         $key = ConvertTo-PCDoctorMonitorKey $screen.MonitorInterface
         if ($key -and $Monitors -and $Monitors.ContainsKey($key)) { $monitor = $Monitors[$key] }
         elseif ($screenList.Count -eq 1 -and $Monitors -and $Monitors.Count -eq 1) { $monitor = @($Monitors.Values)[0] }
+        $max = $(if ($screen.Max -gt 1) { [int]$screen.Max })
+        $atResolution = $(if ($screen.MaxAtResolution -gt 1) { [int]$screen.MaxAtResolution })
+        # Windows only offers modes the screen accepts. A WMI list whose top
+        # rate is below what Windows offers is missing modes (often the high
+        # refresh ones in EDID extension blocks), so its number is not kept.
+        $listed = $(if ($monitor -and $null -ne $monitor.max_refresh_hz) { [int]$monitor.max_refresh_hz })
+        $offered = $max
+        if ($null -eq $offered -or ($null -ne $atResolution -and $atResolution -gt $offered)) { $offered = $atResolution }
+        if ($null -ne $listed -and $null -ne $offered -and $listed -lt $offered) { $listed = $null }
         $result += [ordered]@{
             adapter                      = Get-PCDoctorTrimmed $screen.Adapter
             resolution                   = $(if ($screen.Width -gt 0 -and $screen.Height -gt 0) { '{0}x{1}' -f $screen.Width, $screen.Height })
             refresh_hz                   = $(if ($screen.Refresh -gt 1) { [int]$screen.Refresh })
-            max_refresh_hz_at_resolution = $(if ($screen.MaxAtResolution -gt 1) { [int]$screen.MaxAtResolution })
-            max_refresh_hz               = $(if ($screen.Max -gt 1) { [int]$screen.Max })
+            max_refresh_hz_at_resolution = $atResolution
+            max_refresh_hz               = $max
             monitor                      = $(if ($monitor) { $monitor.name })
-            monitor_max_refresh_hz       = $(if ($monitor -and $null -ne $monitor.max_refresh_hz) { [int]$monitor.max_refresh_hz })
+            monitor_max_refresh_hz       = $listed
         }
     }
     # Unrolled on purpose: callers wrap the answer in @(), which keeps an empty
