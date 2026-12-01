@@ -274,6 +274,19 @@ answering "HTTP 618 jwt:expired"; a re-run passed).
 Not done from the guideline: sticky table headers (tables are short; the
 table wrapper scrolls sideways, which breaks a page-level sticky header).
 
+### Done on 2026-12-01, later (owner: "keep going", "use a lot of agents")
+
+| Item | What was done |
+|---|---|
+| Readings | Bigger (44 px numbers) at the owner's request |
+| Dependencies | All 15 Dependabot pull requests merged at the owner's word, each batch after green CI; deploy/k8s images moved with them; Dependabot now skips PostgreSQL majors |
+| PostgreSQL 19 | New volume `pgdata19`; a one-time copy from the PostgreSQL 16 volume (Compose `db-upgrade`, k8s second container), dump and row-count check in one transaction; CI copies a small 16 database on every push; API tests run on 19 |
+| Downloads | collector_build.py and the PowerShell fetchers try a GitHub download up to 4 times (GitHub's "HTTP 618 jwt:expired" failed CI three times); Pester on real Windows: 104 passed on 5.1 and 7 |
+| Review | An independent review of the day's changes found: the copy was committed before its check (fixed), readings sharing one rule showed each other's verdict (fixed), the CPU limit text left out the "25% of the run at 85 °C" part (fixed), a blank page after an update (error boundary), wrong or missing chart limit lines (fixed), meters not printing (fixed) |
+| Accessibility | axe-core clean on every page at 1280 and 390 px; scrollable tables reachable by keyboard; 44 px targets on phones; chart numbers readable |
+| Docs | README, deploy, testing, threat model, privacy (the old database volume is a full copy until removed) |
+| Speed | Chart, live and photo pages load on first use: first load 840 kB to 362 kB |
+
 ### Known gaps (tidied 2026-12-01)
 - **Needs the owner's PC:** everything since the GTA V capture is untried
   there - above all the temperature driver with Memory Integrity on (the
@@ -297,8 +310,10 @@ table wrapper scrolls sideways, which breaks a page-level sticky header).
   container (k8s) copy a PostgreSQL 16 database across once, in one
   transaction, and check row counts. Tested with Docker on a database the
   current API filled (9 runs, 7 work-log entries): copy, re-start, fresh
-  install, wrong password and a failure in the middle of the restore. Not
-  yet run on the owner's own Docker data or a real k8s cluster. The other
+  install, wrong password, a failing dump, a wrong count and a failure in
+  the middle of the restore. Not yet run on the owner's own Docker data or
+  a real k8s cluster: on the owner's first Docker start after updating,
+  check the "postgres upgrade" lines, then remove the old pgdata volume. The other
   held five were merged the same day (Redis 8's volume cannot go back to 7).
 
 ## Plan for the next session (execute in this order)
