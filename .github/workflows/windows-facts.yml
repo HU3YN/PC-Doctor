@@ -103,7 +103,24 @@ jobs:
           Write-Output ("Latest release: {0} published {1}" -f $rel.tag_name, $rel.published_at)
           $asset = $rel.assets | Where-Object { $_.name -match '^PresentMon-.*-x64\.exe$' } | Select-Object -First 1
           $exe = Join-Path $env:RUNNER_TEMP $asset.name
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $exe
+          # GitHub's signed download link can expire on the way ("618 jwt:expired").
+          # Up to 4 tries, each asking for the release URL again for a fresh link;
+          # no connection, timeouts, 5xx, 408, 429 and 618 are tried again.
+          $delays = @(2, 5, 10)
+          for ($try = 1; $try -le $delays.Count + 1; $try++) {
+            try { Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $exe -UseBasicParsing -TimeoutSec 120; break } catch {
+              $failure = $_
+              Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+              $message = [string]$failure.Exception.Message
+              $status = 0
+              if ($message -match '\(([1-9]\d{2})\)' -or $message -match 'success:\s*([1-9]\d{2})\b') { $status = [int]$Matches[1] }
+              if ($status -eq 0 -and $failure.Exception.Response) { try { $status = [int]$failure.Exception.Response.StatusCode } catch { } }
+              $passing = ($status -eq 0) -or ($status -ge 500) -or ($status -eq 408) -or ($status -eq 429)
+              if ($try -gt $delays.Count -or -not $passing) { throw $failure }
+              Write-Output ("Download failed ({0}) - trying again in {1} s (attempt {2} of {3})" -f $message, $delays[$try - 1], ($try + 1), ($delays.Count + 1))
+              Start-Sleep -Seconds $delays[$try - 1]
+            }
+          }
           Write-Output ("SHA256 " + (Get-FileHash $exe -Algorithm SHA256).Hash)
           Write-Output ("Signature: " + (Get-AuthenticodeSignature $exe).Status + " / " + (Get-AuthenticodeSignature $exe).SignerCertificate.Subject)
           function Invoke-PM([string[]]$PmArgs, [string]$Tag) {

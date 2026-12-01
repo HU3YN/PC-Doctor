@@ -753,3 +753,91 @@ Describe 'ConvertTo-PCDoctorOverhead' {
         Get-PCDoctorProcessUsage -Process $null | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Downloads try again in <File>' -ForEach @(
+    @{ File = 'Get-Tools.ps1' }
+    @{ File = 'Get-TemperatureTools.ps1' }
+    @{ File = 'tests/Probe-CpuTemperature.ps1' }
+) {
+    BeforeAll {
+        # These scripts run as soon as they are loaded, so only their download
+        # functions are taken out of them and defined here.
+        $path = Join-Path (Join-Path $PSScriptRoot '..') $File
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+        $names = @('Get-DownloadRetryDelay', 'Get-DownloadErrorStatus', 'Test-RetryableDownloadError', 'Invoke-DownloadWithRetry')
+        $found = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $node.Name }, $false))
+        $found.Count | Should -Be $names.Count
+        . ([scriptblock]::Create(($found | ForEach-Object { $_.Extent.Text }) -join "`n"))
+    }
+    It 'waits about 2, 5 and 10 seconds between 4 tries' {
+        (Get-DownloadRetryDelay) -join ',' | Should -Be '2,5,10'
+    }
+    It "tries again after GitHub's expired link (618), in both shells' wording" {
+        $v5 = [System.Net.WebException]::new('The remote server returned an error: (618) jwt:expired.')
+        Get-DownloadErrorStatus $v5 | Should -Be 618
+        Test-RetryableDownloadError $v5 | Should -BeTrue
+        $v7 = [System.InvalidOperationException]::new('Response status code does not indicate success: 618 (jwt:expired).')
+        Get-DownloadErrorStatus $v7 | Should -Be 618
+        Test-RetryableDownloadError $v7 | Should -BeTrue
+    }
+    It 'tries again after 503 and 429' {
+        $unavailable = [pscustomobject]@{ Message = 'failed'; Response = [pscustomobject]@{ StatusCode = 503 }; InnerException = $null }
+        Get-DownloadErrorStatus $unavailable | Should -Be 503
+        Test-RetryableDownloadError $unavailable | Should -BeTrue
+        Test-RetryableDownloadError ([System.Net.WebException]::new('The remote server returned an error: (429) Too Many Requests.')) | Should -BeTrue
+        Test-RetryableDownloadError ([pscustomobject]@{ Message = 'x'; StatusCode = 408 }) | Should -BeTrue
+    }
+    It 'does not try again after 404 or 403' {
+        Test-RetryableDownloadError ([System.Net.WebException]::new('The remote server returned an error: (404) Not Found.')) | Should -BeFalse
+        $forbidden = [pscustomobject]@{ Message = 'failed'; Response = [pscustomobject]@{ StatusCode = 403 }; InnerException = $null }
+        Test-RetryableDownloadError $forbidden | Should -BeFalse
+    }
+    It 'tries again when there was no connection or it timed out, not after other errors' {
+        Test-RetryableDownloadError ([System.Net.WebException]::new('Unable to connect to the remote server')) | Should -BeTrue
+        Test-RetryableDownloadError ([System.Exception]::new('outer', [System.TimeoutException]::new('The operation has timed out.'))) | Should -BeTrue
+        Get-DownloadErrorStatus ([System.TimeoutException]::new('The operation has timed out.')) | Should -Be 0
+        Test-RetryableDownloadError ([System.InvalidOperationException]::new('something else')) | Should -BeFalse
+    }
+    It 'reads the code from an error record too' {
+        $record = [System.Management.Automation.ErrorRecord]::new([System.Net.WebException]::new('The remote server returned an error: (502) Bad Gateway.'), 'x', 'NotSpecified', $null)
+        Get-DownloadErrorStatus $record | Should -Be 502
+    }
+    It 'asks for the same URL again after a 618, deletes the part file, and then keeps the file' {
+        $out = Join-Path $TestDrive 'file.download'
+        $script:calls = [System.Collections.Generic.List[string]]::new()
+        Mock Start-Sleep { }
+        Mock Write-Host { }
+        Mock Invoke-WebRequest {
+            $script:calls.Add($Uri)
+            Set-Content -LiteralPath $OutFile -Value 'part'
+            if ($script:calls.Count -lt 3) { throw [System.Net.WebException]::new('The remote server returned an error: (618) jwt:expired.') }
+            Set-Content -LiteralPath $OutFile -Value 'whole'
+        }
+        Invoke-DownloadWithRetry -Url 'https://github.com/x/y/releases/download/v1/a.exe' -OutFile $out -TimeoutSec 5
+        $script:calls.Count | Should -Be 3
+        $script:calls | Select-Object -Unique | Should -Be 'https://github.com/x/y/releases/download/v1/a.exe'
+        Get-Content -LiteralPath $out | Should -Be 'whole'
+        Should -Invoke Start-Sleep -Times 2 -Exactly
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'Download failed (618 jwt:expired) - trying again in 5 s (attempt 3 of 4)' }
+    }
+    It 'stops after 4 tries of a server error, leaving no part file' {
+        $out = Join-Path $TestDrive 'busy.download'
+        Mock Start-Sleep { }
+        Mock Write-Host { }
+        Mock Invoke-WebRequest { Set-Content -LiteralPath $OutFile -Value 'part'; throw [System.Net.WebException]::new('The remote server returned an error: (503) Server Unavailable.') }
+        { Invoke-DownloadWithRetry -Url 'https://example.invalid/a' -OutFile $out -TimeoutSec 5 } | Should -Throw '*(503)*'
+        Should -Invoke Invoke-WebRequest -Times 4 -Exactly
+        Should -Invoke Start-Sleep -Times 3 -Exactly
+        Test-Path -LiteralPath $out | Should -BeFalse
+    }
+    It 'stops at once after a 404, leaving no part file' {
+        $out = Join-Path $TestDrive 'gone.download'
+        Mock Start-Sleep { }
+        Mock Write-Host { }
+        Mock Invoke-WebRequest { Set-Content -LiteralPath $OutFile -Value 'part'; throw [System.Net.WebException]::new('The remote server returned an error: (404) Not Found.') }
+        { Invoke-DownloadWithRetry -Url 'https://example.invalid/a' -OutFile $out -TimeoutSec 5 } | Should -Throw '*(404)*'
+        Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+        Test-Path -LiteralPath $out | Should -BeFalse
+    }
+}
