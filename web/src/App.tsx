@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "./api";
@@ -9,16 +9,20 @@ import { LoginPage, SetupPage } from "./pages/AuthPages";
 import { DeadPcPage } from "./pages/DeadPcPage";
 import { GetCollectorPage } from "./pages/GetCollectorPage";
 import { GuestHome } from "./pages/GuestHome";
-import { InboxPage } from "./pages/InboxPage";
-import { LiveListPage, LivePage } from "./pages/LivePage";
 import { LookupPage } from "./pages/LookupPage";
 import { MemberHome } from "./pages/MemberHome";
-import { RunPage } from "./pages/RunPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SnapPage } from "./pages/SnapPage";
 import { WorkLogEntryPage } from "./pages/WorkLogEntryPage";
 import { WorkLogFormPage } from "./pages/WorkLogFormPage";
 import { WorkLogPage } from "./pages/WorkLogPage";
+
+// The pages with charts (Recharts) or the QR code library load on first
+// use, so the runs list, guest page and phone page stay small.
+const RunPage = lazy(() => import("./pages/RunPage").then((m) => ({ default: m.RunPage })));
+const LivePage = lazy(() => import("./pages/LivePage").then((m) => ({ default: m.LivePage })));
+const LiveListPage = lazy(() => import("./pages/LivePage").then((m) => ({ default: m.LiveListPage })));
+const InboxPage = lazy(() => import("./pages/InboxPage").then((m) => ({ default: m.InboxPage })));
 
 function Footer({ master }: { master: boolean }) {
   const client = useQueryClient();
@@ -210,6 +214,7 @@ export function App() {
         </div>
       </header>
       <main>
+        <Suspense fallback={<Loading what="Loading the page" />}>
         {auth.data.setup_needed ? (
           <Routes>
             <Route path="/r/:key" element={<RunPage shared />} />
@@ -254,6 +259,7 @@ export function App() {
             <Route path="*" element={<LoginPage />} />
           </Routes>
         )}
+        </Suspense>
       </main>
       <Footer master={master} />
     </>
