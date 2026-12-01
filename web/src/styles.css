@@ -52,6 +52,7 @@
   --text-lg: 18px;
   --text-xl: 22px;
   --text-2xl: 28px;
+  --text-3xl: 44px; /* instrument-cluster readings only */
   --lh-xs: 16px;
   --lh-sm: 18px;
   --lh-md: 20px;
@@ -59,6 +60,7 @@
   --lh-lg: 24px;
   --lh-xl: 28px;
   --lh-2xl: 32px;
+  --lh-3xl: 48px;
 
   /* spacing: 4px grid */
   --s-1: 4px;
@@ -934,7 +936,7 @@ td .unit {
    meter that shows where the value sits against the analyzer's limit. */
 .cluster {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-box);
@@ -943,18 +945,18 @@ td .unit {
 /* Dividers on every readout's right and bottom edge; the box's own border
    hides the outer ones, and an unfilled last row stays plain panel. */
 .readout {
+  padding: var(--s-6) var(--s-4) var(--s-4);
   box-shadow:
     1px 0 0 var(--line),
     0 1px 0 var(--line);
-  padding: var(--s-4);
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  gap: var(--s-3);
   min-width: 0;
 }
 .readout .label {
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -962,14 +964,14 @@ td .unit {
 }
 .readout .value {
   font-family: var(--font-mono);
-  font-size: var(--text-2xl);
-  line-height: var(--lh-2xl);
+  font-size: var(--text-3xl);
+  line-height: var(--lh-3xl);
   font-weight: 600;
   color: var(--ink);
   letter-spacing: -0.02em;
 }
 .readout .value .unit {
-  font-size: var(--text-sm);
+  font-size: var(--text-lg);
   font-weight: 400;
   color: var(--muted);
   margin-left: var(--s-1);
@@ -982,8 +984,8 @@ td .unit {
 }
 .meter {
   position: relative;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--surface-3);
 }
 .meter .fill {
@@ -1023,8 +1025,8 @@ td .unit {
     padding: var(--s-3);
   }
   .readout .value {
-    font-size: var(--text-xl);
-    line-height: var(--lh-xl);
+    font-size: var(--text-2xl);
+    line-height: var(--lh-2xl);
   }
 }
 
