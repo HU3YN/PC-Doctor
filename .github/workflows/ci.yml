@@ -171,6 +171,40 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+      # The collector runs PresentMon only with a valid Intel signature
+      # (src/signature.rs). The unit tests use Windows' own files; this checks
+      # the real PresentMon is accepted and a changed copy is refused.
+      - name: Fetch PresentMon (checks SHA-256 and Intel's signature)
+        shell: powershell
+        working-directory: .
+        run: collector/Get-Tools.ps1
+      - name: The real PresentMon is started, a changed copy is not
+        shell: pwsh
+        run: |
+          $pm = (Get-ChildItem ..\collector\tools\PresentMon-*-x64.exe | Select-Object -First 1).FullName
+          function Invoke-Capture([string]$exe, [string]$name) {
+            $out = Join-Path $env:RUNNER_TEMP $name
+            .\target\release\pcdoctor-capture.exe --process notepad --seconds 5 `
+              --start-presentmon $exe --no-sensors --no-zip --output-dir $out | Out-Host
+            $log = Get-ChildItem $out -Recurse -Filter collector.log | Select-Object -First 1
+            if (-not $log) { throw "no collector.log in $out (exit code $LASTEXITCODE)" }
+            $text = Get-Content $log.FullName -Raw
+            Write-Host "--- $name`n$text"
+            return $text
+          }
+          $real = Invoke-Capture $pm 'real'
+          if ($real -notmatch 'Frame times: PresentMon') { throw 'the real PresentMon was not started' }
+          if ($real -match 'valid Intel signature') { throw 'the real PresentMon was refused' }
+
+          # One byte changed inside the signed part of the file (offset 4096,
+          # in the code, not in the signature block at the end).
+          $bad = Join-Path $env:RUNNER_TEMP (Split-Path $pm -Leaf)
+          $bytes = [IO.File]::ReadAllBytes($pm)
+          $bytes[4096] = $bytes[4096] -bxor 0xFF
+          [IO.File]::WriteAllBytes($bad, $bytes)
+          $changed = Invoke-Capture $bad 'changed'
+          if ($changed -notmatch 'does not carry a valid Intel signature') { throw 'a changed PresentMon was not refused' }
+          if ($changed -match 'Frame times: PresentMon') { throw 'a changed PresentMon was started' }
 
   deploy-manifests:
     name: k3s manifests (schema check)
