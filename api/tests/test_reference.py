@@ -21,6 +21,10 @@ def test_meta_gives_the_rule_limits_the_run_page_shows(client):
     limits = client.get("/api/meta").json()["limits"]
     assert limits["cpu_temp_warn_c"] == Thresholds().cpu_temp_warn_c
     assert limits["gpu_hotspot_crit_c"] == Thresholds().gpu_hotspot_crit_c
+    # thermal.cpu_hot also warns on a share of the run at a lower line; the page says so.
+    assert limits["cpu_temp_sustained_c"] == Thresholds().cpu_temp_sustained_c
+    assert limits["cpu_temp_sustained_share"] == Thresholds().cpu_temp_sustained_share
+    assert "hitch_ms" not in limits  # the page does not use it
     assert all(isinstance(value, (int, float)) for value in limits.values())
 
 

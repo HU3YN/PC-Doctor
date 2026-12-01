@@ -42,13 +42,14 @@ def health(db: Db) -> dict[str, str]:
 SHOWN_LIMITS = (
     "cpu_temp_warn_c",
     "cpu_temp_crit_c",
+    "cpu_temp_sustained_c",
+    "cpu_temp_sustained_share",
     "gpu_temp_warn_c",
     "gpu_temp_crit_c",
     "gpu_hotspot_warn_c",
     "gpu_hotspot_crit_c",
     "stutter_spikes_per_min_warn",
     "stutter_low_ratio_warn",
-    "hitch_ms",
     "ram_used_warn_pct",
     "vram_used_warn_pct",
 )

@@ -2,7 +2,7 @@
 // each with the limit the analyzer judged it against and the result of that
 // check. Limits come from the API (/api/meta "limits"), so the page never
 // shows a number the rules do not use.
-import type { Check, Finding, RunDetail } from "../api";
+import type { Check, Finding, FrameStats, RunDetail } from "../api";
 import { formatNumber, hzText } from "../format";
 import { SeverityBadge } from "./Bits";
 
@@ -53,6 +53,55 @@ function limitText(limits: Record<string, number>, warn: string, crit: string | 
     : `warning ${formatNumber(w)} ${unit}, critical ${formatNumber(c)} ${unit}`;
 }
 
+type Verdict = { status: string; word?: string };
+
+/** A reading's own part of a rule: a severity when its condition is met, null
+ *  when it is not, "not_judged" when the rule ignores this reading for this
+ *  run, undefined when it cannot be told (a limit is missing). */
+type Part = "critical" | "warning" | null | "not_judged" | undefined;
+
+const NOT_JUDGED: Verdict = { status: "dash", word: "Not judged" };
+
+/** Splits one rule's verdict between the readings that share it, so a reading
+ *  only shows the rule's severity when its own numbers set the rule off.
+ *  Never above the rule's own severity, and when the split cannot be told (a
+ *  missing limit, or no reading's numbers explain the finding, e.g. an old run
+ *  judged with other limits) every reading keeps the rule's verdict. */
+export function shareVerdict(base: Verdict, parts: Part[]): Verdict[] {
+  if (base.status === "dash") return parts.map(() => base);
+  const fired = base.status !== "passed";
+  if (!fired) return parts.map((part) => (part === "not_judged" ? NOT_JUDGED : base));
+  if (parts.some((part) => part === undefined) || !parts.some((part) => part === "critical" || part === "warning")) {
+    return parts.map((part) => (part === "not_judged" ? NOT_JUDGED : base));
+  }
+  return parts.map((part): Verdict => {
+    if (part === "not_judged") return NOT_JUDGED;
+    if (part === null || part === undefined) return { status: "passed" };
+    return (RANK[part] ?? 0) < (RANK[base.status] ?? 0) ? { status: part } : base;
+  });
+}
+
+/** The rule's warning/critical comparison for a peak, as in rules/thermal.py gpu_hot (>=). */
+function peakPart(value: number, warn?: number, crit?: number): Part {
+  if (warn === undefined || crit === undefined) return undefined;
+  if (value >= crit) return "critical";
+  if (value >= warn) return "warning";
+  return null;
+}
+
+/** rules/performance.py _stutters: the 1% low only counts when the average is at least this. */
+const STUTTER_LOW_MIN_AVG_FPS = 20;
+
+/** The whole of rules/thermal.py cpu_hot: a peak, or a share of the run at a lower line. */
+function cpuLimitText(limits: Record<string, number>): string {
+  const warn = limits.cpu_temp_warn_c;
+  const crit = limits.cpu_temp_crit_c;
+  const line = limits.cpu_temp_sustained_c;
+  const share = limits.cpu_temp_sustained_share;
+  if (warn === undefined || crit === undefined || line === undefined || share === undefined) return "-";
+  return `warning ${formatNumber(warn)} °C or ${formatNumber(share * 100)}% of the run at ${formatNumber(line)} °C+, critical ${formatNumber(crit)} °C`;
+}
+
 export function keyReadings(run: RunDetail, limits: Record<string, number>): Reading[] {
   const rows: Reading[] = [];
   const frames = run.frame_stats;
@@ -74,27 +123,44 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
           : undefined,
     });
     const ratio = limits.stutter_low_ratio_warn;
+    const perMin = limits.stutter_spikes_per_min_warn;
+    // The same comparisons as rules/performance.py _stutters:
+    //   many_spikes = spikes_per_min >= stutter_spikes_per_min_warn
+    //   poor_lows = low_ratio < stutter_low_ratio_warn and avg_fps >= 20
+    const lowJudged = frames.avg_fps >= STUTTER_LOW_MIN_AVG_FPS;
+    const lowRatio =
+      (frames as FrameStats & { low_ratio?: number }).low_ratio ??
+      (frames.avg_fps > 0 ? frames.fps_1pct_low / frames.avg_fps : 0);
+    const [lowVerdict = NOT_JUDGED, spikeVerdict = NOT_JUDGED] = shareVerdict(status("performance.stutter"), [
+      !lowJudged ? "not_judged" : ratio === undefined ? undefined : lowRatio < ratio ? "warning" : null,
+      perMin === undefined ? undefined : frames.spikes_per_min >= perMin ? "warning" : null,
+    ]);
     rows.push({
       label: "1% low FPS",
       value: formatNumber(frames.fps_1pct_low),
       unit: "FPS",
       against:
-        ratio !== undefined
-          ? `stutter below ${formatNumber(ratio * 100)}% of the average (${formatNumber(ratio * frames.avg_fps)} FPS)`
-          : "-",
-      ...status("performance.stutter"),
+        ratio === undefined
+          ? "-"
+          : lowJudged
+            ? `stutter below ${formatNumber(ratio * 100)}% of the average (${formatNumber(ratio * frames.avg_fps)} FPS)`
+            : `not judged when the average is under ${STUTTER_LOW_MIN_AVG_FPS} FPS`,
+      ...lowVerdict,
       meter:
         frames.avg_fps > 0
-          ? { value: frames.fps_1pct_low, scale: frames.avg_fps, tick: ratio !== undefined ? ratio * frames.avg_fps : undefined }
+          ? {
+              value: frames.fps_1pct_low,
+              scale: frames.avg_fps,
+              tick: ratio !== undefined && lowJudged ? ratio * frames.avg_fps : undefined,
+            }
           : undefined,
     });
-    const perMin = limits.stutter_spikes_per_min_warn;
     rows.push({
       label: "Frame-time spikes",
       value: formatNumber(frames.spikes_per_min),
       unit: "per min",
       against: perMin !== undefined ? `stutter from ${formatNumber(perMin)} per min` : "-",
-      ...status("performance.stutter"),
+      ...spikeVerdict,
       meter:
         perMin !== undefined
           ? { value: frames.spikes_per_min, scale: Math.max(perMin * 2, frames.spikes_per_min), tick: perMin }
@@ -106,29 +172,38 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
       label: "CPU temperature, peak",
       value: formatNumber(sensors.cpu_temp_c.max),
       unit: "°C",
-      against: limitText(limits, "cpu_temp_warn_c", "cpu_temp_crit_c", "°C"),
+      against: cpuLimitText(limits),
+      // The run data has no share-of-time number, so this keeps the rule's own verdict.
       ...status("thermal.cpu_hot"),
       meter: tempMeter(sensors.cpu_temp_c.max, limits, "cpu_temp_warn_c", "cpu_temp_crit_c"),
     });
   }
-  if (sensors.gpu_temp_c) {
+  // rules/thermal.py gpu_hot fires on the core or the hot spot: core >= gpu_temp_warn_c or
+  // hotspot >= gpu_hotspot_warn_c, critical when either is >= its critical limit (peaks).
+  const core = sensors.gpu_temp_c;
+  const spot = sensors.gpu_hotspot_c;
+  const gpuParts: Part[] = [];
+  if (core) gpuParts.push(peakPart(core.max, limits.gpu_temp_warn_c, limits.gpu_temp_crit_c));
+  if (spot) gpuParts.push(peakPart(spot.max, limits.gpu_hotspot_warn_c, limits.gpu_hotspot_crit_c));
+  const gpuVerdicts = shareVerdict(status("thermal.gpu_hot"), gpuParts);
+  if (core) {
     rows.push({
       label: "GPU temperature, peak",
-      value: formatNumber(sensors.gpu_temp_c.max),
+      value: formatNumber(core.max),
       unit: "°C",
       against: limitText(limits, "gpu_temp_warn_c", "gpu_temp_crit_c", "°C"),
-      ...status("thermal.gpu_hot"),
-      meter: tempMeter(sensors.gpu_temp_c.max, limits, "gpu_temp_warn_c", "gpu_temp_crit_c"),
+      ...(gpuVerdicts[0] ?? NOT_JUDGED),
+      meter: tempMeter(core.max, limits, "gpu_temp_warn_c", "gpu_temp_crit_c"),
     });
   }
-  if (sensors.gpu_hotspot_c) {
+  if (spot) {
     rows.push({
       label: "GPU hot spot, peak",
-      value: formatNumber(sensors.gpu_hotspot_c.max),
+      value: formatNumber(spot.max),
       unit: "°C",
       against: limitText(limits, "gpu_hotspot_warn_c", "gpu_hotspot_crit_c", "°C"),
-      ...status("thermal.gpu_hot"),
-      meter: tempMeter(sensors.gpu_hotspot_c.max, limits, "gpu_hotspot_warn_c", "gpu_hotspot_crit_c"),
+      ...(gpuVerdicts[core ? 1 : 0] ?? NOT_JUDGED),
+      meter: tempMeter(spot.max, limits, "gpu_hotspot_warn_c", "gpu_hotspot_crit_c"),
     });
   }
   if (sensors.ram_used_pct) {
@@ -177,6 +252,7 @@ export function KeyReadings({ run, limits }: { run: RunDetail; limits: Record<st
         </h2>
         <span className="muted small">the tick on each bar is the limit the analysis uses</span>
       </div>
+      {run.rules_outdated && <p className="muted small">Judged with older rules - the limits shown are today's.</p>}
       <div className="cluster">
         {rows.map((row) => (
           <div key={row.label} className={`readout ${row.status}`}>
