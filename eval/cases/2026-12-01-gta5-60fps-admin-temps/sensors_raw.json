@@ -1,0 +1,1096 @@
+{
+    "sensors":  [
+                    {
+                        "SensorId":  "/memory/dimm/3/temperature/0",
+                        "Type":  "Temperature",
+                        "Text":  "DIMM #3",
+                        "Value":  38.25
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/temperature/1",
+                        "Type":  "Temperature",
+                        "Text":  "Temperature Sensor Resolution",
+                        "Value":  0.25
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/temperature/2",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor Low Limit",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/temperature/3",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor High Limit",
+                        "Value":  55
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/temperature/4",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor Critical Low Limit",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/temperature/5",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor Critical High Limit",
+                        "Value":  85
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/20",
+                        "Type":  "Timing",
+                        "Text":  "tCKAVGmin (Minimum Cycle Time)",
+                        "Value":  0.42
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/21",
+                        "Type":  "Timing",
+                        "Text":  "tCKAVGmax (Maximum Cycle Time)",
+                        "Value":  1.01
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/22",
+                        "Type":  "Timing",
+                        "Text":  "tAA (CAS Latency Time)",
+                        "Value":  16.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/23",
+                        "Type":  "Timing",
+                        "Text":  "tRCD (RAS to CAS Delay Time)",
+                        "Value":  16.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/24",
+                        "Type":  "Timing",
+                        "Text":  "tRP (Row Precharge Delay Time)",
+                        "Value":  16.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/25",
+                        "Type":  "Timing",
+                        "Text":  "tRAS (Active to Precharge Delay Time)",
+                        "Value":  32
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/26",
+                        "Type":  "Timing",
+                        "Text":  "tRC (Active to Active/Refresh Delay Time)",
+                        "Value":  48.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/27",
+                        "Type":  "Timing",
+                        "Text":  "tWR (Write Recovery Time)",
+                        "Value":  30
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/28",
+                        "Type":  "Timing",
+                        "Text":  "tRFC1 (Normal Refresh Recovery Time)",
+                        "Value":  295
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/29",
+                        "Type":  "Timing",
+                        "Text":  "tRFC2 (Fine Granularity Refresh Recovery Time)",
+                        "Value":  160
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/30",
+                        "Type":  "Timing",
+                        "Text":  "tRFCsb (Same Bank Refresh Recovery Time)",
+                        "Value":  130
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/31",
+                        "Type":  "Timing",
+                        "Text":  "tRFC1_dlr (Normal Refresh Recovery Time 3DS)",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/32",
+                        "Type":  "Timing",
+                        "Text":  "tRFC2_dlr (Fine Granularity Refresh Recovery Time 3DS)",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/timing/33",
+                        "Type":  "Timing",
+                        "Text":  "tRFCsb_dlr (Same Bank Refresh Recovery Time 3DS)",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/3/data/50",
+                        "Type":  "Data",
+                        "Text":  "Capacity",
+                        "Value":  16
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/temperature/0",
+                        "Type":  "Temperature",
+                        "Text":  "DIMM #1",
+                        "Value":  39.5
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/temperature/1",
+                        "Type":  "Temperature",
+                        "Text":  "Temperature Sensor Resolution",
+                        "Value":  0.25
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/temperature/2",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor Low Limit",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/temperature/3",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor High Limit",
+                        "Value":  55
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/temperature/4",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor Critical Low Limit",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/temperature/5",
+                        "Type":  "Temperature",
+                        "Text":  "Thermal Sensor Critical High Limit",
+                        "Value":  85
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/20",
+                        "Type":  "Timing",
+                        "Text":  "tCKAVGmin (Minimum Cycle Time)",
+                        "Value":  0.42
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/21",
+                        "Type":  "Timing",
+                        "Text":  "tCKAVGmax (Maximum Cycle Time)",
+                        "Value":  1.01
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/22",
+                        "Type":  "Timing",
+                        "Text":  "tAA (CAS Latency Time)",
+                        "Value":  16.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/23",
+                        "Type":  "Timing",
+                        "Text":  "tRCD (RAS to CAS Delay Time)",
+                        "Value":  16.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/24",
+                        "Type":  "Timing",
+                        "Text":  "tRP (Row Precharge Delay Time)",
+                        "Value":  16.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/25",
+                        "Type":  "Timing",
+                        "Text":  "tRAS (Active to Precharge Delay Time)",
+                        "Value":  32
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/26",
+                        "Type":  "Timing",
+                        "Text":  "tRC (Active to Active/Refresh Delay Time)",
+                        "Value":  48.67
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/27",
+                        "Type":  "Timing",
+                        "Text":  "tWR (Write Recovery Time)",
+                        "Value":  30
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/28",
+                        "Type":  "Timing",
+                        "Text":  "tRFC1 (Normal Refresh Recovery Time)",
+                        "Value":  295
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/29",
+                        "Type":  "Timing",
+                        "Text":  "tRFC2 (Fine Granularity Refresh Recovery Time)",
+                        "Value":  160
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/30",
+                        "Type":  "Timing",
+                        "Text":  "tRFCsb (Same Bank Refresh Recovery Time)",
+                        "Value":  130
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/31",
+                        "Type":  "Timing",
+                        "Text":  "tRFC1_dlr (Normal Refresh Recovery Time 3DS)",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/32",
+                        "Type":  "Timing",
+                        "Text":  "tRFC2_dlr (Fine Granularity Refresh Recovery Time 3DS)",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/timing/33",
+                        "Type":  "Timing",
+                        "Text":  "tRFCsb_dlr (Same Bank Refresh Recovery Time 3DS)",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/memory/dimm/1/data/50",
+                        "Type":  "Data",
+                        "Text":  "Capacity",
+                        "Value":  16
+                    },
+                    {
+                        "SensorId":  "/ram/data/0",
+                        "Type":  "Data",
+                        "Text":  "Memory Used",
+                        "Value":  26.47
+                    },
+                    {
+                        "SensorId":  "/ram/data/1",
+                        "Type":  "Data",
+                        "Text":  "Memory Available",
+                        "Value":  4.69
+                    },
+                    {
+                        "SensorId":  "/ram/load/0",
+                        "Type":  "Load",
+                        "Text":  "Memory",
+                        "Value":  84.95
+                    },
+                    {
+                        "SensorId":  "/vram/data/2",
+                        "Type":  "Data",
+                        "Text":  "Memory Used",
+                        "Value":  49.73
+                    },
+                    {
+                        "SensorId":  "/vram/data/3",
+                        "Type":  "Data",
+                        "Text":  "Memory Available",
+                        "Value":  4.28
+                    },
+                    {
+                        "SensorId":  "/vram/load/1",
+                        "Type":  "Load",
+                        "Text":  "Memory",
+                        "Value":  92.07
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/temperature/0",
+                        "Type":  "Temperature",
+                        "Text":  "GPU Core",
+                        "Value":  32.71
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/clock/0",
+                        "Type":  "Clock",
+                        "Text":  "GPU Core",
+                        "Value":  645
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/clock/4",
+                        "Type":  "Clock",
+                        "Text":  "GPU Memory",
+                        "Value":  7001
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/fan/1",
+                        "Type":  "Fan",
+                        "Text":  "GPU Fan 1",
+                        "Value":  534
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/fan/2",
+                        "Type":  "Fan",
+                        "Text":  "GPU Fan 2",
+                        "Value":  532
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/control/1",
+                        "Type":  "Control",
+                        "Text":  "GPU Fan 1",
+                        "Value":  30
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/control/2",
+                        "Type":  "Control",
+                        "Text":  "GPU Fan 2",
+                        "Value":  30
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/0",
+                        "Type":  "Load",
+                        "Text":  "GPU Core",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/1",
+                        "Type":  "Load",
+                        "Text":  "GPU Memory Controller",
+                        "Value":  2
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/2",
+                        "Type":  "Load",
+                        "Text":  "GPU Video Engine",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/3",
+                        "Type":  "Load",
+                        "Text":  "GPU Bus",
+                        "Value":  3
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/4",
+                        "Type":  "Load",
+                        "Text":  "GPU Power",
+                        "Value":  9.3
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/5",
+                        "Type":  "Load",
+                        "Text":  "GPU Board Power",
+                        "Value":  11.11
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/voltage/0",
+                        "Type":  "Voltage",
+                        "Text":  "GPU Core Voltage",
+                        "Value":  0.81
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/smalldata/3",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Dedicated Memory Used",
+                        "Value":  2948.07
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/smalldata/4",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Shared Memory Used",
+                        "Value":  238.5
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/7",
+                        "Type":  "Load",
+                        "Text":  "D3D 3D",
+                        "Value":  0.78
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/18",
+                        "Type":  "Load",
+                        "Text":  "D3D Video Decode",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/19",
+                        "Type":  "Load",
+                        "Text":  "D3D Video Decode",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/8",
+                        "Type":  "Load",
+                        "Text":  "D3D Copy",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/9",
+                        "Type":  "Load",
+                        "Text":  "D3D Copy",
+                        "Value":  0.04
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/16",
+                        "Type":  "Load",
+                        "Text":  "D3D Security",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/20",
+                        "Type":  "Load",
+                        "Text":  "D3D Video Encode",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/21",
+                        "Type":  "Load",
+                        "Text":  "D3D Video Encode",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/15",
+                        "Type":  "Load",
+                        "Text":  "D3D Optical Flow Accelerator 0",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/14",
+                        "Type":  "Load",
+                        "Text":  "D3D JPEG Decode 1",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/22",
+                        "Type":  "Load",
+                        "Text":  "D3D VR",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/10",
+                        "Type":  "Load",
+                        "Text":  "D3D Copy",
+                        "Value":  0.02
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/11",
+                        "Type":  "Load",
+                        "Text":  "D3D Copy",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/12",
+                        "Type":  "Load",
+                        "Text":  "D3D Copy",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/13",
+                        "Type":  "Load",
+                        "Text":  "D3D Copy",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/17",
+                        "Type":  "Load",
+                        "Text":  "D3D Security_1",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/temperature/3",
+                        "Type":  "Temperature",
+                        "Text":  "GPU Memory Junction",
+                        "Value":  42
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/smalldata/2",
+                        "Type":  "SmallData",
+                        "Text":  "GPU Memory Total",
+                        "Value":  16303
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/smalldata/0",
+                        "Type":  "SmallData",
+                        "Text":  "GPU Memory Free",
+                        "Value":  13045
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/smalldata/1",
+                        "Type":  "SmallData",
+                        "Text":  "GPU Memory Used",
+                        "Value":  3257
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/load/3",
+                        "Type":  "Load",
+                        "Text":  "GPU Memory",
+                        "Value":  19.98
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/power/0",
+                        "Type":  "Power",
+                        "Text":  "GPU Package",
+                        "Value":  45.47
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/throughput/0",
+                        "Type":  "Throughput",
+                        "Text":  "GPU PCIe Rx",
+                        "Value":  10718208
+                    },
+                    {
+                        "SensorId":  "/gpu-nvidia/0/throughput/1",
+                        "Type":  "Throughput",
+                        "Text":  "GPU PCIe Tx",
+                        "Value":  4482048
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/2",
+                        "Type":  "SmallData",
+                        "Text":  "GPU Memory Total",
+                        "Value":  512
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/factor/0",
+                        "Type":  "Factor",
+                        "Text":  "Fullscreen FPS",
+                        "Value":  -1
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/5",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Dedicated Memory Total",
+                        "Value":  485.76
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/4",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Dedicated Memory Free",
+                        "Value":  432.53
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/3",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Dedicated Memory Used",
+                        "Value":  53.23
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/6",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Shared Memory Used",
+                        "Value":  18.04
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/7",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Shared Memory Free",
+                        "Value":  15935.28
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/8",
+                        "Type":  "SmallData",
+                        "Text":  "D3D Shared Memory Total",
+                        "Value":  15953.32
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/2",
+                        "Type":  "Load",
+                        "Text":  "D3D 3D",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/5",
+                        "Type":  "Load",
+                        "Text":  "D3D Copy",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/3",
+                        "Type":  "Load",
+                        "Text":  "D3D Compute 0",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/4",
+                        "Type":  "Load",
+                        "Text":  "D3D Compute 1",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/9",
+                        "Type":  "Load",
+                        "Text":  "D3D Timer 0",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/8",
+                        "Type":  "Load",
+                        "Text":  "D3D Security 1",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/7",
+                        "Type":  "Load",
+                        "Text":  "D3D High Priority Compute",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/6",
+                        "Type":  "Load",
+                        "Text":  "D3D High Priority 3D",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/12",
+                        "Type":  "Load",
+                        "Text":  "D3D Video JPEG 0",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/11",
+                        "Type":  "Load",
+                        "Text":  "D3D Video Decode 1",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/10",
+                        "Type":  "Load",
+                        "Text":  "D3D Video Codec 0",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/0",
+                        "Type":  "SmallData",
+                        "Text":  "GPU Memory Used",
+                        "Value":  53
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/smalldata/1",
+                        "Type":  "SmallData",
+                        "Text":  "GPU Memory Free",
+                        "Value":  459
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/clock/0",
+                        "Type":  "Clock",
+                        "Text":  "GPU Core",
+                        "Value":  600
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/clock/1",
+                        "Type":  "Clock",
+                        "Text":  "GPU SoC",
+                        "Value":  1200
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/clock/2",
+                        "Type":  "Clock",
+                        "Text":  "GPU Memory",
+                        "Value":  3000
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/temperature/4",
+                        "Type":  "Temperature",
+                        "Text":  "GPU VR SoC",
+                        "Value":  47
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/voltage/0",
+                        "Type":  "Voltage",
+                        "Text":  "GPU Core",
+                        "Value":  1.05
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/voltage/2",
+                        "Type":  "Voltage",
+                        "Text":  "GPU SoC",
+                        "Value":  1.24
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/load/0",
+                        "Type":  "Load",
+                        "Text":  "GPU Core",
+                        "Value":  0
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/power/0",
+                        "Type":  "Power",
+                        "Text":  "GPU Core",
+                        "Value":  25
+                    },
+                    {
+                        "SensorId":  "/gpu-amd/0/power/2",
+                        "Type":  "Power",
+                        "Text":  "GPU SoC",
+                        "Value":  15
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/2",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #1",
+                        "Value":  11.05
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/3",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #2",
+                        "Value":  1.66
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/4",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #3",
+                        "Value":  13.81
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/5",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #4",
+                        "Value":  15.47
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/6",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #5",
+                        "Value":  0.55
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/7",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #6",
+                        "Value":  0.55
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/8",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #7",
+                        "Value":  13.81
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/9",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #8",
+                        "Value":  20.99
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/10",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #9",
+                        "Value":  6.63
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/11",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #10",
+                        "Value":  6.04
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/12",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #11",
+                        "Value":  18.23
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/13",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #12",
+                        "Value":  33.15
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/14",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #13",
+                        "Value":  2.2
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/15",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #14",
+                        "Value":  2.2
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/16",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #15",
+                        "Value":  1.1
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/17",
+                        "Type":  "Load",
+                        "Text":  "CPU Core #16",
+                        "Value":  2.75
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/0",
+                        "Type":  "Load",
+                        "Text":  "CPU Total",
+                        "Value":  9.39
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/load/1",
+                        "Type":  "Load",
+                        "Text":  "CPU Core Max",
+                        "Value":  33.15
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/0",
+                        "Type":  "Power",
+                        "Text":  "Package",
+                        "Value":  42.73
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/1",
+                        "Type":  "Clock",
+                        "Text":  "Cores (Average)",
+                        "Value":  4650
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/2",
+                        "Type":  "Clock",
+                        "Text":  "Cores (Average Effective)",
+                        "Value":  568
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/3",
+                        "Type":  "Clock",
+                        "Text":  "Core #1",
+                        "Value":  5063
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/4",
+                        "Type":  "Clock",
+                        "Text":  "Core #1 (Effective)",
+                        "Value":  346
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/0",
+                        "Type":  "Factor",
+                        "Text":  "Core #1",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/1",
+                        "Type":  "Power",
+                        "Text":  "Core #1 (SMU)",
+                        "Value":  1.2
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/2",
+                        "Type":  "Voltage",
+                        "Text":  "Core #1 VID",
+                        "Value":  0.47
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/5",
+                        "Type":  "Clock",
+                        "Text":  "Core #2",
+                        "Value":  5225
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/6",
+                        "Type":  "Clock",
+                        "Text":  "Core #2 (Effective)",
+                        "Value":  956
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/1",
+                        "Type":  "Factor",
+                        "Text":  "Core #2",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/2",
+                        "Type":  "Power",
+                        "Text":  "Core #2 (SMU)",
+                        "Value":  2.11
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/3",
+                        "Type":  "Voltage",
+                        "Text":  "Core #2 VID",
+                        "Value":  0.48
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/7",
+                        "Type":  "Clock",
+                        "Text":  "Core #3",
+                        "Value":  3738
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/8",
+                        "Type":  "Clock",
+                        "Text":  "Core #3 (Effective)",
+                        "Value":  92.5
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/2",
+                        "Type":  "Factor",
+                        "Text":  "Core #3",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/3",
+                        "Type":  "Power",
+                        "Text":  "Core #3 (SMU)",
+                        "Value":  0.32
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/4",
+                        "Type":  "Voltage",
+                        "Text":  "Core #3 VID",
+                        "Value":  0.48
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/9",
+                        "Type":  "Clock",
+                        "Text":  "Core #4",
+                        "Value":  5225
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/10",
+                        "Type":  "Clock",
+                        "Text":  "Core #4 (Effective)",
+                        "Value":  1014.5
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/3",
+                        "Type":  "Factor",
+                        "Text":  "Core #4",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/4",
+                        "Type":  "Power",
+                        "Text":  "Core #4 (SMU)",
+                        "Value":  2.26
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/5",
+                        "Type":  "Voltage",
+                        "Text":  "Core #4 VID",
+                        "Value":  0.48
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/11",
+                        "Type":  "Clock",
+                        "Text":  "Core #5",
+                        "Value":  5161
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/12",
+                        "Type":  "Clock",
+                        "Text":  "Core #5 (Effective)",
+                        "Value":  393.5
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/4",
+                        "Type":  "Factor",
+                        "Text":  "Core #5",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/5",
+                        "Type":  "Power",
+                        "Text":  "Core #5 (SMU)",
+                        "Value":  1.33
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/6",
+                        "Type":  "Voltage",
+                        "Text":  "Core #5 VID",
+                        "Value":  0.48
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/13",
+                        "Type":  "Clock",
+                        "Text":  "Core #6",
+                        "Value":  5225
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/14",
+                        "Type":  "Clock",
+                        "Text":  "Core #6 (Effective)",
+                        "Value":  1526
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/5",
+                        "Type":  "Factor",
+                        "Text":  "Core #6",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/6",
+                        "Type":  "Power",
+                        "Text":  "Core #6 (SMU)",
+                        "Value":  2.66
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/7",
+                        "Type":  "Voltage",
+                        "Text":  "Core #6 VID",
+                        "Value":  0.48
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/15",
+                        "Type":  "Clock",
+                        "Text":  "Core #7",
+                        "Value":  3695
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/16",
+                        "Type":  "Clock",
+                        "Text":  "Core #7 (Effective)",
+                        "Value":  88.5
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/6",
+                        "Type":  "Factor",
+                        "Text":  "Core #7",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/7",
+                        "Type":  "Power",
+                        "Text":  "Core #7 (SMU)",
+                        "Value":  0.21
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/8",
+                        "Type":  "Voltage",
+                        "Text":  "Core #7 VID",
+                        "Value":  0.47
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/17",
+                        "Type":  "Clock",
+                        "Text":  "Core #8",
+                        "Value":  3872
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/18",
+                        "Type":  "Clock",
+                        "Text":  "Core #8 (Effective)",
+                        "Value":  131
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/factor/7",
+                        "Type":  "Factor",
+                        "Text":  "Core #8",
+                        "Value":  52.25
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/power/8",
+                        "Type":  "Power",
+                        "Text":  "Core #8 (SMU)",
+                        "Value":  0.66
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/voltage/9",
+                        "Type":  "Voltage",
+                        "Text":  "Core #8 VID",
+                        "Value":  0.47
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/temperature/2",
+                        "Type":  "Temperature",
+                        "Text":  "Core (Tctl/Tdie)",
+                        "Value":  46.88
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/temperature/3",
+                        "Type":  "Temperature",
+                        "Text":  "CCD1 (Tdie)",
+                        "Value":  38.62
+                    },
+                    {
+                        "SensorId":  "/amdcpu/0/clock/0",
+                        "Type":  "Clock",
+                        "Text":  "Bus Speed",
+                        "Value":  100
+                    }
+                ]
+}

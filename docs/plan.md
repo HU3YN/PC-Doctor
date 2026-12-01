@@ -299,9 +299,11 @@ table wrapper scrolls sideways, which breaks a page-level sticky header).
 
 **Done the same day:** the capture as administrator - the temperature driver
 worked with Memory Integrity on (results.md, "Fifth real run"); with GTA held
-to 60 fps the hitches were gone. Open: which earlier capture left PawnIO
-installed (the fifth run removed it at the start), and whether to add the
-fifth run as a case (no fault expected).
+to 60 fps the hitches were gone. The PawnIO it removed at the start was left
+by a capture whose terminal the owner closed mid-capture to update drivers
+(owner's answer) - the designed clean-up, now seen working on a real PC. The
+fifth run is the case `eval/cases/2026-12-01-gta5-60fps-admin-temps` (owner's
+yes; nothing may fire). Real cases: 3/3.
 
 **Asked of the owner (2026-12-01), now done:** another capture as administrator
 (PCDoctor.cmd, yes at the Windows prompt, y to the temperature driver) - the

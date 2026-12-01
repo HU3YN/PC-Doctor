@@ -1,0 +1,15 @@
+{
+  "expected": [],
+  "must_not": [
+    "performance.stutter",
+    "performance.long_freezes",
+    "display.refresh_below_max",
+    "thermal.cpu_hot"
+  ],
+  "description": "Owner's PC, GTA V held to 60 fps after the owner changed its settings, 5-minute capture as administrator with the temperature driver (Memory Integrity on): the first real CPU temperature (46.5-54 C). Healthy run: no frame of 50 ms or more, CPU cool, monitor at 360 Hz. The PawnIO removed at the start was left by an earlier capture whose terminal the owner closed mid-capture to update drivers (owner, 2026-12-01).",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V held to 60 fps after the owner changed its settings, 5-minute capture as administrator with the temperature driver (Memory Integrity on): the first real CPU temperature (46.5-54 C). Healthy run: no frame of 50 ms or more, CPU cool, monitor at 360 Hz. The PawnIO removed at the start was left by an earlier capture whose terminal the owner closed mid-capture to update drivers (owner, 2026-12-01).",
+  "source": "owner-pc",
+  "added": "2026-12-01",
+  "run_zip_sha256": "015b76fb2c8cacfcc00822faba29712c63c910ea975d7487f19268dd8d2662a9"
+}

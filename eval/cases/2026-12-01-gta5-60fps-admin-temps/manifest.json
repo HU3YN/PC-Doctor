@@ -1,0 +1,81 @@
+{
+    "schema_version":  1,
+    "run_id":  "5ec08305-1e07-4866-a853-512589a52b3d",
+    "collector":  {
+                      "name":  "pcdoctor-collector-ps",
+                      "version":  "0.1.0",
+                      "powershell":  "5.1.26100.9818"
+                  },
+    "started_at":  "2026-12-01T11:21:00Z",
+    "finished_at":  "2026-12-01T11:26:36Z",
+    "mode":  "capture",
+    "label":  "\u003ccomputer\u003e",
+    "capture":  {
+                    "requested_seconds":  300,
+                    "actual_seconds":  300,
+                    "target_process":  "GTA5.exe",
+                    "load_at_start":  {
+                                          "busy":  true,
+                                          "gpu_load_pct":  11,
+                                          "cpu_load_pct":  22.21,
+                                          "drawing_process":  "GTA5.exe",
+                                          "drawing_3d_pct":  13,
+                                          "waited_seconds":  0
+                                      },
+                    "presentmon":  {
+                                       "used":  true,
+                                       "version":  "2.6.0",
+                                       "file":  "presentmon.csv",
+                                       "exit_code":  0,
+                                       "frames":  17978,
+                                       "other_processes_removed":  2
+                                   },
+                    "foreground":  {
+                                       "samples_known":  300,
+                                       "samples_game_foreground":  300
+                                   },
+                    "temperature_driver":  {
+                                               "name":  "PawnIO",
+                                               "version":  "2.2.0.0",
+                                               "already_installed":  false,
+                                               "asked":  true,
+                                               "files_fetched":  false,
+                                               "installed_by_collector":  true,
+                                               "removed":  true
+                                           },
+                    "overhead":  {
+                                     "seconds":  300,
+                                     "logical_processors":  16,
+                                     "collector":  {
+                                                       "cpu_seconds":  2.8,
+                                                       "avg_core_pct":  0.93,
+                                                       "avg_total_pct":  0.06,
+                                                       "peak_working_set_mb":  246.63
+                                                   },
+                                     "presentmon":  {
+                                                        "cpu_seconds":  0.77,
+                                                        "avg_core_pct":  0.26,
+                                                        "avg_total_pct":  0.02,
+                                                        "peak_working_set_mb":  null
+                                                    },
+                                     "temperature_reader":  {
+                                                                "cpu_seconds":  9.81,
+                                                                "avg_core_pct":  3.27,
+                                                                "avg_total_pct":  0.2,
+                                                                "peak_working_set_mb":  156.78
+                                                            },
+                                     "total_avg_total_pct":  0.28
+                                 },
+                    "sensors":  {
+                                    "source":  "librehardwaremonitorlib",
+                                    "interval_seconds":  1,
+                                    "file":  "sensors.csv",
+                                    "samples":  300
+                                }
+                },
+    "event_window_days":  30,
+    "is_admin":  true,
+    "warnings":  [
+
+                 ]
+}
