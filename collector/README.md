@@ -158,8 +158,12 @@ nothing waits. The readings are saved in `manifest.json` under
 `capture.load_at_start`.
 
 You do not pick the game. After the capture, the collector keeps the frames
-of the busiest program on screen that is not part of the Windows shell
-(`-Process game.exe` names it yourself). It also stores, per second, only a
+of the program that kept the GPU busiest (PresentMon's GPU time per frame,
+added up) and is not part of the Windows shell (`-Process game.exe` names it
+yourself). Not the program with the most frames: a game held to 165 FPS draws
+fewer frames than a browser redrawing at a 360 Hz refresh rate, and until
+2026-12-02 the browser won. When PresentMon recorded no GPU time, the most
+frames decides. It also stores, per second, only a
 yes/no for whether the game's window was in front, so alt-tabbing is not
 mistaken for a freeze.
 

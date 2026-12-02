@@ -1931,6 +1931,12 @@ function Select-PCDoctorPresentMonRows {
     # one being tested - the named process, or the busiest one that is not part
     # of the Windows shell - so the names of other running programs never leave
     # the PC. Returns what was kept.
+    # "Busiest" is the most GPU time (the sum of MsGPUBusy, or GPUBusy /
+    # msGPUActive in other layouts), not the most frames: a game capped at
+    # 165 FPS draws fewer frames than a browser redrawing at a 360 Hz
+    # refresh rate, and on 2026-12-02 the browser was kept and the game's
+    # frames were removed. The frame count decides only when no GPU time was
+    # recorded.
     param([string]$Path, [string]$Destination, [string]$Process)
     # process_ids: the kept rows' ProcessID values, used only in memory to
     # tell when the game was the window in front (never written out).
@@ -1938,6 +1944,7 @@ function Select-PCDoctorPresentMonRows {
     if (-not (Test-Path -LiteralPath $Path)) { return $result }
 
     $counts = @{}
+    $gpuMs = @{}
     $reader = New-Object System.IO.StreamReader($Path)
     try {
         $header = $reader.ReadLine()
@@ -1945,10 +1952,12 @@ function Select-PCDoctorPresentMonRows {
         $columns = @($header.Split(','))
         $appIndex = -1
         $pidIndex = -1
+        $gpuIndex = -1
         for ($i = 0; $i -lt $columns.Count; $i++) {
             $name = $columns[$i].Trim().Trim([char]0xFEFF)
             if ($appIndex -lt 0 -and $name -ieq 'Application') { $appIndex = $i }
             if ($pidIndex -lt 0 -and $name -ieq 'ProcessID') { $pidIndex = $i }
+            if ($gpuIndex -lt 0 -and @('MsGPUBusy', 'GPUBusy', 'msGPUActive') -icontains $name) { $gpuIndex = $i }
         }
         if ($appIndex -lt 0) {
             # Not a layout we know: keep the file as it is rather than lose data.
@@ -1963,7 +1972,17 @@ function Select-PCDoctorPresentMonRows {
             $cells = $line.Split(',', $appIndex + 2)
             if ($cells.Count -le $appIndex) { continue }
             $app = $cells[$appIndex].Trim()
-            if ($counts.ContainsKey($app)) { $counts[$app]++ } else { $counts[$app] = 1 }
+            if ($counts.ContainsKey($app)) { $counts[$app]++ } else { $counts[$app] = 1; $gpuMs[$app] = 0.0 }
+            if ($gpuIndex -ge 0) {
+                $cells = $line.Split(',', $gpuIndex + 2)
+                $ms = 0.0
+                if ($cells.Count -gt $gpuIndex -and
+                    [double]::TryParse($cells[$gpuIndex].Trim(), [Globalization.NumberStyles]::Float,
+                        [Globalization.CultureInfo]::InvariantCulture, [ref]$ms) -and
+                    $ms -gt 0 -and $ms -lt 10000) {
+                    $gpuMs[$app] += $ms
+                }
+            }
         }
     } finally { $reader.Close() }
     if ($counts.Count -eq 0) { return $result }
@@ -1978,7 +1997,12 @@ function Select-PCDoctorPresentMonRows {
     if (-not $chosen) {
         $pool = @($counts.Keys | Where-Object { $script:ShellProcesses -notcontains $_.ToLowerInvariant() })
         if ($pool.Count -eq 0) { $pool = @($counts.Keys) }
-        $chosen = $pool | Sort-Object { $counts[$_] } -Descending | Select-Object -First 1
+        $byGpu = @($pool | Where-Object { $gpuMs[$_] -gt 0 })
+        if ($byGpu.Count -gt 0) {
+            $chosen = $byGpu | Sort-Object { $gpuMs[$_] } -Descending | Select-Object -First 1
+        } else {
+            $chosen = $pool | Sort-Object { $counts[$_] } -Descending | Select-Object -First 1
+        }
     }
 
     $reader = New-Object System.IO.StreamReader($Path)

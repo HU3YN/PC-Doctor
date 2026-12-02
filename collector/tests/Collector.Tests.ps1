@@ -623,6 +623,34 @@ Describe 'Select-PCDoctorPresentMonRows' {
         (Get-Content -LiteralPath $out).Count | Should -Be 6
     }
 
+    It 'keeps the program with the most GPU time, not the most frames' {
+        # 2026-12-02 on the owner's PC: GTA V capped at 165 FPS against a
+        # browser redrawing at 360 Hz. The browser had twice the frames.
+        $raw = Join-Path $TestDrive 'gpu.csv'
+        $lines = @('Application,ProcessID,TimeInSeconds,MsBetweenPresents,MsGPUBusy')
+        1..60 | ForEach-Object { $lines += "chrome.exe,30,$_,2.8,0.23" }
+        1..30 | ForEach-Object { $lines += "GTA5.exe,40,$_,6.1,3.10" }
+        $lines += 'dwm.exe,10,1,2.8,50.0'
+        $lines += 'Other.exe,50,1,2.8,NA'
+        Set-Content -LiteralPath $raw -Value $lines -Encoding ASCII
+        $out = Join-Path $TestDrive 'gpu-kept.csv'
+        $result = Select-PCDoctorPresentMonRows -Path $raw -Destination $out
+        $result.application | Should -Be 'GTA5.exe'
+        $result.frames | Should -Be 30
+        $result.other_processes_removed | Should -Be 3
+        ((Get-Content -LiteralPath $out) -join "`n") | Should -Not -Match 'chrome'
+    }
+
+    It 'falls back to the most frames when no GPU time was recorded' {
+        $raw = Join-Path $TestDrive 'nogpu.csv'
+        $lines = @('Application,ProcessID,TimeInSeconds,MsBetweenPresents,MsGPUBusy')
+        1..20 | ForEach-Object { $lines += "Game.exe,20,$_,7.1,NA" }
+        1..5 | ForEach-Object { $lines += "chrome.exe,30,$_,16.6,NA" }
+        Set-Content -LiteralPath $raw -Value $lines -Encoding ASCII
+        $result = Select-PCDoctorPresentMonRows -Path $raw -Destination (Join-Path $TestDrive 'nogpu-kept.csv')
+        $result.application | Should -Be 'Game.exe'
+    }
+
     It 'reports nothing kept for a header-only file' {
         $empty = Join-Path $TestDrive 'empty.csv'
         Set-Content -LiteralPath $empty -Value 'Application,ProcessID,MsBetweenPresents' -Encoding ASCII
