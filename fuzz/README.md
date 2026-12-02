@@ -89,6 +89,8 @@ or `execs` from the Go fuzzer.
 | Python, `long` profile, run 1 | 80,485 | 6 min 11 s | 1 new (bug 10) | 1 |
 | Python, `long` profile, run 2 (after all fixes) | 80,704 | 5 min 34 s | 0 | - |
 | Go, `FuzzCleanRun`, 60 s | 1,115,863 | 61 s | 0 | - |
+| Python, `long` profile, 2026-12-02 (code as of a8aed9e; Hypothesis 6.170.27, Python 3.13.18) | 85,704 (19 properties; two ran out of new cases at 480 and 224) | 10 min 27 s (the Go run below shared the 4 CPUs for 2 min) | 0 | - |
+| Go, `FuzzCleanRun`, 60 s, 2026-12-02 (go1.26.11) | 1,138,092 | 61 s | 0 | - |
 
 The bugs, each with a regression test (`W` = `workers/tests/test_fuzz_regressions.py`,
 `A` = `api/tests/test_ingest_regressions.py`):
