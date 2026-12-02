@@ -490,6 +490,28 @@ for load at the start. Left:
 4. Analyze with `pcdoctor-analyze`, compare with the real PC, fix what real
    hardware shows, record measurements in results.md.
 
+### Step 2b - The next two captures (the owner, when home)
+
+The 165 FPS run of 2026-12-02 kept Chrome's frames, not GTA V's: Chrome was
+open under the game and on the second monitor, redrawing at that screen's
+refresh rate (fixed in b1216d1; the 1.0.0 release zip does not have it).
+Same route, same settings apart from the cap, both from the 1.0.0 zip with
+the game named:
+
+    .\PCDoctor.cmd -Mode Capture -Process GTA5.exe
+
+1. GTA V capped at 165 FPS in the NVIDIA Control Panel.
+2. Uncapped (Max Frame Rate Off), the full test.
+
+Compare each with the uncapped run of 2026-12-01 (1% low 28 FPS against 176
+average, 37 hitches of 100 ms or more, worst frame 504 ms; RAM was 85-89% in
+use, the restart brought it to 64-66%) on /compare, record them in
+results.md, and offer each as a case. If the uncapped run still hitches,
+lower GTA's CPU-heavy settings one per run (population density and variety,
+distance scaling, extended distance scaling, extended shadows distance, long
+shadows, high detail streaming while flying). A collector-v1.0.1 release
+with the fix would make `-Process` unnecessary; the tag needs the owner.
+
 ### Step 3 - With the owner's yes (done 2026-12-01)
 
 1. **Done:** collector-v1.0.0 is published
