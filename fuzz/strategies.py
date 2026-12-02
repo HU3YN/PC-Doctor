@@ -320,7 +320,9 @@ def _presentmon_info(draw: st.DrawFn, presentmon: dict) -> dict:
         presentmon["other_programs"] = draw(
             st.one_of(
                 st.lists(
-                    st.fixed_dictionaries({"frames": _count, "gpu_busy_seconds": _pct}),
+                    st.fixed_dictionaries(
+                        {"name": _text, "frames": _count, "gpu_busy_seconds": _pct}
+                    ),
                     max_size=20,
                 ),
                 junk,

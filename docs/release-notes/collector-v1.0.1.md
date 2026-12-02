@@ -19,17 +19,21 @@ the collector does, changes and never collects.
   the one with the most; the frame count decides only when PresentMon
   recorded no GPU time. `-Process game.exe` still names the game yourself.
 - **When another program drew more frames than the one kept, the collector
-  says so** at the end of the capture, so a wrong pick is seen at once.
-- **The run now records, for each program whose rows were removed, how many
-  frames it drew and how much GPU time it used** (at most 20, in
-  `manifest.json` under `capture.presentmon.other_programs`), and the kept
-  program's GPU time. Never a name: the privacy promise "no list of what is
-  running" is unchanged.
+  names it** at the end of the capture, so a wrong pick is seen at once.
+- **Privacy change: the run now records the other drawing programs' names.**
+  For each program whose frame rows were removed (at most 20), `manifest.json`
+  keeps its program file name (for example `chrome.exe`), how many frames it
+  drew and how much GPU time it used (`capture.presentmon.other_programs`),
+  and the kept program's GPU time. Only programs that drew to the screen
+  during the capture, no window titles, pages or files. 1.0.0 kept only their
+  count. If you check other people's PCs, tell them: docs/privacy.md has the
+  full list.
 
 ## Tested on
 
 - GitHub's Windows runner: the Pester tests, including one with the shape of
   the 2026-12-02 run (a game with fewer frames but more GPU time than a
-  browser), and the quick and capture runs.
+  browser, and the names of the programs removed), and the quick and capture
+  runs.
 - Not yet on a real PC: the first capture from this zip on the owner's PC is
   the check.

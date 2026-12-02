@@ -641,14 +641,17 @@ Describe 'Select-PCDoctorPresentMonRows' {
         ((Get-Content -LiteralPath $out) -join "`n") | Should -Not -Match 'chrome'
         $result.gpu_busy_seconds | Should -Be 0.1
         $result.most_frames_elsewhere | Should -Be 60
-        # The removed programs: counts and GPU time, most GPU time first, no names.
+        # The removed programs: name, frames and GPU time, most GPU time first.
+        $result.most_frames_elsewhere_name | Should -Be 'chrome.exe'
         $result.other_programs.Count | Should -Be 3
+        $result.other_programs[0].name | Should -Be 'dwm.exe'
+        $result.other_programs[1].name | Should -Be 'chrome.exe'
+        $result.other_programs[2].name | Should -Be 'Other.exe'
         $result.other_programs[0].frames | Should -Be 1
         $result.other_programs[0].gpu_busy_seconds | Should -Be 0.5
         $result.other_programs[1].frames | Should -Be 60
         $result.other_programs[1].gpu_busy_seconds | Should -BeLessThan 0.05
         $result.other_programs[2].gpu_busy_seconds | Should -BeNullOrEmpty
-        ($result.other_programs | ConvertTo-Json -Depth 3) | Should -Not -Match 'chrome|dwm|Other|exe'
     }
 
     It 'falls back to the most frames when no GPU time was recorded' {

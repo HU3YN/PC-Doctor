@@ -1940,10 +1940,12 @@ function Select-PCDoctorPresentMonRows {
     param([string]$Path, [string]$Destination, [string]$Process)
     # process_ids: the kept rows' ProcessID values, used only in memory to
     # tell when the game was the window in front (never written out).
-    # other_programs: one entry per removed program, its frame count and GPU
-    # time only - never its name (docs/privacy.md).
+    # other_programs: one entry per removed program - its name (the program
+    # file, e.g. chrome.exe, passed through Protect-PCDoctorText), frame count
+    # and GPU time - so a wrong pick shows at once (docs/privacy.md). The
+    # removed programs' frame rows are still deleted.
     $result = [ordered]@{ application = $null; frames = 0; other_processes_removed = 0; process_ids = @()
-        gpu_busy_seconds = $null; other_programs = @(); most_frames_elsewhere = 0 }
+        gpu_busy_seconds = $null; other_programs = @(); most_frames_elsewhere = 0; most_frames_elsewhere_name = $null }
     if (-not (Test-Path -LiteralPath $Path)) { return $result }
 
     $counts = @{}
@@ -2043,11 +2045,17 @@ function Select-PCDoctorPresentMonRows {
         Select-Object -First 20)
     $result.other_programs = @($others | ForEach-Object {
         [ordered]@{
+            name             = (Protect-PCDoctorText -Text $_ -MaxLength 64)
             frames           = $counts[$_]
             gpu_busy_seconds = $(if ($gpuMs[$_] -gt 0) { [math]::Round($gpuMs[$_] / 1000.0, 1) } else { $null })
         }
     })
-    foreach ($app in $others) { if ($counts[$app] -gt $result.most_frames_elsewhere) { $result.most_frames_elsewhere = $counts[$app] } }
+    foreach ($app in $others) {
+        if ($counts[$app] -gt $result.most_frames_elsewhere) {
+            $result.most_frames_elsewhere = $counts[$app]
+            $result.most_frames_elsewhere_name = Protect-PCDoctorText -Text $app -MaxLength 64
+        }
+    }
     return $result
 }
 

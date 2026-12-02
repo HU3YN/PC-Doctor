@@ -60,11 +60,18 @@ the module.
 - **No serial numbers.** Not of the PC, the board, the disks or the memory.
 - **No network identity.** No IP or MAC addresses, no Wi-Fi names.
 - **No files.** No file names, folders, documents, or browser data.
-- **No list of what is running or installed.** PresentMon sees every program
-  that draws to the screen; the collector keeps the rows of the one program
-  being tested and deletes the rest before the run is saved. Of the others,
-  only how many there were and, for each, how many frames it drew and how
-  much GPU time it used are kept (collector 1.0.1 and later) - never a name.
+- **No list of what is installed, and only the drawing programs' names.**
+  PresentMon sees every program that draws to the screen; the collector keeps
+  the frame rows of the one program being tested and deletes the rest before
+  the run is saved. From collector 1.0.1 it keeps, for each of the others (at
+  most 20), its program file name (for example `chrome.exe` or
+  `Discord.exe`), how many frames it drew and how much GPU time it used, in
+  `manifest.json` (`capture.presentmon.other_programs`). The owner decided
+  this on 2026-12-02: a capped game lost to a browser on a second screen, and
+  the names show such a wrong pick at once. It names programs that had a
+  window drawing during the capture, nothing that only ran in the
+  background, and no window titles, pages or files. Collector 1.0.0 and
+  earlier keep only the count.
   During a capture the collector also notes which program's window is in
   front, but stores only a yes/no per second for whether it was the game's
   (`game_foreground` in `sensors.csv`), never the other program's name.

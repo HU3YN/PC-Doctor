@@ -584,7 +584,7 @@ if ($Mode -eq 'Capture') {
                 $targetIds = @($kept.process_ids)
                 Write-Step ("Frame times: {0} frames from {1}" -f $kept.frames, $kept.application)
                 if (-not $Process -and $kept.most_frames_elsewhere -gt $kept.frames) {
-                    Write-Step ("  Another program drew more frames ({0}); {1} was kept because it used the GPU most. If that is not the game, run again with -Process game.exe." -f $kept.most_frames_elsewhere, $kept.application)
+                    Write-Step ("  {0} drew more frames ({1}); {2} was kept because it used the GPU most. If that is not the game, run again with -Process game.exe." -f $kept.most_frames_elsewhere_name, $kept.most_frames_elsewhere, $kept.application)
                 }
             } else {
                 Remove-Item -LiteralPath (Join-Path $runDir 'presentmon.csv') -Force -ErrorAction SilentlyContinue
