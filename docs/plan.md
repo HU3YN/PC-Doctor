@@ -516,12 +516,17 @@ for load at the start. Left:
    download.pytorch.org); the Default one does not.
 2. **Done 2026-12-01:** the owner's definition - only a hitch of around
    100 ms is a noticeable frame drop - is the label's `NOTICEABLE_MS` floor.
-   Model and rule now agree on all three real cases (results.md). The rule
-   has no 100 ms floor; whether it should (`Thresholds`) is a separate
-   decision, not needed by the current cases.
-3. The model calls a capture "stutter" if any window is flagged; the rule
-   needs about 4 spikes a minute. Consider a per-capture rate for the model
-   too, so two isolated frames in five minutes do not decide the capture.
+   Model and rule now agree on all three real cases (results.md).
+   **Decided 2026-12-02 (the owner left it to us): the rule keeps no 100 ms
+   floor.** It also fires on poor 1% lows and reports 100 ms hitches
+   separately in its text; a floor would miss steady 40-70 ms spikes (for
+   example from full VRAM), which studies put in the noticeable range. It is
+   right on all three real cases, and no real case shows it wrong. Revisit
+   only with a real capture where it is.
+3. **Decided 2026-12-02:** the model keeps calling a capture "stutter" when
+   any window is flagged. With the 100 ms label one flagged window is one
+   noticeable hitch, which is the owner's definition ("anything with a
+   noticeable frame drop"). The rule's per-minute rate stays the rule's.
 
 ## Rules for the project
 
