@@ -121,8 +121,10 @@ is recorded in `capture.overhead`.
 
 To remove it by hand: Settings > Apps > Installed apps > PawnIO > Uninstall.
 
-Not yet proven on a real PC: a real CPU temperature reading, Memory Integrity
-(HVCI) switched on, and games with anti-cheat. See
+Proven on the owner's PC (2026-12-01, a Ryzen 7 9800X3D with Memory
+Integrity on): the driver installed, the CPU temperature was read (46.5-54.0
+C) and the driver was removed, with nothing left. Not yet proven: games with
+anti-cheat, and Intel CPUs. See
 [docs/testing.md](../docs/testing.md#what-only-the-owner-can-prove) and
 [docs/threat-model.md](../docs/threat-model.md).
 

@@ -171,8 +171,9 @@ Known differences from the PowerShell collector:
   a valid signature from NVIDIA Corporation, or from Microsoft Windows
   Hardware Compatibility Publisher (WHQL) on a file whose CompanyName is
   exactly "NVIDIA Corporation".
-  The counter code has only been compiled for Windows, never run there with
-  a real PC: CI builds and tests it on windows-latest.
+  CI runs it on windows-latest (a VM, no LibreHardwareMonitor): the capture
+  records `sensors.source` `windows` with CPU load in every sample. Not yet
+  run on a real PC.
 - When several sensors could fill one column (e.g. two GPU fans), it takes the
   first in `data.json` order; the PowerShell collector's tree walk ends up
   taking the last.
@@ -180,8 +181,12 @@ Known differences from the PowerShell collector:
 
 ## Not verified
 
-Never run on Windows with a real game, a real PresentMon or a real
-LibreHardwareMonitor. What was checked, on Linux: unit and end-to-end tests
+Never run on a real PC with a real game or a real LibreHardwareMonitor.
+On Windows, CI (windows-latest, a VM) runs it with the real PresentMon 2.6.0
+(its Intel signature is accepted and it starts; a copy with one byte changed
+is refused and not run) and with Windows' counters as the sensor source.
+Nothing draws frames on the runner, so no frame times are recorded there.
+What was checked, on Linux: unit and end-to-end tests
 with fixture files (PresentMon 1.x / 2.x / `--v2_metrics` column names from
 `docs/verified-facts.md`, `data.json` shaped as LibreHardwareMonitor's
 `HttpServer.cs` writes it), the analyzer reading the zip with no "could not be
