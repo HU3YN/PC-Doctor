@@ -81,6 +81,36 @@ describe("CaptureFacts", () => {
     expect(screen.getByText("LibreHardwareMonitor")).toBeInTheDocument();
   });
 
+  it("names the kept program and the others, and flags a louder one", () => {
+    render(
+      <CaptureFacts
+        facts={{
+          frames_from: {
+            program: "GTA5.exe",
+            frames: 49500,
+            gpu_busy_seconds: 121.4,
+            other_programs: [
+              { name: "chrome.exe", frames: 107982, gpu_busy_seconds: 24.8 },
+              { name: "Discord.exe", frames: 900, gpu_busy_seconds: null },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("GTA5.exe - 49,500 frames, 121 s of GPU time")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("chrome.exe drew more frames.");
+    expect(screen.getByText("Other programs drawing (2), their frames removed")).toBeInTheDocument();
+    expect(screen.getByText("chrome.exe - 107,982 frames, 24.8 s of GPU time")).toBeInTheDocument();
+    expect(screen.getByText("Discord.exe - 900 frames")).toBeInTheDocument();
+  });
+
+  it("shows no warning when the kept program drew the most frames, and no list for old runs", () => {
+    render(<CaptureFacts facts={{ frames_from: { program: "Game.exe", frames: 3000, other_programs: null } }} />);
+    expect(screen.getByText("Game.exe - 3,000 frames")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByText(/Other programs drawing/)).toBeNull();
+  });
+
   it("renders nothing without facts", () => {
     const { container, rerender } = render(<CaptureFacts facts={undefined} />);
     expect(container).toBeEmptyDOMElement();

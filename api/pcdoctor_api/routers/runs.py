@@ -105,6 +105,7 @@ _OVERHEAD_KEYS = ("cpu_seconds", "avg_core_pct", "avg_total_pct", "peak_working_
 
 
 _FACT_STRING_LIMIT = 200
+_OTHER_PROGRAMS_LIMIT = 20
 
 
 def _scalar(value: Any) -> Any:
@@ -140,9 +141,11 @@ def _zip_json(archive: zipfile.ZipFile, wanted: str) -> dict[str, Any]:
 def capture_facts(path: Any) -> dict[str, Any]:
     """The few optional facts the run page shows beside the diagnosis: the
     screens, what the collector cost, the temperature driver, the load at the
-    start and where the sensors came from. Read from the stored zip, field by
-    field, so nothing else (and nothing identifying) leaves the server. Runs
-    from older collectors lack them, and a missing or damaged file gives {}."""
+    start, where the sensors came from, and which program's frames were kept
+    (with the names of the other drawing programs, collector 1.0.1 and
+    later). Read from the stored zip, field by field, so nothing else (and
+    nothing identifying) leaves the server. Runs from older collectors lack
+    them, and a missing or damaged file gives {}."""
     try:
         with zipfile.ZipFile(path) as archive:
             manifest = _zip_json(archive, "manifest.json")
@@ -189,6 +192,24 @@ def capture_facts(path: Any) -> dict[str, Any]:
         ):
             body["drawing_process"] = None
         facts["load_at_start"] = body
+    presentmon = capture.get("presentmon")
+    if isinstance(presentmon, dict) and presentmon.get("used") is True:
+        # Which program's frames were kept, and (collector 1.0.1 and later) the
+        # programs whose frames were removed, so a wrong pick shows.
+        body = _subset(presentmon, ("frames", "gpu_busy_seconds", "other_processes_removed"))
+        target = capture.get("target_process")
+        body["program"] = _scalar(target) if isinstance(target, str) else None
+        others = presentmon.get("other_programs")
+        body["other_programs"] = (
+            [
+                _subset(o, ("name", "frames", "gpu_busy_seconds"))
+                for o in others[:_OTHER_PROGRAMS_LIMIT]
+                if isinstance(o, dict)
+            ]
+            if isinstance(others, list)
+            else None
+        )
+        facts["frames_from"] = body
     sensors = capture.get("sensors")
     if isinstance(sensors, dict) and isinstance(sensors.get("source"), str):
         facts["sensors_source"] = sensors["source"][:60]

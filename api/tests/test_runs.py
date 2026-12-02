@@ -263,6 +263,44 @@ def test_capture_facts_cap_strings_and_null_non_finite_numbers(client):
     assert facts["overhead"]["seconds"] is None
 
 
+def test_capture_facts_frames_from_names_the_kept_and_the_other_programs(client):
+    facts = _facts_for(
+        client,
+        {
+            "target_process": "GTA5.exe",
+            "presentmon": {
+                "used": True,
+                "frames": 49500,
+                "gpu_busy_seconds": 121.4,
+                "other_processes_removed": 22,
+                "secret": "x",
+                "other_programs": [
+                    {"name": "chrome.exe", "frames": 107982, "gpu_busy_seconds": 24.8, "x": 1},
+                    "junk",
+                ]
+                + [{"name": f"p{i}.exe", "frames": i} for i in range(30)],
+            },
+        },
+    )
+    body = facts["frames_from"]
+    assert body["program"] == "GTA5.exe"
+    assert body["frames"] == 49500 and body["gpu_busy_seconds"] == 121.4
+    assert "secret" not in body
+    assert body["other_programs"][0] == {
+        "name": "chrome.exe",
+        "frames": 107982,
+        "gpu_busy_seconds": 24.8,
+    }
+    assert len(body["other_programs"]) == 19  # the first 20 entries, "junk" dropped
+    # A 1.0.0 run: no list. A run without frame times: no entry.
+    old = _facts_for(client, {"target_process": "x.exe", "presentmon": {"used": True, "frames": 5}})
+    assert old["frames_from"]["other_programs"] is None
+    assert "frames_from" not in _facts_for(client, {"presentmon": {"used": False}})
+    junk = _facts_for(client, {"presentmon": {"used": True, "other_programs": "junk"}})
+    assert junk["frames_from"]["other_programs"] is None
+    assert junk["frames_from"]["program"] is None
+
+
 def test_capture_facts_drawing_process_only_when_it_is_the_target(client):
     other = _facts_for(
         client,

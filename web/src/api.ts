@@ -176,6 +176,21 @@ export interface CaptureFacts {
     drawing_3d_pct?: number | null;
   };
   sensors_source?: string;
+  frames_from?: {
+    program?: string | null;
+    frames?: number | null;
+    gpu_busy_seconds?: number | null;
+    other_processes_removed?: number | null;
+    /** Collector 1.0.1 and later; null for older runs. */
+    other_programs?: OtherProgram[] | null;
+  };
+}
+
+/** A program whose frame rows the collector removed (collector 1.0.1+). */
+export interface OtherProgram {
+  name?: string | null;
+  frames?: number | null;
+  gpu_busy_seconds?: number | null;
 }
 
 export interface RunDetail extends RunSummary {

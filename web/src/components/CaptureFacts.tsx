@@ -45,6 +45,52 @@ export function loadText(load: Load): string | null {
   return null;
 }
 
+type FramesFrom = NonNullable<Facts["frames_from"]>;
+
+function programText(name?: string | null, frames?: number | null, gpu?: number | null): string {
+  const parts = [
+    frames != null ? `${formatNumber(frames)} frames` : null,
+    gpu != null ? `${formatNumber(gpu)} s of GPU time` : null,
+  ].filter(Boolean);
+  return `${name || "unknown program"}${parts.length ? ` - ${parts.join(", ")}` : ""}`;
+}
+
+/** The other program that drew more frames than the kept one, if any. */
+export function moreFramesElsewhere(from: FramesFrom): string | null {
+  const kept = from.frames ?? 0;
+  let best: { name?: string | null; frames?: number | null } | null = null;
+  for (const other of from.other_programs ?? []) {
+    if ((other.frames ?? 0) > kept && (other.frames ?? 0) > (best?.frames ?? 0)) best = other;
+  }
+  return best ? best.name || "Another program" : null;
+}
+
+function FramesFromRow({ from }: { from: FramesFrom }) {
+  const others = from.other_programs ?? [];
+  const louder = moreFramesElsewhere(from);
+  return (
+    <div className="stack-4">
+      <div>{programText(from.program, from.frames, from.gpu_busy_seconds)}</div>
+      {louder && (
+        <div role="note">
+          {louder} drew more frames. The program kept is the one that used the GPU most; if it is not the
+          game, capture again with -Process and the game&apos;s program name.
+        </div>
+      )}
+      {others.length > 0 && (
+        <details>
+          <summary>Other programs drawing ({others.length}), their frames removed</summary>
+          <ul>
+            {others.map((o, i) => (
+              <li key={i}>{programText(o.name, o.frames, o.gpu_busy_seconds)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function Screens({ displays }: { displays: DisplayInfo[] }) {
   if (displays.length === 0) return null;
   const hz = (value?: number | null) => (value ? hzText(value) : "-");
@@ -131,12 +177,21 @@ export function CaptureFacts({ facts }: { facts?: Facts | null }) {
   const load = facts.load_at_start ? loadText(facts.load_at_start) : null;
   const source = facts.sensors_source ? sensorSourceLabel(facts.sensors_source) : null;
   const overhead = facts.overhead && facts.overhead.total_avg_total_pct != null ? facts.overhead : null;
-  if (displays.length === 0 && !driver && !load && !source && !overhead) return null;
+  const from = facts.frames_from && facts.frames_from.program ? facts.frames_from : null;
+  if (displays.length === 0 && !driver && !load && !source && !overhead && !from) return null;
   return (
     <section className="section" data-testid="capture-facts" aria-labelledby="capture-facts">
       <h2 id="capture-facts">About this capture</h2>
-      {(load || source || driver || overhead) && (
+      {(load || source || driver || overhead || from) && (
         <dl className="kv">
+          {from && (
+            <>
+              <dt>Frame times from</dt>
+              <dd>
+                <FramesFromRow from={from} />
+              </dd>
+            </>
+          )}
           {load && (
             <>
               <dt>Load at start</dt>
