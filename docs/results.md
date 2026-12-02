@@ -231,6 +231,21 @@ The model and the rule now agree on all three captures. The definition was
 chosen with these three captures in view, so this is agreement with the
 owner's labels, not a test; the next captures are the test.
 
+### The collector-v1.0.0 release, checked (2026-12-02)
+
+The published `PCDoctor-collector.zip` (release collector-v1.0.0, tag on
+e3bedb4) was downloaded through the GitHub API in a cloud container. Its
+SHA-256 is `33d5d0b969c92c5a6d451cf437563e8a437b0a9cc4bf29fbc8b7ee4488d40fde`,
+the same as the `.sha256` file and the release page. It holds 31 files: the
+collector at version 1.0.0, `tools/PresentMon-2.6.0-x64.exe`,
+`PresentMon-LICENSE.txt`, `tools/PawnIO_setup.exe`, 14 files in `tools/lhm`
+and the licence texts. Rebuilt from the tagged source with
+`collector_build.py fetch-tools` and `--require-presentmon
+--require-temperature-tools`, the zip had the same SHA-256, so the build is
+reproducible. (The rebuild ran on 725a885; the collector files and the build
+script are identical in e3bedb4.) Not checked here: `gh attestation verify`,
+which needs Sigstore's trust root that this network cannot reach.
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this
@@ -261,7 +276,7 @@ compared with, and must never be quoted as accuracy or speed.
 | Measure | Value | Context (set, size, machine, date) |
 |---|---|---|
 | Real users / runs uploaded per week | | `GET /api/stats` -> `runs_by_week` |
-| Diagnosis accuracy on the labeled fault set | | `python eval/run_eval.py --real-only`; record the number of cases |
+| Diagnosis accuracy on the labeled fault set | 3 of 3 real cases right (2026-12-02, rules 2026.11.7): each case's expected findings present and its `must_not` findings absent - 2 expected, 6 must-not in all | `python eval/run_eval.py --real-only`, cloud container. Three GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure |
 | ... before / after each rule change | | |
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
 | Model accuracy vs. rules engine, same set (Phase 5) | | `ml/frames/evaluate.py --real-only` |

@@ -53,41 +53,38 @@ benchmark it.
 ## What only the owner can prove
 
 CI has no real game, no display, no phone, no ESP32 and none of the owner's
-accounts. Each of these is untested until the owner does it. The bundled
-PresentMon, the automatic fetch and the load check have so far only been
-through the unit tests and the script analyzer (Pester and PSScriptAnalyzer
-on Linux, and the Python tests); none of the three has run on Windows yet.
-The temporary temperature driver is different in one way: CI's Windows job
-runs a full install-read-remove capture on a GitHub runner (a VM), so
-installing, finding the CPU sensor and removing everything is checked on every
-change. Only the rows below about a real CPU reading, a real PC, Memory
-Integrity and anti-cheat need the owner.
+accounts. Each row is untested until the owner does it, unless it says
+**Proven**: those were shown by the owner's real runs (docs/results.md, the
+cases in `eval/cases/`). CI's Windows job fetches PresentMon, runs the load
+check, and runs a full install-read-remove capture with the temperature driver
+on a GitHub runner (a VM) on every change; it also runs the Rust collector
+with the real PresentMon and with a changed copy (refused).
 
 | What | Where | How to know it worked |
 |---|---|---|
 | A capture on a real gaming PC | Your PC, with the collector zip from a release or a server (PresentMon is inside) and LibreHardwareMonitor running | The run shows frame-time and temperature charts and no "could not be read" notes |
 | The bundled PresentMon runs | Same, straight from the unpacked zip, with no internet | `collector.log` names `tools\PresentMon-2.6.0-x64.exe`; no warning about its signature; `presentmon.csv` has rows |
 | The load check waits when no game is running | Your PC: start a capture on an idle desktop, then start a game | It says nothing seems to be running and waits; the capture begins by itself once the game is under load; the manifest's `capture.load_at_start` has `busy: true` and `waited_seconds` above 0. Also try Enter (captures anyway) and leaving it idle for 3 minutes (the run carries the idle warning) |
-| The load check counts a game that is only lightly loaded | Your PC: start a capture while a game capped at 60 fps runs (GPU often under 30%) | The capture starts without the 3-minute wait; the manifest's `capture.load_at_start` has `busy: true` and `drawing_process` names the game (for example `GTA5.exe`). A program counts when it uses the GPU's 3D engine at 1% or more and is not a Windows shell process, on top of "GPU 30% or CPU 50%". Observed on 2026-11-29: GTA V at GPU 4% was called idle before this rule |
+| The load check counts a game that is only lightly loaded | Your PC: start a capture while a game capped at 60 fps runs (GPU often under 30%) | **Proven 2026-12-01** (GTA V at a 60 fps cap: `busy: true` at GPU 11%, `drawing_process` `GTA5.exe`, no wait). The capture starts without the 3-minute wait; the manifest's `capture.load_at_start` has `busy: true` and `drawing_process` names the game (for example `GTA5.exe`). A program counts when it uses the GPU's 3D engine at 1% or more and is not a Windows shell process, on top of "GPU 30% or CPU 50%". Observed on 2026-11-29: GTA V at GPU 4% was called idle before this rule |
 | A git copy fetches PresentMon by itself | A PC with internet and a git checkout (no `collector\tools` folder): start a capture | The collector says it is fetching PresentMon, `tools\PresentMon-2.6.0-x64.exe` appears, and the run has frame times. With `-NoDownload`, or offline, the capture runs without frame times and says so |
 | A git copy fetches the temperature files by itself | A PC with internet and a git checkout (no `collector\tools\PawnIO_setup.exe`), as administrator: start a capture and answer yes at the driver question | The collector fetches the files (`Get-TemperatureTools.ps1`), installs the driver, reads the CPU temperature and removes it; `capture.temperature_driver.files_fetched` is `true`. CI's Windows job now does the same: it deletes the files and checks that the collector fetches, installs, reads and removes |
-| nvidia-smi is used on an NVIDIA PC | The owner's PC (RTX 5080), as administrator: run a capture | The manifest's `capture.sensors.source` is `windows+nvidia-smi`. If it is not, read the lines starting `nvidia-smi:` in `collector.log`: they list each place looked at, its signature and its company name |
-| RAM in one channel is flagged only when it is | The owner's PC, then a PC with both sticks in slots of one channel | Real bank labels were seen on 2026-11-29: `P0 CHANNEL A` and `P0 CHANNEL B` on the owner's PC (both sticks are named `DIMM 1`). `memory.single_channel` now also fires when 2 or more sticks all report the same channel; labels that are missing or have no channel change nothing. The owner's pair must not be flagged; a pair on one channel must be |
-| A real CPU temperature through the temporary driver | The owner's Ryzen 7 9800X3D, as administrator, LibreHardwareMonitor closed, answer yes | `sensors.csv` has a plausible `cpu_temp_c` (not empty, not 0 or 255); the manifest says `capture.sensors.source` is `librehardwaremonitorlib` (GitHub's runner is a VM and proves only that the sensor is found) |
-| The driver prompt and its removal on a real PC | Same, then look in Settings > Apps > Installed apps and `services.msc` | The prompt appeared with default no; after the capture PawnIO is gone from both; `capture.temperature_driver` has `installed_by_collector: true` and `removed: true`. Also try: answer no (no driver, a warning about CPU temperature), close the window mid-capture (the next run as administrator removes it) |
-| Memory Integrity (HVCI) on | Same PC with Windows Security > Device security > Core isolation > Memory integrity switched on | The driver loads and the temperature is read, or the run says clearly that it could not be |
+| nvidia-smi is used on an NVIDIA PC | The owner's PC (RTX 5080), as administrator: run a capture | **Proven 2026-12-01** (the uncapped GTA V run: `windows+nvidia-smi`, 43.0 C from nvidia-smi against 43.0 C from Windows' counters). The manifest's `capture.sensors.source` is `windows+nvidia-smi`. If it is not, read the lines starting `nvidia-smi:` in `collector.log`: they list each place looked at, its signature and its company name |
+| RAM in one channel is flagged only when it is | The owner's PC, then a PC with both sticks in slots of one channel | Real bank labels were seen on 2026-11-29: `P0 CHANNEL A` and `P0 CHANNEL B` on the owner's PC (both sticks are named `DIMM 1`). `memory.single_channel` now also fires when 2 or more sticks all report the same channel; labels that are missing or have no channel change nothing. The owner's pair must not be flagged (**proven**: not flagged on the three real cases); a pair on one channel must be (not yet seen on a real PC) |
+| A real CPU temperature through the temporary driver | The owner's Ryzen 7 9800X3D, as administrator, LibreHardwareMonitor closed, answer yes | **Proven 2026-12-01** (46.5-54.0 C, `librehardwaremonitorlib`). `sensors.csv` has a plausible `cpu_temp_c` (not empty, not 0 or 255); the manifest says `capture.sensors.source` is `librehardwaremonitorlib` (GitHub's runner is a VM and proves only that the sensor is found) |
+| The driver prompt and its removal on a real PC | Same, then look in Settings > Apps > Installed apps and `services.msc` | **Proven 2026-12-01** for the prompt and removal (`asked`, `installed_by_collector` and `removed` all true; the run also removed a PawnIO left by a capture closed mid-way). Not checked by hand in Settings > Apps. The prompt appeared with default no; after the capture PawnIO is gone from both; `capture.temperature_driver` has `installed_by_collector: true` and `removed: true`. Also try: answer no (no driver, a warning about CPU temperature), close the window mid-capture (the next run as administrator removes it) |
+| Memory Integrity (HVCI) on | Same PC with Windows Security > Device security > Core isolation > Memory integrity switched on | **Proven 2026-12-01** (Memory Integrity on; the driver loaded and the temperature was read). The driver loads and the temperature is read, or the run says clearly that it could not be |
 | A game with anti-cheat after the driver is removed | Same PC: run a capture with the driver, then start an anti-cheat game | The game starts and plays normally; also note whether it objects while the driver is loaded (the prompt says to close such games first) |
 | LibreHardwareMonitor sensor names on real hardware | Same | `sensors.csv` has CPU and GPU temperature columns filled in |
 | The Rust collector against the PowerShell one | Same PC, same game, same length | Both runs diagnose the same; record each collector's CPU time and memory in [results.md](results.md) |
 | Live view from a real PC | Master and a second PC on your network | The Live page updates while the game runs |
-| Diagnosis accuracy | Labeled cases in `eval/cases/` ([fault-testing.md](fault-testing.md)) | `python eval/run_eval.py --real-only`, with the case count |
+| Diagnosis accuracy | Labeled cases in `eval/cases/` ([fault-testing.md](fault-testing.md)) | `python eval/run_eval.py --real-only`, with the case count. 3 of 3 on 2026-12-02 (rules 2026.11.7; one game on one PC) |
 | Photo reading on real phone photos | Your phone, real error screens | `python eval/photo_eval.py`, as "N of M" |
 | The QR photo flow | Your phone on the same network | A photo arrives in **Photos** |
 | The AI helper and troubleshooter | Your Anthropic key, with a spending cap | Answers cite only the run's findings |
 | Discord and Google sign-in | Your Discord and Google developer apps | Sign in, then check **Account** shows the identity |
 | The Discord bot | A server whose moderators approved it | `/diagnose` with a run zip replies with a summary |
 | The start script's Docker route | Windows with Docker Desktop | `Start-PCDoctor.cmd` opens the dashboard |
-| The first collector release | Push a `collector-v...` tag | The release has the zip and its hash, `gh attestation verify` passes, and the zip contains `tools/PresentMon-2.6.0-x64.exe` and `PresentMon-LICENSE.txt` |
+| The first collector release | Push a `collector-v...` tag | **Done 2026-12-01** (collector-v1.0.0): the zip and its hash are on the release, the zip holds `tools/PresentMon-2.6.0-x64.exe` and `PresentMon-LICENSE.txt`, and rebuilding from the tag gives the same SHA-256. Left: `gh attestation verify` on the owner's PC. The release has the zip and its hash, `gh attestation verify` passes, and the zip contains `tools/PresentMon-2.6.0-x64.exe` and `PresentMon-LICENSE.txt` |
 | The Rust collector's Windows-counter fallback | Your PC with LibreHardwareMonitor closed | `sensors.csv` has CPU load, speed, RAM and GPU load; the manifest says `"source": "windows"` |
 | Cloud hosting | An AWS account and a domain, HTTPS only | [deploy/README.md](../deploy/README.md) section 3 |
 | k6 throughput | Your PC or the cloud server | Record requests per second and error rate at a stated load |
