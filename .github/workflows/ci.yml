@@ -205,6 +205,22 @@ jobs:
           $changed = Invoke-Capture $bad 'changed'
           if ($changed -notmatch 'does not carry a valid Intel signature') { throw 'a changed PresentMon was not refused' }
           if ($changed -match 'Frame times: PresentMon') { throw 'a changed PresentMon was started' }
+      # With no LibreHardwareMonitor running (none on the runner), the Rust
+      # collector falls back to Windows' own counters.
+      - name: Sensors fall back to Windows' counters
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'counters'
+          .\target\release\pcdoctor-capture.exe --process notepad --seconds 6 --no-zip --output-dir $out | Out-Host
+          $dir = (Get-ChildItem $out -Directory | Select-Object -First 1).FullName
+          $manifest = Get-Content (Join-Path $dir 'manifest.json') -Raw | ConvertFrom-Json
+          $source = $manifest.capture.sensors.source
+          Write-Host "sensors.source: $source"
+          if ($source -notlike 'windows*') { throw "expected Windows' counters, got '$source'" }
+          $rows = Import-Csv (Join-Path $dir 'sensors.csv')
+          $load = @($rows | Where-Object { $_.cpu_load_pct -ne '' })
+          Write-Host "$($rows.Count) samples, $($load.Count) with CPU load"
+          if ($load.Count -lt 3) { throw 'sensors.csv has fewer than 3 CPU load readings' }
 
   deploy-manifests:
     name: k3s manifests (schema check)
