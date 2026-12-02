@@ -44,6 +44,14 @@ means the same as `null`.
   3D engine at 1% or more in most of the three readings (e.g. `GTA5.exe`),
   or `null`; `drawing_3d_pct` is its 3D use in percent, or `null`. No other
   program's name is stored.
+- `manifest.json` `capture.presentmon.gpu_busy_seconds` and
+  `capture.presentmon.other_programs` (added 2026-12-02, collector 1.0.1):
+  the kept program's GPU time in seconds (the sum of PresentMon's
+  `MsGPUBusy`, `null` if none was recorded), and one entry per program whose
+  rows were removed, at most 20, most GPU time first: `frames` and
+  `gpu_busy_seconds` (or `null`). Never a name. The kept program is the one
+  with the most GPU time, not the most frames (a capped game draws fewer
+  frames than a browser on a 360 Hz screen).
 - `manifest.json` `capture.temperature_driver` (added 2026-11-24): present
   when the collector considered the temperature driver (PawnIO). `name`
   (`PawnIO`), `version`, `already_installed` (it was on the PC before the

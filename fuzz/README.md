@@ -29,7 +29,8 @@ hostile (wrong type, NaN/inf, huge numbers, empty or unicode strings, nested
 junk): `specs.displays[]`, `memory.modules[].bank`,
 `disks.physical_disks[].bus_type` and `.number`, `capture.load_at_start`
 (with `drawing_process`, `drawing_3d_pct`), `capture.temperature_driver`,
-`capture.overhead`, `capture.foreground`. `json_file` mixes these in, so every
+`capture.overhead`, `capture.foreground`, `capture.presentmon.gpu_busy_seconds`
+and `.other_programs`. `json_file` mixes these in, so every
 loader test sees them. For the CSV files, `presentmon_modes_and_gaps` sets
 `PresentMode` to values like `Composed: Flip` and junk, puts frame gaps over
 1000 ms (and NaN, inf, negative) into the frame-time columns and cuts the

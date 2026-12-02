@@ -62,8 +62,9 @@ the module.
 - **No files.** No file names, folders, documents, or browser data.
 - **No list of what is running or installed.** PresentMon sees every program
   that draws to the screen; the collector keeps the rows of the one program
-  being tested and deletes the rest before the run is saved. Only a count of
-  how many others were removed is kept.
+  being tested and deletes the rest before the run is saved. Of the others,
+  only how many there were and, for each, how many frames it drew and how
+  much GPU time it used are kept (collector 1.0.1 and later) - never a name.
   During a capture the collector also notes which program's window is in
   front, but stores only a yes/no per second for whether it was the game's
   (`game_foreground` in `sensors.csv`), never the other program's name.

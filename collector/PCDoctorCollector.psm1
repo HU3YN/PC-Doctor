@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.0'
+$script:CollectorVersion = '1.0.1'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -1940,7 +1940,10 @@ function Select-PCDoctorPresentMonRows {
     param([string]$Path, [string]$Destination, [string]$Process)
     # process_ids: the kept rows' ProcessID values, used only in memory to
     # tell when the game was the window in front (never written out).
-    $result = [ordered]@{ application = $null; frames = 0; other_processes_removed = 0; process_ids = @() }
+    # other_programs: one entry per removed program, its frame count and GPU
+    # time only - never its name (docs/privacy.md).
+    $result = [ordered]@{ application = $null; frames = 0; other_processes_removed = 0; process_ids = @()
+        gpu_busy_seconds = $null; other_programs = @(); most_frames_elsewhere = 0 }
     if (-not (Test-Path -LiteralPath $Path)) { return $result }
 
     $counts = @{}
@@ -2034,6 +2037,17 @@ function Select-PCDoctorPresentMonRows {
     $result.frames = $counts[$chosen]
     $result.other_processes_removed = $counts.Count - 1
     $result.process_ids = @($processIds.Keys | Sort-Object)
+    if ($gpuMs[$chosen] -gt 0) { $result.gpu_busy_seconds = [math]::Round($gpuMs[$chosen] / 1000.0, 1) }
+    $others = @($counts.Keys | Where-Object { $_ -ne $chosen } |
+        Sort-Object @{ Expression = { $gpuMs[$_] }; Descending = $true }, @{ Expression = { $counts[$_] }; Descending = $true } |
+        Select-Object -First 20)
+    $result.other_programs = @($others | ForEach-Object {
+        [ordered]@{
+            frames           = $counts[$_]
+            gpu_busy_seconds = $(if ($gpuMs[$_] -gt 0) { [math]::Round($gpuMs[$_] / 1000.0, 1) } else { $null })
+        }
+    })
+    foreach ($app in $others) { if ($counts[$app] -gt $result.most_frames_elsewhere) { $result.most_frames_elsewhere = $counts[$app] } }
     return $result
 }
 

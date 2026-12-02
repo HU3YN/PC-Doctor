@@ -550,7 +550,8 @@ if ($Mode -eq 'Capture') {
     [System.IO.File]::WriteAllLines((Join-Path $runDir 'sensors.csv'), $earlyLines, (New-Object System.Text.UTF8Encoding($false)))
 
     $pmEnd = $null
-    $pmInfo = [ordered]@{ used = $false; version = $pmVersion; file = $null; exit_code = $null; frames = 0; other_processes_removed = 0 }
+    $pmInfo = [ordered]@{ used = $false; version = $pmVersion; file = $null; exit_code = $null; frames = 0; other_processes_removed = 0
+        gpu_busy_seconds = $null; other_programs = @() }
     $targetProcess = $(if ($Process) { $Process } else { $null })
     $targetIds = @()
     if ($pmProcess) {
@@ -577,9 +578,14 @@ if ($Mode -eq 'Capture') {
                 $pmInfo.file = 'presentmon.csv'
                 $pmInfo.frames = $kept.frames
                 $pmInfo.other_processes_removed = $kept.other_processes_removed
+                $pmInfo.gpu_busy_seconds = $kept.gpu_busy_seconds
+                $pmInfo.other_programs = @($kept.other_programs)
                 $targetProcess = $kept.application
                 $targetIds = @($kept.process_ids)
                 Write-Step ("Frame times: {0} frames from {1}" -f $kept.frames, $kept.application)
+                if (-not $Process -and $kept.most_frames_elsewhere -gt $kept.frames) {
+                    Write-Step ("  Another program drew more frames ({0}); {1} was kept because it used the GPU most. If that is not the game, run again with -Process game.exe." -f $kept.most_frames_elsewhere, $kept.application)
+                }
             } else {
                 Remove-Item -LiteralPath (Join-Path $runDir 'presentmon.csv') -Force -ErrorAction SilentlyContinue
                 Add-Warning 'PresentMon recorded no frames. Was the game running and on screen during the capture?'

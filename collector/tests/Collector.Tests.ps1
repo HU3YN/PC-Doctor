@@ -630,7 +630,7 @@ Describe 'Select-PCDoctorPresentMonRows' {
         $lines = @('Application,ProcessID,TimeInSeconds,MsBetweenPresents,MsGPUBusy')
         1..60 | ForEach-Object { $lines += "chrome.exe,30,$_,2.8,0.23" }
         1..30 | ForEach-Object { $lines += "GTA5.exe,40,$_,6.1,3.10" }
-        $lines += 'dwm.exe,10,1,2.8,50.0'
+        $lines += 'dwm.exe,10,1,2.8,500.0'
         $lines += 'Other.exe,50,1,2.8,NA'
         Set-Content -LiteralPath $raw -Value $lines -Encoding ASCII
         $out = Join-Path $TestDrive 'gpu-kept.csv'
@@ -639,6 +639,16 @@ Describe 'Select-PCDoctorPresentMonRows' {
         $result.frames | Should -Be 30
         $result.other_processes_removed | Should -Be 3
         ((Get-Content -LiteralPath $out) -join "`n") | Should -Not -Match 'chrome'
+        $result.gpu_busy_seconds | Should -Be 0.1
+        $result.most_frames_elsewhere | Should -Be 60
+        # The removed programs: counts and GPU time, most GPU time first, no names.
+        $result.other_programs.Count | Should -Be 3
+        $result.other_programs[0].frames | Should -Be 1
+        $result.other_programs[0].gpu_busy_seconds | Should -Be 0.5
+        $result.other_programs[1].frames | Should -Be 60
+        $result.other_programs[1].gpu_busy_seconds | Should -BeLessThan 0.05
+        $result.other_programs[2].gpu_busy_seconds | Should -BeNullOrEmpty
+        ($result.other_programs | ConvertTo-Json -Depth 3) | Should -Not -Match 'chrome|dwm|Other|exe'
     }
 
     It 'falls back to the most frames when no GPU time was recorded' {

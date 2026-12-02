@@ -310,6 +310,25 @@ def _foreground(draw: st.DrawFn) -> Any:
     }
 
 
+@st.composite
+def _presentmon_info(draw: st.DrawFn, presentmon: dict) -> dict:
+    """capture.presentmon with gpu_busy_seconds and other_programs (2026-12-02)."""
+    presentmon = dict(presentmon)
+    if draw(st.booleans()):
+        presentmon["gpu_busy_seconds"] = draw(_pct)
+    if draw(st.booleans()):
+        presentmon["other_programs"] = draw(
+            st.one_of(
+                st.lists(
+                    st.fixed_dictionaries({"frames": _count, "gpu_busy_seconds": _pct}),
+                    max_size=20,
+                ),
+                junk,
+            )
+        )
+    return presentmon
+
+
 def _as_dict(parent: Any, key: str) -> dict:
     """parent[key] as a dict, replacing it if it is missing or the wrong type."""
     if not isinstance(parent.get(key), dict):
@@ -380,6 +399,10 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
             capture["overhead"] = draw(st.one_of(_overhead(), junk))
         if draw(st.booleans()):
             capture["foreground"] = draw(st.one_of(_foreground(), junk))
+        if draw(st.booleans()):
+            capture["presentmon"] = draw(
+                _presentmon_info(_as_dict(capture, "presentmon"))
+            )
         if draw(st.integers(0, 8)) == 0:
             document["capture"] = draw(junk)
     return document
