@@ -142,6 +142,27 @@ The owner had changed GTA's settings to smooth the stutter of the run above.
 This copy of the collector predates the monitor-maximum fix (it still recorded
 75 Hz for the 360 Hz screen; the analyzer and run page now ignore that).
 
+### Sixth real run: GTA V at a 165 FPS cap, from the release zip (2026-12-02)
+
+Same PC, after a restart. The first capture with the published collector
+1.0.0: the owner downloaded `PCDoctor-collector.zip` from the
+collector-v1.0.0 release (SHA-256 checked against the release: equal) and ran
+it as administrator, with a yes to the temperature driver. GTA V was held to
+165 FPS in the NVIDIA Control Panel (V-Sync on there, G-SYNC, GTA's own
+V-Sync off).
+
+| Check | Result |
+|---|---|
+| The release zip | Works on a real PC: collector 1.0.0, PresentMon 2.6.0 from the zip, PawnIO installed, read and removed ("nothing of it is left on this PC") |
+| Frame times | **Not usable: the wrong program was kept.** The collector kept the program with the most frames, `chrome.exe` (107,982 frames, about 360 a second, the screen's refresh rate), and removed the other three programs' rows, GTA V's among them. A game capped at 165 FPS draws fewer frames than a browser redrawing at 360 Hz. Fixed the same day (b1216d1): the program with the most GPU time is kept |
+| Was the game running | Yes, by the sensors: GPU load 40-44% in every 30 s stretch (median 42%), GPU power median 134 W, CPU load median 32%, busiest core median 56% |
+| Sensors | CPU 47.5-50.6 C, CPU power median 68 W, clock up to 5,225 MHz; GPU 44-57 C; video memory 36-37%; RAM 64-66% of 32 GB in use (85-89% in the two runs before the restart) |
+| Collector overhead | 0.37% of the whole CPU (collector 4.6 CPU-seconds, PresentMon 4.1, temperature reader 9.1) |
+
+Against the uncapped run (GPU median 85%), the 165 FPS cap halved the GPU
+load. Whether it removed the hitches is not known from this run; the owner
+is re-running with `-Process GTA5.exe`.
+
 ### Frame-time model on the first real capture (2026-11-30)
 
 The model in `ml/frames` (trained on synthetic data only: 600 series, 8
