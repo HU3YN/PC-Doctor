@@ -9,6 +9,7 @@ pip install -e ".[dev]"
 pcdoctor-analyze path/to/PCDoctor-run-20261101-180000     # full diagnosis
 pcdoctor-analyze path/to/run --json                       # the same, as JSON
 pcdoctor-analyze frames path/to/presentmon.csv            # average FPS, 1% low, spikes
+pcdoctor-analyze compare RUN RUN [RUN ...]                # those numbers side by side (folders or CSVs)
 pcdoctor-analyze rules                                    # every fault type it detects
 
 pytest          # tests

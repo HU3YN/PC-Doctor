@@ -209,6 +209,28 @@ def test_cli_run_report_json_frames_and_rules(tmp_path, capsys):
     assert main(["frames", str(tmp_path / "specs.json")]) == 2
 
 
+def test_cli_compare_puts_runs_side_by_side(tmp_path, capsys):
+    synth.build("healthy").write(tmp_path / "a")
+    synth.build("stutter_vram").write(tmp_path / "b")
+    (tmp_path / "empty").mkdir()
+    code = main(
+        [
+            "compare",
+            str(tmp_path / "a"),
+            str(tmp_path / "b" / "presentmon.csv"),
+            str(tmp_path / "empty"),
+        ]
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert lines[0].split()[-1] == "empty"  # one column per run, named
+    for row in ("Average FPS", "1% low FPS", "Worst frame (ms)", "Hitches 100 ms+", "CPU-side"):
+        assert any(line.strip().startswith(row) for line in lines), row
+    assert "Note: empty: no frame times" in out
+    assert main(["compare", str(tmp_path / "empty")]) == 2
+
+
 def test_hostile_json_is_skipped_not_fatal(tmp_path):
     """Found by fuzzing: a number thousands of digits long, or very deep
     nesting, used to crash the loader instead of becoming a note."""
