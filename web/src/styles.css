@@ -1336,6 +1336,10 @@ kbd {
   padding: 0 var(--s-1);
   font-size: 0.88em;
 }
+/* A short command or flag that must not break at its hyphen (-Process). */
+.nowrap {
+  white-space: nowrap;
+}
 
 /* -------------------------------------------------- sign-in, inbox, phone */
 

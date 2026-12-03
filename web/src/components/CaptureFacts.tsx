@@ -1,6 +1,6 @@
 import type { CaptureFacts as Facts, DisplayInfo } from "../api";
 import { formatNumber, hzText } from "../format";
-import { TableWrap } from "./Bits";
+import { Icon, TableWrap } from "./Bits";
 
 const SENSOR_SOURCES: Record<string, string> = {
   librehardwaremonitor: "LibreHardwareMonitor",
@@ -72,9 +72,12 @@ function FramesFromRow({ from }: { from: FramesFrom }) {
     <div className="stack-4">
       <div>{programText(from.program, from.frames, from.gpu_busy_seconds)}</div>
       {louder && (
-        <div role="note">
-          {louder} drew more frames. The program kept is the one that used the GPU most; if it is not the
-          game, capture again with -Process and the game&apos;s program name.
+        <div className="notice warn" role="note">
+          <Icon name="warning" />
+          <span className="grow">
+            {louder} drew more frames. The program kept is the one that used the GPU most; if it is not the
+            game, capture again with <code className="nowrap">-Process</code> and the game&apos;s program name.
+          </span>
         </div>
       )}
       {others.length > 0 && (
