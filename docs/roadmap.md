@@ -4,24 +4,24 @@ Two goals: a tool worth using at work, and real practice in the skills
 internship postings ask for. The plan's own rules apply: **ship in order**,
 and **only finished, measured work goes on a resume**.
 
-## Where things stand (2026-11-14)
+## Where things stand (2026-12-04)
 
 "Built" means the code exists and its tests pass in CI. It does not mean it
 has been tried on real hardware or real accounts - the right-hand column says
 what is still missing. [testing.md](testing.md) lists what only the owner
-can check.
+can check; [results.md](results.md) has every measured number.
 
 | Phase | What | Status | Still missing |
 |---|---|---|---|
-| 1 | Collector, 32-rule diagnosis, API, dashboard, work log, start script | Built | A capture on a real gaming PC |
-| 2 | AI troubleshooter (`POST /api/assist/troubleshoot`) and its scoring script (`eval/agent_eval.py`) | Built | A run against the real API; real labeled cases |
+| 1 | Collector, diagnosis (32 fault types, rules 2026.11.7), API, dashboard, work log, start script | **Used on a real PC**: six runs on the owner's PC (2026-11-15 to 2026-12-02), five of them 5-minute captures, CPU temperature through the temporary driver with Memory Integrity on, collector overhead 0.15-0.37% of the CPU. collector-v1.0.0 published and rebuilt from source with the same SHA-256; 1.0.1 (the game picked by GPU time, the other drawing programs named) merged, tag not yet pushed | A capture from 1.0.1; captures from other PCs and games |
+| 2 | AI troubleshooter (`POST /api/assist/troubleshoot`) and its scoring script (`eval/agent_eval.py`) | Built. Rules alone: 3 of 3 real labeled cases right | A run against the real API; 20+ real labeled cases |
 | 3 | Go upload service, Redis queue and worker, Prometheus metrics, Grafana, alerts, k6 load test, Terraform and k3s files | Built | Terraform and k3s applied to a real AWS account; k6 numbers |
 | 4 | Discord and Google sign-in (OAuth with PKCE), member accounts, webhook, Discord bot, bot upload token | Built | Real Discord/Google apps; the bot on a moderator-approved server |
-| 5 | Frame-time model (PyTorch 1-D CNN) compared with the stutter rule | Built, synthetic data only | Real labeled cases in `eval/cases/` |
-| 6 | Rust capture collector, live streaming, DuckDB build comparison | Built | A run on Windows with a real game; overhead measured against PowerShell |
+| 5 | Frame-time model (PyTorch 1-D CNN) compared with the stutter rule | Trained on synthetic data, checked on 3 real captures. The label is the owner's definition (a stutter frame is 2x the base and at least 100 ms); model and rule agree on all three, but the label and generator were tuned with those three in view | New captures as a real test; retraining once real cases exist |
+| 6 | Rust capture collector, live streaming, DuckDB build comparison | Built; CI on Windows runs it with the real PresentMon (accepted, a changed copy refused) and Windows' counters | A run on a real PC with a game; overhead against PowerShell |
 | 7 | ESP32 + SHT31 case sensor: firmware, UDP receiver | Built, host tests only | Compiled for the ESP32 and run on the board; loss and sample rate measured |
-| 8 | ONNX export and CPU/GPU benchmark | Built | Run on the owner's PC (with a GPU) |
-| 9 | Fuzzing, threat model, `SECURITY.md`, Dependabot, security workflow, signed-tool checks, CSP, attested collector releases | Built; 10 fuzz-found bugs fixed; every threat-model item fixed or mitigated (#1 and #15 in part) | The first real release; trying the LAN HTTPS guide |
+| 8 | ONNX export and CPU/GPU benchmark | Built | Run on the owner's PC (RTX 5080) |
+| 9 | Fuzzing, threat model, `SECURITY.md`, Dependabot, security workflow, signed-tool checks, CSP, attested collector releases | Built; 10 fuzz-found bugs fixed, a third long run (2026-12-02) found none; the first release published and attested; private vulnerability reporting on | `gh attestation verify` on the owner's PC; trying the LAN HTTPS guide |
 | 10 | Photo reader (OCR), no-boot checklist, debug-LED model | OCR built; LED model built, synthetic data only | Real photos: read rate, and LED photos to train on |
 
 ## An honest note about the resume
@@ -47,7 +47,7 @@ one change to make on your own for each.
 | Skill | Phase | In the repo now | A change to make yourself |
 |---|---|---|---|
 | PostgreSQL | 1 | Schema, foreign keys with cascade, JSONB, a partial unique index, Alembic migrations, tests on real PostgreSQL in CI | Add full-text search on the work log with `tsvector` |
-| React, TypeScript | 1 | Typed API client, React Query, routing, charts, a polled Live page | Add a "compare two runs" view |
+| React, TypeScript | 1 | Typed API client, React Query, routing, charts, a polled Live page, a compare page | Add filters to the runs list (verdict, date, program) |
 | Docker, CI | 1 | Dockerfiles, Compose, CI on Linux, Windows and PostgreSQL | Add a release workflow that publishes images |
 | LLM integration | 2 | `services/ai.py`, the troubleshooter, `eval/agent_eval.py` | Run the evaluation against the real API and record the score |
 | Go | 3 | `upload-service/`: streaming zip checks, Redis queue, metrics, fuzz target | Add a per-address upload size budget per hour |
@@ -57,9 +57,9 @@ one change to make on your own for each.
 | Load testing | 3 | `deploy/loadtest/upload.js` (k6) | Run it on your PC and record throughput and error rate |
 | OAuth | 4 | Authorization code flow with PKCE written out by hand in `services/oauth.py` | Add GitHub as a third provider |
 | Integrations | 4 | Discord webhook, `bot/` with `/diagnose` | Add a `/stopcode` command that uses the Look up data |
-| PyTorch, ML evaluation | 5 | `ml/frames`: dataset split by series, a small CNN, a model card, evaluation against the rule | Add a second model (e.g. a GRU) and compare all three on the same set |
+| PyTorch, ML evaluation | 5 | `ml/frames`: dataset split by series, a small CNN, a model card, evaluation against the rule, a label set by the owner's definition | Add a second model (e.g. a GRU) and compare all three on the same set |
 | ONNX, inference on CPU vs GPU | 8 | `ml/frames/export_onnx.py`, `benchmark.py` | Run the benchmark on your GPU and explain the batch-size curve |
-| Rust | 6 | `collector-rs/`: tailing a growing file, filtering, zip, HTTPS streaming | Add the Windows performance-counter fallback the PowerShell collector has |
+| Rust | 6 | `collector-rs/`: tailing a growing file, filtering, zip, HTTPS streaming, Windows-counter fallback | Pick the game by GPU time, as the PowerShell collector 1.0.1 does, so `--process` becomes optional |
 | Streaming data | 6 | NDJSON batches, bounded buffers in memory or Redis | Switch the Live page from polling to server-sent events |
 | DuckDB | 6 | `services/compare.py`: ranks and quartiles in an in-memory table | Compare two builds against each other |
 | C, I2C, UDP, firmware | 7 | `sensor-node/firmware` (SHT31 driver, CRC, packet format), Python receiver | Flash it, measure loss, then add a second sensor |
