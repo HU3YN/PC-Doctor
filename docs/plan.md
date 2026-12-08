@@ -33,7 +33,7 @@ session', starting at Step 0."
      branch name means wherever it was at the last fetch. 1.0.2's first tag
      landed on a commit from before the 1.0.2 changes and the release job
      refused it. This session cannot push tags.
-  3. Optional: `gh attestation verify` on their PC; the old first-run zip
+  3. Optional (`gh attestation verify` done 2026-12-08 for 1.0.0 and 1.0.2): the old first-run zip
      (USB drive, 0x9F); removing the PostgreSQL 16 volume after a Docker start
      (walk them through: `docker compose logs db-upgrade`, then
      `docker volume rm <name>_pgdata`, never `_pgdata19`); a capture of another
@@ -559,8 +559,8 @@ waits for the owner's label.
    `docs/release-notes/collector-v1.0.0.md`). This session's proxy refuses
    tag pushes, so the owner pushed the tag. Left: the owner checks the
    download with `gh attestation verify PCDoctor-collector.zip --repo
-   HU3YN/PC-Doctor` (this network cannot reach Sigstore's trust root), and
-   one capture from the release zip itself, which moves "A capture from this
+   HU3YN/PC-Doctor` (this network cannot reach Sigstore's trust root; done
+   2026-12-08 on 1.0.0 and 1.0.2, results.md), and one capture from the release zip itself, which moves "A capture from this
    release zip itself" in the release notes to proven.
 2. **Done:** private vulnerability reporting is on (the owner turned it on;
    the API reads `enabled: true`).

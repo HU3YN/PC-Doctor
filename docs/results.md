@@ -272,6 +272,9 @@ version" and published nothing. Re-tagged at 80f50d4 (2026-12-08, 05:36 UTC),
 released. Rebuilt from the tag with `collector_build.py`, the zip is
 byte-identical to the published one (SHA-256
 `edaff5e6bedd36d73fe2f31b35ec1a344c03e8ab3076ad1f47e772d181f30112`).
+On the owner's PC the same day, the zip downloaded with `gh release
+download` had that digest and `gh attestation verify` succeeded: built by
+`release-collector.yml` at `refs/tags/collector-v1.0.2` in HU3YN/PC-Doctor.
 
 ### Frame-time model on the first real capture (2026-11-30)
 
@@ -375,7 +378,10 @@ and the licence texts. Rebuilt from the tagged source with
 --require-temperature-tools`, the zip had the same SHA-256, so the build is
 reproducible. (The rebuild ran on 725a885; the collector files and the build
 script are identical in e3bedb4.) Not checked here: `gh attestation verify`,
-which needs Sigstore's trust root that this network cannot reach.
+which needs Sigstore's trust root that this network cannot reach. Checked on
+the owner's PC on 2026-12-08 (gh CLI, Windows PowerShell 5.1): "Verification
+succeeded" for this zip (digest `33d5d0b9...d40fde`), built by
+`release-collector.yml` at `refs/tags/collector-v1.0.0` in HU3YN/PC-Doctor.
 
 ## Measured so far
 

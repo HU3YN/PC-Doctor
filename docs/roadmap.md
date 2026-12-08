@@ -21,7 +21,7 @@ can check; [results.md](results.md) has every measured number.
 | 6 | Rust capture collector, live streaming, DuckDB build comparison | Built; CI on Windows runs it with the real PresentMon (accepted, a changed copy refused) and Windows' counters | A run on a real PC with a game; overhead against PowerShell |
 | 7 | ESP32 + SHT31 case sensor: firmware, UDP receiver | Built, host tests only | Compiled for the ESP32 and run on the board; loss and sample rate measured |
 | 8 | ONNX export and CPU/GPU benchmark | Built | Run on the owner's PC (RTX 5080) |
-| 9 | Fuzzing, threat model, `SECURITY.md`, Dependabot, security workflow, signed-tool checks, CSP, attested collector releases | Built; 10 fuzz-found bugs fixed, a third long run (2026-12-02) found none; the first release published and attested; private vulnerability reporting on | `gh attestation verify` on the owner's PC; trying the LAN HTTPS guide |
+| 9 | Fuzzing, threat model, `SECURITY.md`, Dependabot, security workflow, signed-tool checks, CSP, attested collector releases | Built; 10 fuzz-found bugs fixed, a third long run (2026-12-02) found none; the first release published and attested; private vulnerability reporting on | Trying the LAN HTTPS guide (`gh attestation verify` passed on the owner's PC, 2026-12-08) |
 | 10 | Photo reader (OCR), no-boot checklist, debug-LED model | OCR built; LED model built, synthetic data only | Real photos: read rate, and LED photos to train on |
 
 ## An honest note about the resume
