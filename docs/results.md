@@ -259,9 +259,9 @@ alt-tabbed: three gaps of 1.5-3.6 s, the game in front for 290 of 301
 samples) with no hitch. So once playing, 180 looked like 165; the
 whole-run numbers are pulled down by the start. The owner, asked the next
 day: it "felt alright", with "some stutters here and there", not as bad as
-uncapped. Then: the hitches were at the start, while they "was still on the
-command line" (by the recording, the game was in front from 3 s: see the
-correction below); during the round they were "not noticeable". That fits the frames: none of
+uncapped. Then: the hitches were at the start ("I think I was still on the
+command line"; by the recording, the game was in front from 3 s: see the
+correction below). During the round they were "not noticeable". That fits the frames: none of
 100 ms or more after 53 s. Asked again: "somewhat smooth", "a little
 rougher than the 165 but no crazy drop". The owner's label for the round:
 smooth, with 165 felt as the smoother cap. Whether the rougher feel shows as
