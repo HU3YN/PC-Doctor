@@ -330,6 +330,28 @@ On the owner's PC the same day, the zip downloaded with `gh release
 download` had that digest and `gh attestation verify` succeeded: built by
 `release-collector.yml` at `refs/tags/collector-v1.0.2` in HU3YN/PC-Doctor.
 
+### Eleventh real run: the 1.0.3 test, GTA V at 180 FPS (2026-12-08, 01:42)
+
+Same PC, GTA V (Max Frame Rate 180), collector **1.0.3** from the release zip,
+temperature driver installed and removed. Zip SHA-256 `a2ead66c...7803ac7`.
+The test: start at the command line with GTA V running behind, and see the
+capture wait until GTA V is in front.
+
+| What | Measured |
+|---|---|
+| Program kept | GTA5.exe by GPU time: 121.7 s, 47,286 frames. SocialClubHelper.exe drew more frames (77,861) with 22.8 s of GPU time and was removed |
+| GTA V while behind the console | Presenting at about 180 FPS from the first second (PresentMon), yet no program counted as drawing: `drawing_process` null, GPU load 5-10%. In earlier runs GTA V in front showed 13-75% of the 3D engine. So behind another window it used under 1% |
+| The wait | "Nothing seems to be running"; ended after 31 s when the owner pressed Enter ("it was not moving ... it looked like it was stuck"); the capture then started with GTA V still behind (in front from 37 s on, 263 of 300 samples) |
+| Frames | 180 FPS in every 10-second stretch; 2 hitches of 100 ms or more, 292 ms at about 0:45 and 300 ms at about 2:45 |
+| Analyzer (rules 2026.12.2) | Stutter passed (2 hitches two minutes apart: not one burst, below the rate); disk warning for 4 events on the USB drive (the owner: not important) |
+| Owner | Noticed the small hitches |
+
+So 1.0.3's "game in front" check did not show its message: with GTA V doing
+almost no drawing in the background, the PC looked idle, and the wait gave no
+sign of progress. Collector 1.0.4 changes the words ("No game is drawing in
+front yet ... switch to it"), shows the time left, and logs how the wait ended.
+The detection is unchanged. Not a case yet: no label asked for.
+
 ### One burst, then smooth play (rules 2026.12.2, 2026-12-08)
 
 The owner's labels say a single burst as a round or mission loads in does not

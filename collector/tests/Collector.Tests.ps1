@@ -154,6 +154,22 @@ Describe 'Test-PCDoctorUnderLoad with a drawing program' {
     }
 }
 
+Describe 'Format-PCDoctorWaitLine' {
+    It 'shows the time left so the wait never looks stuck' {
+        $idle = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 8; cpu_load_pct = 9 })
+        Format-PCDoctorWaitLine -Load $idle -SecondsLeft 149.2 | Should -Be '  Waiting for your game: GPU 8%, CPU 9% - 2:30 left'
+        Format-PCDoctorWaitLine -Load $idle -SecondsLeft -3 | Should -Be '  Waiting for your game: GPU 8%, CPU 9% - 0:00 left'
+    }
+    It 'says the game must come to the front when it draws behind' {
+        $behind = @{ name = 'GTA5.exe'; pct = 6; in_front = $false }
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 45 }) -DrawingProcesses @($behind)
+        Format-PCDoctorWaitLine -Load $v -SecondsLeft 61 | Should -Be '  Waiting for the game in front: a program drawing behind another window, GPU 45% - 1:01 left'
+    }
+    It 'leaves out the load when there is no reading' {
+        Format-PCDoctorWaitLine -Load (Test-PCDoctorUnderLoad -Samples @()) -SecondsLeft 5 | Should -Be '  Waiting for your game - 0:05 left'
+    }
+}
+
 Describe 'Test-PCDoctorUnderLoad' {
     It 'calls a desktop with nothing running idle' {
         $verdict = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 3; cpu_load_pct = 6 }, @{ gpu_load_pct = 2; cpu_load_pct = 9 }, @{ gpu_load_pct = 4; cpu_load_pct = 5 })

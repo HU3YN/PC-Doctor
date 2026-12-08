@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.3'
+$script:CollectorVersion = '1.0.4'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -1440,6 +1440,17 @@ function Format-PCDoctorLoad {
         $text = 'a program drawing' + $where + $(if ($text) { ', ' + $text } else { '' })
     }
     return $text
+}
+
+function Format-PCDoctorWaitLine {
+    # The line that keeps changing while the capture waits for the game, with
+    # the time left, so the wait never looks stuck (owner's PC, 2026-12-08:
+    # Enter was pressed because nothing seemed to move).
+    param($Load, [double]$SecondsLeft)
+    $left = [int][math]::Max(0, [math]::Ceiling($SecondsLeft))
+    $what = $(if ($Load.game_in_front -eq $false) { 'the game in front' } else { 'your game' })
+    $text = Format-PCDoctorLoad $Load
+    return ('  Waiting for {0}{1} - {2}:{3:00} left' -f $what, $(if ($text) { ': ' + $text } else { '' }), [int][math]::Floor($left / 60), ($left % 60))
 }
 
 function Format-PCDoctorSensorRow {
