@@ -21,11 +21,13 @@ session', starting at Step 0."
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
   playing (tenth run).
 - **Waiting on the owner:**
-  1. The 180 FPS golf run "felt alright", "some stutters here and there", less
-     than uncapped (owner, 2026-12-08). Asked: where those were (start,
-     after an alt-tab, or mid-round; the frames after 53 s have no 100 ms
-     hitch), and whether the start was the round loading. For a case they
-     must send the zip again here (it is not in the repo).
+  1. The 180 FPS golf run: the start's hitches came while the owner was still
+     at the command line; the round itself was "not noticeable" (smooth, the
+     owner's label, 2026-12-08). The analyzer says stutter from the time
+     before play. To make it a case the owner sends the zip again here (it is
+     not in the repo). Then decide how the analysis should leave out the
+     time before the game is really played (the collector waits for load
+     already; the start can still be a menu or loading screen).
   2. Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag

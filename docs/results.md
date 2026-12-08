@@ -259,9 +259,11 @@ alt-tabbed: three gaps of 1.5-3.6 s, the game in front for 290 of 301
 samples) with no hitch. So once playing, 180 looked like 165; the
 whole-run numbers are pulled down by the start. The owner, asked the next
 day: it "felt alright", with "some stutters here and there", not as bad as
-uncapped. Not yet known: where in the run those were (the recorded frames
-after 53 s have no hitch of 100 ms or more), and whether the start was the
-round loading.
+uncapped. Then: the hitches were at the start, while they were still at the
+command line (the collector's window in front, the game not yet played);
+during the round they were "not noticeable". That fits the frames: none of
+100 ms or more after 53 s. The owner's label for the round: smooth. The
+analyzer's "Stutter" for the whole run comes from the time before play.
 
 **The 1.0.2 release:** the first tag (2026-12-07, 20:43) was pushed before
 the 1.0.2 changes reached the default branch and pointed at 0389d4c, which
