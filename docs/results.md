@@ -163,6 +163,48 @@ Against the uncapped run (GPU median 85%), the 165 FPS cap halved the GPU
 load. Whether it removed the hitches is not known from this run; the owner
 is re-running with `-Process GTA5.exe`.
 
+### Seventh and eighth real runs: GTA V capped at 165 FPS, then uncapped (2026-12-07)
+
+Same PC, collector **1.0.1 from the release zip** (SHA-256 checked), as
+administrator with the temperature driver, no `-Process`: both times the
+collector kept `GTA5.exe` (the most GPU time: 125 s and 136 s, against 2 s
+for `SocialClubHelper.exe`), and the game had the foreground for all 300
+samples. Same settings in both runs except the NVIDIA Control Panel frame
+cap. Chrome closed. Compared with `pcdoctor-analyze compare`:
+
+| | Uncapped, 2026-12-01 | 165 FPS cap, 2026-12-07 | Uncapped, 2026-12-07 |
+|---|---|---|---|
+| What the owner played / felt | Free roam (fourth run) | A mission: "good", one noticeable stutter when the mission started | Golf: "many stutters spinning the screen and while timing up my golf shot, much less playable" |
+| Average FPS | 175.9 | 165.4 | 177.8 |
+| 1% low / 0.1% low FPS | 27.8 / 4.6 | 103.2 / 32.0 | 27.4 / 4.3 |
+| Hitches of 100 ms or more | 37 (36 CPU-side) | 5, all CPU-side, all within one second at 167 s (the mission start) | 64, all CPU-side, through the whole run in bursts of 200-330 ms frames |
+| Worst frame | 504 ms | 236 ms | 330 ms |
+| Analyzer (rules 2026.11.7) | Stutter | No faults in 30 checks (1.4 spikes a minute) | Stutter: 1% low 27 FPS against 178 average |
+| RAM in use | 85-87% | 53-58% | 50-52% |
+| CPU / GPU temperature | - | 43-45 C / 35-51 C | 46-48 C / 40-57 C |
+| Collector overhead | - | 0.34% of the CPU | 0.31% |
+
+What this shows, for one PC and one game: uncapped, GTA V hitches whatever
+the RAM use (the restart brought it from 85% to about 50%, and the hitches
+stayed), and every hitch is the game's CPU work stalling while the GPU waits.
+Capped at 165 FPS, the hitching went except for one burst at a mission start.
+Not shown: whether the cap or the different activity (a mission against
+golf) made the difference; the same activity both ways would tell.
+
+**Frame-time model, first runs it never saw** (the 100 ms label, retrained
+with the defaults: identical synthetic scores, 69 of 69 and 1 of 385). 165 cap:
+96 windows, 1 holding a frame of 100 ms or more; the model flagged that one
+and no other (the rule, per window, flagged 3). Uncapped: 104 windows, 22 with
+a 100 ms frame; the model caught 22 of 22 and flagged 1 other (worst frame 89
+ms); the rule flagged 25. Whole runs: uncapped, both say stutter; capped, the
+model says stutter (one noticeable hitch, the owner's definition) and the rule
+says no stutter (too few a minute). Two runs from one PC, labels from the
+owner: a first real test, not an accuracy figure.
+
+**The 1.0.1 release:** rebuilt from the tag (5b81e8c) with
+`collector_build.py`, the zip has the published SHA-256
+(`1f5fa319d54733fdd747924e8d59fb2f646b9c3ba27d0ba1fa0c766858d2b771`).
+
 ### Frame-time model on the first real capture (2026-11-30)
 
 The model in `ml/frames` (trained on synthetic data only: 600 series, 8

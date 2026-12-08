@@ -490,7 +490,7 @@ for load at the start. Left:
 4. Analyze with `pcdoctor-analyze`, compare with the real PC, fix what real
    hardware shows, record measurements in results.md.
 
-### Step 2b - The next two captures (the owner, when home)
+### Step 2b - The next two captures (done 2026-12-07, results.md "Seventh and eighth real runs")
 
 The 165 FPS run of 2026-12-02 kept Chrome's frames, not GTA V's: Chrome was
 open under the game and on the second monitor, redrawing at that screen's
@@ -511,6 +511,11 @@ lower GTA's CPU-heavy settings one per run (population density and variety,
 distance scaling, extended distance scaling, extended shadows distance, long
 shadows, high detail streaming while flying). A collector-v1.0.1 release
 with the fix would make `-Process` unnecessary; the tag needs the owner.
+
+Next from them: the same activity capped and uncapped (the 2026-12-07 pair
+was a mission against golf), and if uncapped still hitches, lower GTA's
+CPU-heavy settings one per run. Offer both runs as cases once the owner gives
+labels.
 
 ### Step 3 - With the owner's yes (done 2026-12-01)
 
