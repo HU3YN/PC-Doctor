@@ -248,6 +248,14 @@ closed was still recording: PresentMon stopped its "PCDoctor" session first.
 | Average FPS | 177.8 | 171.4 | 165.0 |
 | 1% low FPS | 27.4 | 52.7 | 137.0 |
 | Hitches of 100 ms or more | 64 | 8 | 0 |
+
+**The 1.0.2 release:** the first tag (2026-12-07, 20:43) was pushed before
+the 1.0.2 changes reached the default branch and pointed at 0389d4c, which
+still says 1.0.1; the release job stopped at "The tag matches the collector's
+version" and published nothing. Re-tagged at 80f50d4 (2026-12-08, 05:36 UTC),
+released. Rebuilt from the tag with `collector_build.py`, the zip is
+byte-identical to the published one (SHA-256
+`edaff5e6bedd36d73fe2f31b35ec1a344c03e8ab3076ad1f47e772d181f30112`).
 | Worst frame | 330 ms | 241 ms | 15.5 ms |
 | Analyzer | Stutter | Stutter | No faults |
 

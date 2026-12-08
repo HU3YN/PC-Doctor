@@ -15,9 +15,9 @@ session', starting at Step 0."
   [design/ui-guidelines.md](design/ui-guidelines.md)). The owner has the
   before/after screenshots; their reaction decides any second pass.
 - **State:** ten real runs on the owner's PC (results.md), 6 real cases
-  (rules 6 of 6, frame-time model 5 of 6), collector-v1.0.0 and v1.0.1
-  published, 1.0.2 merged (code review fixes, questions that wait for the
-  answer) and not yet tagged. A 165 FPS cap fixed GTA V's stutter (uncapped it
+  (rules 6 of 6, frame-time model 5 of 6), collector-v1.0.0, v1.0.1 and
+  v1.0.2 published (1.0.2: questions that wait for the answer; its zip
+  rebuilt from the tag matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
   playing (tenth run).
 - **Waiting on the owner:**
@@ -25,12 +25,11 @@ session', starting at Step 0."
      loading; then whether to add it as a case (if "smooth", the rules fail it
      because of the loading start - a reason to measure only from when the
      game is really running).
-  2. The collector-v1.0.2 tag, from their PC-Doctor folder:
-     `git fetch origin`, `git tag -a collector-v1.0.2 origin/claude/festive-cray-nw5hzp -m "Collector 1.0.2"`,
-     `git push origin collector-v1.0.2`. This session cannot push tags (the
-     proxy refuses; creating the ref by API is blocked too). After the
-     release job, rebuild the zip from the tag and compare SHA-256 (as for
-     1.0.1, results.md).
+  2. Next collector release: tag the commit by its hash
+     (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
+     branch name means wherever it was at the last fetch. 1.0.2's first tag
+     landed on a commit from before the 1.0.2 changes and the release job
+     refused it. This session cannot push tags.
   3. Optional: `gh attestation verify` on their PC; the old first-run zip
      (USB drive, 0x9F); removing the PostgreSQL 16 volume after a Docker start
      (walk them through: `docker compose logs db-upgrade`, then
