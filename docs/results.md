@@ -259,15 +259,14 @@ alt-tabbed: three gaps of 1.5-3.6 s, the game in front for 290 of 301
 samples) with no hitch. So once playing, 180 looked like 165; the
 whole-run numbers are pulled down by the start. The owner, asked the next
 day: it "felt alright", with "some stutters here and there", not as bad as
-uncapped. Then: the hitches were at the start, while they were still at the
-command line (the collector's window in front, the game not yet played);
-during the round they were "not noticeable". That fits the frames: none of
+uncapped. Then: the hitches were at the start, while they "was still on the
+command line" (by the recording, the game was in front from 3 s: see the
+correction below); during the round they were "not noticeable". That fits the frames: none of
 100 ms or more after 53 s. Asked again: "somewhat smooth", "a little
 rougher than the 165 but no crazy drop". The owner's label for the round:
 smooth, with 165 felt as the smoother cap. Whether the rougher feel shows as
-drops under 100 ms needs the zip (sent to the earlier session; not in the
-repo). The analyzer's "Stutter" for the whole run comes from the time before
-play.
+drops under 100 ms: see below. The analyzer's "Stutter" for the whole run
+comes from the first minute.
 
 The zip, sent again (SHA-256 `e4e96f8b...16724acd`), measured from 60 s in
 (after the start) against the 165 FPS golf run over the same stretch. GTA5.exe
