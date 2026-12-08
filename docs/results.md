@@ -360,7 +360,10 @@ game): tagged by the owner at d18750e on 2026-12-08, released by the
 workflow. Rebuilt from the tag with `collector_build.py`, the zip is
 byte-identical to the published one (SHA-256
 `43d00ffb492491332abbe6fdb0e61614100db2f6a379f49c44278c8e4df5cca2`, 31 files,
-collector version 1.0.3). Not yet run on the owner's PC.
+collector version 1.0.3). `gh attestation verify` on the owner's PC the same
+day: "verification succeeded" (the owner's report; the output was not
+pasted, so the digest it showed is not recorded here). Not yet used for a
+capture.
 
 ### Frame-time model on the first real capture (2026-11-30)
 
