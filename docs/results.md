@@ -248,14 +248,6 @@ closed was still recording: PresentMon stopped its "PCDoctor" session first.
 | Average FPS | 177.8 | 171.4 | 165.0 |
 | 1% low FPS | 27.4 | 52.7 | 137.0 |
 | Hitches of 100 ms or more | 64 | 8 | 0 |
-
-**The 1.0.2 release:** the first tag (2026-12-07, 20:43) was pushed before
-the 1.0.2 changes reached the default branch and pointed at 0389d4c, which
-still says 1.0.1; the release job stopped at "The tag matches the collector's
-version" and published nothing. Re-tagged at 80f50d4 (2026-12-08, 05:36 UTC),
-released. Rebuilt from the tag with `collector_build.py`, the zip is
-byte-identical to the published one (SHA-256
-`edaff5e6bedd36d73fe2f31b35ec1a344c03e8ab3076ad1f47e772d181f30112`).
 | Worst frame | 330 ms | 241 ms | 15.5 ms |
 | Analyzer | Stutter | Stutter | No faults |
 
@@ -265,8 +257,19 @@ All 8 hitches came in the first 53 s: the first 20 s ran at 63-74 FPS
 every 10-second stretch but three (138, 125 and 154 FPS, where the owner
 alt-tabbed: three gaps of 1.5-3.6 s, the game in front for 290 of 301
 samples) with no hitch. So once playing, 180 looked like 165; the
-whole-run numbers are pulled down by the start. Not yet known: how it felt
-(asked), and whether the start was the round loading.
+whole-run numbers are pulled down by the start. The owner, asked the next
+day: it "felt alright", with "some stutters here and there", not as bad as
+uncapped. Not yet known: where in the run those were (the recorded frames
+after 53 s have no hitch of 100 ms or more), and whether the start was the
+round loading.
+
+**The 1.0.2 release:** the first tag (2026-12-07, 20:43) was pushed before
+the 1.0.2 changes reached the default branch and pointed at 0389d4c, which
+still says 1.0.1; the release job stopped at "The tag matches the collector's
+version" and published nothing. Re-tagged at 80f50d4 (2026-12-08, 05:36 UTC),
+released. Rebuilt from the tag with `collector_build.py`, the zip is
+byte-identical to the published one (SHA-256
+`edaff5e6bedd36d73fe2f31b35ec1a344c03e8ab3076ad1f47e772d181f30112`).
 
 ### Frame-time model on the first real capture (2026-11-30)
 

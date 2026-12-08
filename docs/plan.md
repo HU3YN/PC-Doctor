@@ -21,10 +21,11 @@ session', starting at Step 0."
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
   playing (tenth run).
 - **Waiting on the owner:**
-  1. How the 180 FPS golf run felt, and whether its first 30 s was the round
-     loading; then whether to add it as a case (if "smooth", the rules fail it
-     because of the loading start - a reason to measure only from when the
-     game is really running).
+  1. The 180 FPS golf run "felt alright", "some stutters here and there", less
+     than uncapped (owner, 2026-12-08). Asked: where those were (start,
+     after an alt-tab, or mid-round; the frames after 53 s have no 100 ms
+     hitch), and whether the start was the round loading. For a case they
+     must send the zip again here (it is not in the repo).
   2. Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag
