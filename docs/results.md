@@ -330,6 +330,31 @@ On the owner's PC the same day, the zip downloaded with `gh release
 download` had that digest and `gh attestation verify` succeeded: built by
 `release-collector.yml` at `refs/tags/collector-v1.0.2` in HU3YN/PC-Doctor.
 
+### One burst, then smooth play (rules 2026.12.2, 2026-12-08)
+
+The owner's labels say a single burst as a round or mission loads in does not
+make a run stutter (the mission run and the 180 FPS golf run). The rules and
+the frame-time model's whole-run call now leave out one burst (all hitches or
+flagged windows within 60 s) followed by at least 2 minutes judged smooth; the
+report gets a note naming the burst (docs/rules.md). Hitch times by the rules
+on the seven cases:
+
+| Case (label) | Hitches of 100 ms or more | Span | Rules 2026.12.1 | Rules 2026.12.2 |
+|---|---|---|---|---|
+| 180 FPS golf (smooth) | 8, 20.8-52.7 s | 32 s | Stutter (wrong) | Burst note (right) |
+| Capped mission (smooth) | 5, 166.9-167.8 s | 1 s | No stutter (right) | Burst note (right) |
+| 360 Hz uncapped (stutter) | 37 | 268 s | Stutter (right) | Stutter (right) |
+| Golf uncapped (stutter) | 64 | 284 s | Stutter (right) | Stutter (right) |
+| 60 Hz alt-tabs (smooth) | 4, at 242-243 s, at the end | 1 s | No stutter (right) | No stutter, no note (under 2 minutes after) |
+| 60 fps admin, 165 FPS golf (smooth) | 0 | - | No stutter (right) | No stutter (right) |
+
+Real cases: rules 7 of 7 (were 6 of 7), frame-time model 7 of 7 (were 5 of 7;
+same weights, retrained with the defaults in this session, only the whole-run
+call changed). The limits were chosen with these cases in view, so this is
+agreement with the owner's labels, not a test of the rule; the next captures
+are the test. `python eval/run_eval.py --real-only` and
+`ml/frames/evaluate.py --real-only`, cloud container.
+
 ### Frame-time model on the first real capture (2026-11-30)
 
 The model in `ml/frames` (trained on synthetic data only: 600 series, 8
@@ -467,10 +492,10 @@ compared with, and must never be quoted as accuracy or speed.
 | Measure | Value | Context (set, size, machine, date) |
 |---|---|---|
 | Real users / runs uploaded per week | | `GET /api/stats` -> `runs_by_week` |
-| Diagnosis accuracy on the labeled fault set | 6 of 7 real cases right (2026-12-08, rules 2026.12.1): each case's expected findings present and its `must_not` findings absent. The miss: the 180 FPS golf run, stutter reported from a burst as the round began (the round was smooth, the owner's label). Frame-time model, whole runs: 5 of 7 - the same run and the capped mission run (one flagged window, the mission-start hitch) | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Seven GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
+| Diagnosis accuracy on the labeled fault set | 7 of 7 real cases right (2026-12-08, rules 2026.12.2): each case's expected findings present and its `must_not` findings absent. Rules 2026.12.1 got 6 of 7 (the 180 FPS golf run's burst as the round began). Frame-time model, whole runs: 7 of 7 with the one-burst call (5 of 7 with "any flagged window"). The one-burst limits were chosen with these cases in view | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Seven GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
 | ... before / after each rule change | | |
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
-| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 6 of 7, model 5 of 7 (2026-12-08). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; seven GTA V captures from one PC, labels from the owner: not an accuracy figure |
+| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 7 of 7, model 7 of 7 with the one-burst rule (2026-12-08; before it 6 of 7 and 5 of 7). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; seven GTA V captures from one PC, labels from the owner: not an accuracy figure |
 | Model speed on CPU and GPU, PyTorch and ONNX Runtime (Phase 8) | | `ml/frames/benchmark.py`; name the machine and batch size |
 | Collector overhead, Rust vs. PowerShell (Phase 6) | PowerShell: 0.15-0.37% of the CPU over seven 5-minute GTA V captures (2026-11-29 to 2026-12-07, with the temperature reader from the fifth run on); Rust: not yet | name the PC and game; `collector-rs/README.md` says how |
 | Streaming ingest rate and DuckDB query time (Phase 6) | | name the dataset size and machine |

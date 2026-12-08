@@ -15,22 +15,18 @@ session', starting at Step 0."
   [design/ui-guidelines.md](design/ui-guidelines.md)). The owner has the
   before/after screenshots; their reaction decides any second pass.
 - **State:** ten real runs on the owner's PC (results.md), 7 real cases
-  (rules 6 of 7, frame-time model 5 of 7; both miss the 180 FPS run, whose
-  hitches came as the round began), collector-v1.0.0, v1.0.1 and
+  (rules 7 of 7 and frame-time model 7 of 7 since the one-burst rule,
+  rules 2026.12.2), collector-v1.0.0, v1.0.1 and
   v1.0.2 published (1.0.2: questions that wait for the answer; its zip
   rebuilt from the tag matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
   playing (tenth run).
 - **Waiting on the owner:**
-  1. Done 2026-12-08: the 180 FPS golf run is a case (smooth). Its hitches
-     came with GTA V in front at play-level GPU load, as the round began
-     (results.md, correction), so the collector waiting for the game would
-     not leave them out. Proposed to the owner (asked, not yet answered):
-     (a) collector 1.0.3 waits for the game in front and drawing and never
-     picks a launcher helper (the 20:48 window captured SocialClubHelper.exe);
-     (b) the analysis reports one burst at the start followed by a smooth
-     stretch as a start burst, not as a stuttering run (the mission run and
-     this one; item 3 under the frame-time model's decisions below).
+  1. Done 2026-12-08: the 180 FPS golf run is a case (smooth); the one-burst
+     rule (rules 2026.12.2) and the model's whole-run call fix it and the
+     mission run (decision 3 below). Collector 1.0.3 (wait for the game in
+     front and drawing; never pick a launcher helper such as
+     SocialClubHelper.exe) is the other half of the owner's "go with both".
   2. Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag
@@ -587,16 +583,13 @@ waits for the owner's label.
    example from full VRAM), which studies put in the noticeable range. It is
    right on all three real cases, and no real case shows it wrong. Revisit
    only with a real capture where it is.
-3. **Decided 2026-12-02, reopened 2026-12-08:** the model keeps calling a
-   capture "stutter" when any window is flagged. The owner labelled the
-   capped mission run smooth although it had one noticeable burst (5 frames of
-   200-236 ms in one second, at the mission start); the model flags that one
-   window and so gets 5 of 6 whole runs (rules 6 of 6; 2026-12-08 with the
-   180 FPS case: 5 of 7, rules 6 of 7). A per-capture rate
-   (e.g. two or more flagged windows, or bursts a minute) would fit the
-   owner's labels; decide with more cases, not by tuning to this one. With the 100 ms label one flagged window is one
-   noticeable hitch, which is the owner's definition ("anything with a
-   noticeable frame drop"). The rule's per-minute rate stays the rule's.
+3. **Decided 2026-12-08 (the owner: "go with both"):** one burst, then smooth
+   play, is not a stuttering run, for the rules (rules 2026.12.2,
+   performance.one_burst) and for the model's whole-run call
+   (evaluate.whole_run_stutter): all hitches / flagged windows within 60 s,
+   at least 2 minutes after it judged smooth. Both now get 7 of 7 real cases
+   (rules were 6 of 7, the model 5 of 7). The limits were chosen with these
+   cases in view, so this is agreement with the owner's labels, not a test.
 
 ## Rules for the project
 

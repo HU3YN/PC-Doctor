@@ -128,6 +128,71 @@ def test_stutter_fires_on_poor_lows_even_without_isolated_spikes():
     assert finding.evidence["fps_1pct_low"] < 0.45 * finding.evidence["avg_fps"]
 
 
+# One burst of hitches, then smooth play (rules 2026.12.2): the owner's GTA V
+# golf run at 180 FPS had 8 hitches between 0:21 and 0:53 as the round loaded,
+# after a menu at about 60 FPS, then four smooth minutes; labelled smooth.
+MENU = [16.7] * 900  # 15 s of a menu or loading screen at 60 FPS
+PLAY = 5.5  # 180 FPS
+
+
+def _play(seconds: float) -> list[float]:
+    return [PLAY] * int(seconds * 1000 / PLAY)
+
+
+def _burst(hitches: int = 8, every_s: float = 3.0) -> list[float]:
+    out: list[float] = []
+    for _ in range(hitches):
+        out += _play(every_s) + [200.0]
+    return out
+
+
+def test_one_burst_then_smooth_play_is_a_note_not_stutter():
+    run = make_run(frames=make_frames(MENU + _play(5) + _burst() + _play(240)))
+    stats = performance.compute_frame_stats(run.frames, T)
+    assert performance._stutters(stats, T)  # by the whole-run numbers it would be stutter
+    assert performance.stutter(run, T) == []
+    burst = performance.one_burst(run, T)
+    assert burst is not None and burst.hitches == 8 and burst.worst_ms == 200.0
+    note = performance.burst_note(run, T)
+    assert note is not None
+    assert note.startswith("One burst of 8 hitches of 100 ms or more between 0:23 and 0:46")
+    assert "4.0 minutes with none" in note
+
+
+def test_a_burst_in_the_middle_counts_too():
+    run = make_run(frames=make_frames(_play(120) + _burst(5, 0.2) + _play(150)))
+    assert performance.one_burst(run, T) is not None
+    assert performance.stutter(run, T) == []
+    assert "between 2:00 and 2:02" in performance.burst_note(run, T)
+
+
+@pytest.mark.parametrize(
+    "frames",
+    [
+        # hitches spread over more than a minute
+        MENU + _burst(4, 3.0) + _play(70) + _burst(4, 3.0) + _play(240),
+        # not two minutes of play after the burst
+        MENU + _burst() + _play(90),
+        # the play after the burst stutters on its own (spikes under 100 ms)
+        MENU + _burst() + ([PLAY] * 150 + [40.0]) * 300,
+        # a hitch before the burst, more than a minute earlier
+        _play(5) + [200.0] + _play(80) + _burst() + _play(240),
+    ],
+    ids=["spread", "short-after", "stutter-after", "hitch-before"],
+)
+def test_not_one_burst_still_reported_as_stutter(frames):
+    run = make_run(frames=make_frames(frames))
+    assert performance.one_burst(run, T) is None
+    if performance._stutters(performance.compute_frame_stats(run.frames, T), T):
+        assert one(performance.stutter(run, T)).code == "performance.stutter"
+    assert performance.burst_note(run, T) is None
+
+
+def test_no_burst_note_without_hitches_or_frames():
+    assert performance.burst_note(make_run(), T) is None
+    assert performance.burst_note(make_run(frames=make_frames(_play(300))), T) is None
+
+
 def test_gpu_limited_from_sensors_and_from_presentmon():
     assert performance.gpu_limited(make_run(), T) is None
     assert (

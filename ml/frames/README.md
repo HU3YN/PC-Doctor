@@ -5,7 +5,8 @@ A small PyTorch 1-D CNN that reads a window of 512 frame times and says
 `performance.stutter` rule on the same windows, exported to ONNX, and timed.
 
 **Status: plumbing only.** It is trained and scored on synthetic data, and
-checked on 5 real labeled captures (one game, one PC): 5 of 5 on whole runs.
+checked on 7 real labeled captures (one game, one PC): 7 of 7 on whole runs
+(2026-12-08, after the one-burst rule below; 5 of 7 before it).
 That is not a measured accuracy. See
 [Plumbing checks, not results](#plumbing-checks-not-results),
 [First real capture](#first-real-capture-one-case-not-an-accuracy-figure) and
@@ -160,8 +161,11 @@ series is cut into windows. The label is 1 if `performance.stutter` is
 in `expected` and 0 if it is in `must_not`. Other cases are skipped. The label
 covers the whole capture, so `evaluate.py --real-only` reports two views:
 
-- **Per case:** the model says "stutter" if any window does. The rule runs once
-  on the whole capture, as the analyzer does.
+- **Per case:** the model says "stutter" if any window does, unless the flagged
+  windows are one burst: within 60 s from the first's start to the last's end,
+  with at least 2 minutes of windows after it, none flagged
+  (`evaluate.whole_run_stutter`, the analyzer's one-burst rule, docs/rules.md).
+  The rule runs once on the whole capture, as the analyzer does.
 - **Per window:** each window inherits its case's label, which is rough.
 
 Real cases are not used for training.

@@ -22,7 +22,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `storage.io_errors` | Storage (SSD / HDD) | Windows logged bad blocks, drive resets, I/O retries or file-system corruption; names the drive, and for a USB drive or card says so and softens the advice. | the Windows event log |
 | `memory.diagnostic_failed` | Memory (RAM) | Windows Memory Diagnostic found bad memory. | a Windows Memory Diagnostic result in the event log |
 | `cpu.firmware_speed_limit` | Processor | The firmware is holding the processor below full speed. | the Windows event log |
-| `performance.stutter` | Performance | Uneven frame times: spikes, hitches, or 1% lows far below the average. Frames over 1 second are left out of these numbers and reported separately; the text also says when frames stop well before the capture ends. | a PresentMon capture |
+| `performance.stutter` | Performance | Uneven frame times: spikes, hitches, or 1% lows far below the average. Frames over 1 second are left out of these numbers and reported separately; the text also says when frames stop well before the capture ends. One burst of hitches within a minute, then at least two minutes of smooth play, is a note, not stutter. | a PresentMon capture |
 | `performance.long_freezes` | Performance | Gaps of more than 1 second between frames that were not alt-tabs: a loading screen or pause menu, or a real freeze. A warning only when the collector saw the game in the foreground through the gap; otherwise information. Gaps while another window had the foreground are left out (see "Long gaps and alt-tabs" below). | a PresentMon capture; the `game_foreground` column of sensors.csv to tell alt-tabs apart |
 | `performance.composed_presentation` | Performance | 80% or more of the game's frames went through Windows' desktop compositor (PresentMon `PresentMode` starting with "Composed:"): windowed, or borderless without independent flip. Some added input lag; a setting, not a fault (info only). | the PresentMode column of a PresentMon capture |
 | `performance.gpu_limited` | Performance | The graphics card is the limit on frame rate (normal in most games). | GPU load from sensors, or GPU busy time from PresentMon |
@@ -73,6 +73,21 @@ warning.
   ambiguous gap is usually an alt-tab, so it should not turn the verdict to
   "warning" on its own; the warning is kept for when the record proves the game
   was on screen.
+
+**One burst, then smooth play** (rules 2026.12.2). A run whose hitches (spikes
+of 100 ms or more) all fall within 60 s, followed by at least 2 minutes of
+play that would not be called stutter on its own, is not reported as stutter:
+the report gets a note naming the burst instead. Before the burst and after it
+together must have no hitch and fewer spikes a minute than the stutter limit;
+the 1% low is judged on the part after the burst only, because the part before
+can be a menu or loading screen at a steady lower frame rate. 2 s either side
+of the burst are left out. Why: a level, round or mission loading in does this
+once, and the owner labelled two such GTA V runs smooth (a mission start, 5
+hitches within one second; a golf round loading, 8 hitches in 32 s; each
+followed by smooth play). The limits were chosen with those two runs and the
+two real stutter runs (hitches spread over 4.5 minutes) in view, so they agree
+with the labels by construction; the next captures are the test. Settings:
+`Thresholds.burst_max_span_s`, `burst_min_after_s`, `burst_pad_s`.
 - Gap times and "frames start / stop at" are given on the capture clock, and
   the frame-time chart is shifted onto the same clock as the sensor charts.
 

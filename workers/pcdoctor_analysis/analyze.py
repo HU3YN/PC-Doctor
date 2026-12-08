@@ -99,7 +99,7 @@ def analyze_run(run: RunData, thresholds: Thresholds | None = None) -> AnalysisR
     findings, checks, errors = run_rules(run, thresholds)
     notes = list(run.notes) + errors
 
-    from .rules.performance import frames_offset_s, idle_capture, long_gap_note
+    from .rules.performance import burst_note, frames_offset_s, idle_capture, long_gap_note
 
     frame_stats = None
     series: dict[str, Any] = {}
@@ -114,6 +114,9 @@ def analyze_run(run: RunData, thresholds: Thresholds | None = None) -> AnalysisR
         gap_note = long_gap_note(run, thresholds)
         if gap_note:
             notes.append(gap_note)
+        start_burst = burst_note(run, thresholds)
+        if start_burst:
+            notes.append(start_burst)
 
     idle = idle_capture(run, thresholds)
     if idle is not None:

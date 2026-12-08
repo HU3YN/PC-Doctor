@@ -81,6 +81,14 @@ class Thresholds:
     hitch_ms: float = 100.0  # a spike this long is a hitch you clearly feel
     stutter_spikes_per_min_warn: float = 4.0
     stutter_low_ratio_warn: float = 0.45  # 1% low below this share of the average
+    # One burst of hitches, then smooth play, is not a stuttering run: a level,
+    # round or mission loading in does that once (the owner's label for two
+    # GTA V runs, 2026-12-08). All hitches within this span...
+    burst_max_span_s: float = 60.0
+    # ...followed by at least this much smooth play, judged on its own...
+    burst_min_after_s: float = 120.0
+    # ...with this much either side of the burst left out of that judgement.
+    burst_pad_s: float = 2.0
     min_frames_for_stats: int = 300
     # A frame longer than this is a "long gap" (alt-tab, loading screen, pause
     # menu or a real freeze): reported on its own and left out of the stutter

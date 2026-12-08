@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from statistics import median
 from typing import Any
 
 from ..loader import RunData
 from ..model import Finding, Severity, Thresholds
-from ..presentmon import FrameStats, compute_frame_stats
+from ..presentmon import FrameData, FrameStats, compute_frame_stats, find_spikes
 from . import rule
 
 
@@ -212,6 +212,110 @@ def _stutters(stats: FrameStats, t: Thresholds) -> bool:
     return many_spikes or poor_lows
 
 
+@dataclass
+class Burst:
+    """All of a run's hitches in one short stretch, with smooth play after."""
+
+    start_s: float  # seconds into the capture of the first and last hitch
+    end_s: float
+    hitches: int
+    worst_ms: float
+    after_s: float  # seconds of play judged after it
+
+
+def _subset(data: FrameData, idx: list[int]) -> FrameData:
+    def pick(values: list[float] | None) -> list[float] | None:
+        return None if values is None else [values[i] for i in idx if i < len(values)]
+
+    return replace(
+        data,
+        frame_times_ms=[data.frame_times_ms[i] for i in idx],
+        elapsed_s=[data.elapsed_s[i] for i in idx],
+        gpu_busy_ms=pick(data.gpu_busy_ms),
+        cpu_busy_ms=pick(data.cpu_busy_ms),
+    )
+
+
+def one_burst(run: RunData, t: Thresholds) -> Burst | None:
+    """The run's hitches as one burst followed by smooth play, or None.
+
+    A burst: every hitch (a spike of ``hitch_ms`` or more) within
+    ``burst_max_span_s``. Smooth play after it: at least
+    ``burst_min_after_s`` of frames from ``burst_pad_s`` after the last hitch
+    that would not be called stutter on their own. Before the burst and after
+    it together: no hitch and fewer spikes a minute than the stutter limit. The
+    1% low is judged on the part after the burst only, because the part before
+    can be a menu or loading screen at a steady lower frame rate, which pulls
+    the 1% low down without being stutter. Long gaps are left out as in the
+    frame statistics.
+    """
+    data = run.frames
+    if data is None:
+        return None
+    keep = [i for i, v in enumerate(data.frame_times_ms) if v <= t.long_gap_ms]
+    if len(keep) < t.min_frames_for_stats or len(data.elapsed_s) < len(data.frame_times_ms):
+        return None
+    frames = _subset(data, keep)
+    ft, el = frames.frame_times_ms, frames.elapsed_s
+    hitches = [i for i in find_spikes(ft, t) if ft[i] >= t.hitch_ms]
+    if not hitches:
+        return None
+    first, last = el[hitches[0]], el[hitches[-1]]
+    if last - first > t.burst_max_span_s:
+        return None
+    after = [i for i in range(len(ft)) if el[i] > last + t.burst_pad_s]
+    before = [i for i in range(len(ft)) if el[i] < first - t.burst_pad_s]
+    after_frames = _subset(frames, after)
+    if after_frames.duration_s < t.burst_min_after_s:
+        return None
+    after_stats = compute_frame_stats(after_frames, t)
+    if not after_stats.enough_frames or _stutters(after_stats, t) or after_stats.hitch_count:
+        return None
+    rest = compute_frame_stats(_subset(frames, before + after), t)
+    if rest.hitch_count or rest.spikes_per_min >= t.stutter_spikes_per_min_warn:
+        return None
+    offset = frames_offset_s(run)
+    return Burst(
+        start_s=offset + first,
+        end_s=offset + last,
+        hitches=len(hitches),
+        worst_ms=max(ft[i] for i in hitches),
+        after_s=after_frames.duration_s,
+    )
+
+
+def _stutter_reported(run: RunData, stats: FrameStats, t: Thresholds) -> bool:
+    """Whether performance.stutter fires: stutter by the numbers, and not one
+    burst followed by smooth play."""
+    return stats.enough_frames and _stutters(stats, t) and one_burst(run, t) is None
+
+
+def burst_note(run: RunData, t: Thresholds) -> str | None:
+    """A note for the report when the run's hitches were one burst followed by
+    smooth play (and so not reported as stutter). None otherwise."""
+    if run.frames is None:
+        return None
+    stats = compute_frame_stats(run.frames, t)
+    if not stats.enough_frames or _stutter_reported(run, stats, t):
+        return None
+    burst = one_burst(run, t)
+    if burst is None:
+        return None
+    when = (
+        f"at {_clock(burst.start_s)}"
+        if _clock(burst.start_s) == _clock(burst.end_s)
+        else f"between {_clock(burst.start_s)} and {_clock(burst.end_s)}"
+    )
+    plural = "hitch" if burst.hitches == 1 else "hitches"
+    return (
+        f"One burst of {burst.hitches} {plural} of {t.hitch_ms:.0f} ms or more {when} "
+        f"(the worst {burst.worst_ms:.0f} ms), then {burst.after_s / 60:.1f} minutes with "
+        "none. A single burst like this usually comes as a level, round or mission loads "
+        "in, so it is not counted as stutter. If it comes back at the same spot every "
+        "time, or the game stutters elsewhere, capture again while it happens."
+    )
+
+
 _STUTTER_CHECKS = [
     "Look at the other findings first: full RAM or VRAM, overheating, a single RAM stick "
     "and a busy CPU all cause stutter.",
@@ -280,7 +384,9 @@ def _hitch_side_evidence(stats: FrameStats) -> dict[str, int]:
     "performance",
     "Frame-time stutter",
     "Uneven frame times: spikes, hitches, or 1% lows far below the average. "
-    "Gaps over 1 second are reported separately (see performance.long_freezes).",
+    "Gaps over 1 second are reported separately (see performance.long_freezes). "
+    "One burst of hitches within a minute, followed by at least two minutes of smooth "
+    "play, is a level or round loading in and is noted, not reported as stutter.",
     "a PresentMon capture",
 )
 def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
@@ -289,8 +395,8 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
     stats = compute_frame_stats(run.frames, t)
     if not stats.enough_frames:
         return None
-    if not _stutters(stats, t):
-        return []
+    if not _stutters(stats, t) or one_burst(run, t) is not None:
+        return []  # one burst then smooth play: burst_note says it
 
     parts = [
         f"Average {stats.avg_fps:.0f} FPS, but the slowest 1% of frames ran at "
@@ -382,7 +488,7 @@ def long_gap_note(run: RunData, t: Thresholds) -> str | None:
     gaps = _gaps(run, stats)
     if not gaps or any(g.where != "away" for g in gaps):
         return None
-    if stats.enough_frames and _stutters(stats, t):
+    if _stutter_reported(run, stats, t):
         return None  # the stutter finding already says it
     return " ".join(
         [
@@ -415,7 +521,7 @@ def long_freezes(run: RunData, t: Thresholds) -> list[Finding] | None:
     shown = on or unknown
     if not shown:
         return []  # no gaps, or every one was an alt-tab (see long_gap_note)
-    if not on and stats.enough_frames and _stutters(stats, t):
+    if not on and _stutter_reported(run, stats, t):
         return []  # performance.stutter already carries the gaps in its text
     parts = _gap_sentences(shown)
     if on and unknown:

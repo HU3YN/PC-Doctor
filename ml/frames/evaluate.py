@@ -126,12 +126,38 @@ def evaluate_synthetic(net, config: DataConfig, threshold: float, log=print) -> 
     return result
 
 
+def whole_run_stutter(flags: np.ndarray, durations_s: np.ndarray) -> bool:
+    """The model's call for a whole capture from its windows' calls (in order).
+
+    "Stutter" when any window is flagged, unless the flagged windows are one
+    burst: from the start of the first to the end of the last within the
+    analyzer's ``burst_max_span_s``, and at least ``burst_min_after_s`` of
+    windows after it, none flagged. That is the analyzer's rule
+    (performance.one_burst, rules 2026.12.2): a level, round or mission
+    loading in once does not make a run stutter (the owner's label for two
+    GTA V runs, 2026-12-08). Times are the windows' own frame times, with long
+    gaps already removed.
+    """
+    flagged = np.flatnonzero(flags)
+    if flagged.size == 0:
+        return False
+    durations_s = np.asarray(durations_s, dtype=np.float64)
+    starts = np.concatenate([[0.0], np.cumsum(durations_s)[:-1]])
+    first, last = int(flagged[0]), int(flagged[-1])
+    span_s = starts[last] + durations_s[last] - starts[first]
+    after_s = float(durations_s[last + 1 :].sum())
+    from pcdoctor_analysis.model import Thresholds
+
+    t = Thresholds()
+    return not (span_s <= t.burst_max_span_s and after_s >= t.burst_min_after_s)
+
+
 def evaluate_real(net, cases: list[Series], window: int, threshold: float, log=print) -> dict:
     """Real captures: per window (each inherits its case's label) and per case.
 
-    Per case is the fairer view: the model says "stutter" for a capture when
-    any of its windows does; the rule runs once on the whole capture, as the
-    analyzer does.
+    Per case is the fairer view: the model's call for a capture comes from its
+    windows (whole_run_stutter); the rule runs once on the whole capture, as
+    the analyzer does.
     """
     if not cases:
         log(
@@ -146,7 +172,8 @@ def evaluate_real(net, cases: list[Series], window: int, threshold: float, log=p
     case_labels, model_case, rule_case, rows = [], [], [], []
     for s in cases:
         mine = [i for i, sid in enumerate(windows.series_ids) if sid == s.series_id]
-        m = bool(model_win[mine].any()) if mine else False
+        seconds = windows.frames[mine].sum(axis=1) / 1000.0
+        m = whole_run_stutter(model_win[mine], seconds) if mine else False
         r = rule_verdict(s.frame_ms)
         case_labels.append(s.label)
         model_case.append(m)
