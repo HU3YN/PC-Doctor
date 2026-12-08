@@ -7,7 +7,7 @@ writes (SHA-256, verify command, bundled tools).
 
 ## What changed since 1.0.1
 
-Small fixes found by a code review; nothing new is collected.
+Small fixes, found by a code review and on the owner's PC; nothing new is collected.
 
 - **The "drew more frames" note is right in every case.** It no longer
   names a Windows process the collector never picks (dwm.exe, explorer.exe),
@@ -18,6 +18,12 @@ Small fixes found by a code review; nothing new is collected.
   or frames) and, when another program that could have been chosen drew more
   frames, which one (`more_frames_elsewhere`). The dashboard uses these.
 - **All other programs count** for that check, not only the 20 listed.
+- **Questions wait for your answer.** Keys pressed while the PC was being
+  read (an Enter, say) used to answer the next question at once, so the
+  temperature driver question could go by as a "no" before anything could be
+  typed (owner's PC, 2026-12-08). Each question now reads only what is typed
+  after it appears, and `collector.log` records how the driver question was
+  answered. With 1.0.1, `-InstallTemperatureDriver` skips the question.
 
 ## Tested on
 
