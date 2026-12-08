@@ -5,7 +5,8 @@ A small PyTorch 1-D CNN that reads a window of 512 frame times and says
 `performance.stutter` rule on the same windows, exported to ONNX, and timed.
 
 **Status: plumbing only.** It is trained and scored on synthetic data, and
-checked on one real labeled capture. That is not a measured accuracy. See
+checked on 5 real labeled captures (one game, one PC): 5 of 5 on whole runs.
+That is not a measured accuracy. See
 [Plumbing checks, not results](#plumbing-checks-not-results),
 [First real capture](#first-real-capture-one-case-not-an-accuracy-figure) and
 [Not verified](#not-verified).
@@ -285,11 +286,11 @@ modes are gone on this capture, nothing more.
 
 ## Not verified
 
-- **Three real labeled captures**, one game (GTA V) on one PC, labels from
-  the owner (`eval/cases/`; results in docs/results.md). That is a check, not
-  an accuracy for the model or the rule. The capped-blip change of 2026-12-01
-  was made from one of them, so it needs a new smooth capped capture to be
-  checked.
+- **Five real labeled captures**, one game (GTA V) on one PC, labels from
+  the owner (`eval/cases/`; results in docs/results.md): 5 of 5 on whole
+  runs. That is a check, not an accuracy for the model or the rule. The two
+  golf runs of 2026-12-07 were never used in tuning; the capped one is the
+  smooth capped capture the capped-blip change needed.
 - **GPU not tested.** The build machine has no GPU. The CUDA paths in
   `benchmark.py` (PyTorch `cuda`, ONNX Runtime `CUDAExecutionProvider`) have
   never run.
@@ -300,5 +301,6 @@ modes are gone on this capture, nothing more.
   different thread count or CPU can change the last decimals, and so the
   chosen epoch.
 - Whether the label definition matches what players actually feel as stutter
-  is an assumption. It copies the rule's thresholds, which are themselves
-  starting values (docs/rules.md).
+  is an assumption. It uses the rule's 2x and 8 ms thresholds (themselves
+  starting values, docs/rules.md) and adds the owner's 100 ms floor, which
+  the rule does not have.

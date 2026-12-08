@@ -4,7 +4,7 @@ The **capture part** of the PC Doctor collector, in Rust: frame times from
 PresentMon and sensor readings from LibreHardwareMonitor, written in the same
 run format as the PowerShell collector (`docs/run-format.md`), so the analyzer
 and the dashboard read it unchanged. It exists to find out whether a native
-collector disturbs a running game less than PowerShell does (plan Step 5.1).
+collector disturbs a running game less than PowerShell does (roadmap Phase 6).
 
 It does **not** replace `collector/`: it reads no specs, events or disk health.
 When LibreHardwareMonitor is not running it falls back to Windows' own
@@ -104,7 +104,10 @@ to that one session.
 Tested end to end in the build container: the binary followed a growing
 PresentMon file from the fixtures and streamed 900 frames and 10 sensor
 readings into a running API; the Live page showed the same average FPS as
-the analyzer. Not tested over HTTPS or from a real Windows PC.
+the analyzer. Not tested over HTTPS or from a real Windows PC. On
+GitHub's Windows runner (a VM) CI runs it with the real PresentMon (accepted;
+a copy with one byte changed is refused) and with Windows' counters as the
+sensor source.
 
 ## Comparing its overhead with the PowerShell collector
 

@@ -4,7 +4,7 @@ This file is the handoff between work sessions. To continue, start a session
 on this repository and say: "Read docs/plan.md and carry out 'Plan for the next
 session', starting at Step 0."
 
-## Start here (2026-11-30)
+## Start here (2026-12-08)
 
 - **Branches:** everything is on the default branch `claude/festive-cray-nw5hzp`
   (fast-forwarded whenever CI was green; the owner said "if it works, merge
@@ -14,11 +14,14 @@ session', starting at Step 0."
 - **Dashboard redesign: done 2026-12-01** (Step UI, following
   [design/ui-guidelines.md](design/ui-guidelines.md)). The owner has the
   before/after screenshots; their reaction decides any second pass.
-- **Waiting on the owner (desktop PC):** set the XG27ACDNG to 360 Hz; a GTA V
-  capture with the current default branch, answering y to the temperature
-  driver (Memory Integrity is on - the real test); later one capture from the
-  release zip itself. The collector-v1.0.0 release and private vulnerability
-  reporting are done (2026-12-01, Step 3).
+- **State:** nine real runs on the owner's PC (results.md), 5 real cases
+  (rules and model 5 of 5), collector-v1.0.0 and v1.0.1 published; the 360 Hz
+  setting, the temperature driver with Memory Integrity on and a capture from
+  the release zip are all done. A 165 FPS cap fixed GTA V's stutter.
+- **Waiting on the owner:** a label for the capped mission run of
+  2026-12-07; the collector-v1.0.2 tag (code review fixes, merged); optionally
+  `gh attestation verify` on their PC, the old first-run zip, and removing the
+  PostgreSQL 16 volume after a Docker start.
 - **Working style the owner asked for:** use helper agents for the simpler,
   separable tasks (each in its own files, told not to commit), do the harder
   or security-sensitive parts yourself, test and commit each piece, push, read
@@ -336,16 +339,14 @@ flying).
   setting. Still untried there: anti-cheat games with the driver, and
   where the stutter starts between a 60 fps cap and uncapped (~176 fps).
   The owner's PC is not offered to cloud sessions; runs come as zips.
-- The release zip itself has never run on a real PC (both real runs used a
-  git copy), and no `collector-v*` tag has been pushed (the release
-  workflow passed a manual dry run on 2026-11-24).
+- Runs 6 to 9 used the release zips (1.0.0, then 1.0.1).
 - PCDoctor.cmd's elevation line never runs in CI (the runner is already
   administrator): check once on a normal PC.
 - The first real run's findings (disk retry on "Disk 3", 0x9F blue screen,
   25 October) fit the owner's answers (USB-C drive, crash at shutdown) but
   the owner has not re-attached that zip to make it a labelled case.
-- The LED model needs real photos; the frame-time model needs more real
-  cases than the one so far.
+- The LED model needs real photos; the frame-time model needs real cases
+  from more games and PCs than the 5 so far (all GTA V on one PC).
 - PostgreSQL 19 (Dependabot #21, done 2026-12-01 at the owner's word): new
   volume `pgdata19`; `db-upgrade` (Compose) and the `upgrade-from-16`
   container (k8s) copy a PostgreSQL 16 database across once, in one
@@ -495,10 +496,10 @@ for load at the start. Left:
 The 165 FPS run of 2026-12-02 kept Chrome's frames, not GTA V's: Chrome was
 open under the game and on the second monitor, redrawing at that screen's
 refresh rate (fixed in b1216d1; the 1.0.0 release zip does not have it).
-Same route, same settings apart from the cap, both from the 1.0.0 zip with
-the game named:
+Same route, same settings apart from the cap. In the end both ran from the
+1.0.1 zip without `-Process`, and it kept GTA5.exe:
 
-    .\PCDoctor.cmd -Mode Capture -Process GTA5.exe
+    .\PCDoctor.cmd -Mode Capture
 
 1. GTA V capped at 165 FPS in the NVIDIA Control Panel.
 2. Uncapped (Max Frame Rate Off), the full test.
@@ -509,8 +510,8 @@ use, the restart brought it to 64-66%) on /compare, record them in
 results.md, and offer each as a case. If the uncapped run still hitches,
 lower GTA's CPU-heavy settings one per run (population density and variety,
 distance scaling, extended distance scaling, extended shadows distance, long
-shadows, high detail streaming while flying). A collector-v1.0.1 release
-with the fix would make `-Process` unnecessary; the tag needs the owner.
+shadows, high detail streaming while flying). collector-v1.0.1 (published
+2026-12-08) makes `-Process` unnecessary.
 
 Done the same evening: golf capped at 165 FPS had no hitch of 100 ms or
 more (golf uncapped: 64). The cap is the fix on this PC; GTA's CPU-heavy
@@ -560,7 +561,7 @@ waits for the owner's label.
 
 ## Rules for the project
 
-- **Read-only.** The collector never changes settings, installs drivers or runs fixes.
+- **Read-only, with one exception.** The collector never changes settings or runs fixes; a capture can install the temperature driver after a yes, and removes it afterwards.
 - **No personal data.** No file names, user names, serial numbers or browser data; no customer names anywhere.
 - **Never commit secrets.** Keys and tokens go in git-ignored `.env` files.
 - **Do not expose the app to the internet without HTTPS.**

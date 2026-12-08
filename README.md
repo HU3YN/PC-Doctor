@@ -9,9 +9,10 @@ problem in front of you.
 > diagnostics product, so pick another before publishing this widely.
 
 **Status:** all ten phases of the [roadmap](docs/roadmap.md) have working,
-tested code, but most of it has only run in CI and a cloud build container.
-Nothing has been tried on a real gaming PC, phone, Discord server or AWS
-account yet - [what is verified](docs/results.md) and
+tested code. The collector and the diagnosis have run nine times on the
+owner's gaming PC (GTA V, 2026-11-15 to 2026-12-07), and collector releases
+1.0.0 and 1.0.1 are published. The cloud parts, the bot, the phone flow and
+the sensor node have only run in CI - [what is verified](docs/results.md) and
 [what only you can test](docs/testing.md#what-only-the-owner-can-prove).
 
 ## How it works
@@ -195,6 +196,9 @@ them needs real, labeled faults ([fault-testing.md](docs/fault-testing.md)).
 The collector reads hardware and performance data only. It never reads a
 computer name, user name, serial number, file name or list of installed
 programs - and CI fails if any of those shows up in real collector output.
+From collector 1.0.1 it also records the program file names (e.g.
+`chrome.exe`) of the other programs that drew to the screen during a
+capture, with their frame counts and GPU time.
 Details: [docs/privacy.md](docs/privacy.md).
 
 ## Layout
@@ -239,8 +243,8 @@ workflow (dependency audits, secret scan, fuzzing) that also runs weekly. See
 ## Where it is going
 
 The code for all ten phases exists; what is left is mostly real-world
-testing and measuring: a capture on a real gaming PC, a labeled set of real
-faults, real photos, real accounts and a real server. See
+testing and measuring: captures from other PCs and games, more labeled
+real faults, real photos, real accounts and a real server. See
 [docs/roadmap.md](docs/roadmap.md) and [docs/testing.md](docs/testing.md).
 
 ## License

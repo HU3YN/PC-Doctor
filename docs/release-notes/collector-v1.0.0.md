@@ -183,3 +183,7 @@ The zip contains third-party programs, unmodified. Licence texts are in
 
 Every file is pinned by SHA-256 in `Get-Tools.ps1` and
 `temperature-tools.json`, and the build fails if any differs.
+
+Update 2026-12-08: since this release, a capture from this zip ran on the
+owner's PC (2026-12-02), and nvidia-smi was used on the owner's RTX 5080
+(2026-12-01). See docs/results.md.

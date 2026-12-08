@@ -37,3 +37,5 @@ the collector does, changes and never collects.
   runs.
 - Not yet on a real PC: the first capture from this zip on the owner's PC is
   the check.
+- Update 2026-12-08: on the owner's PC (2026-12-07) three captures from this
+  zip kept GTA5.exe without `-Process`.
