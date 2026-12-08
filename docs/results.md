@@ -362,6 +362,13 @@ names their times ("1:23 and 3:23"). Real cases: rules 8 of 8,
 model 8 of 8. Chosen with these cases in view: agreement with the labels,
 not a test.
 
+**The 1.0.4 release** (the wait says what to do and shows the time left):
+tagged by the owner at bc2db60 on 2026-12-08, released by the workflow.
+Rebuilt from the tag with `collector_build.py`, the zip is byte-identical to
+the published one (SHA-256
+`84d0c7aa9675c11d36bbef645282ff3de2f7575630f01f89a310597796b33cfc`, 31 files,
+collector version 1.0.4). Not yet run on the owner's PC.
+
 ### One burst, then smooth play (rules 2026.12.2, 2026-12-08)
 
 The owner's labels say a single burst as a round or mission loads in does not

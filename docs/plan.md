@@ -17,8 +17,8 @@ session', starting at Step 0."
 - **State:** eleven real runs on the owner's PC (results.md), 8 real cases
   (rules 8 of 8 and frame-time model 8 of 8, rules 2026.12.3: one burst then
   smooth play is a note; hitches at separate times are stutter however few),
-  collector-v1.0.0 to v1.0.3 published (1.0.3: waits for
-  the game in front, never picks a launcher; each zip rebuilt from its tag
+  collector-v1.0.0 to v1.0.4 published (1.0.3: waits for
+  the game in front, never picks a launcher; 1.0.4: clearer wait with a countdown; each zip rebuilt from its tag
   matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
   playing (tenth run).
@@ -35,8 +35,9 @@ session', starting at Step 0."
      first frame came when it was brought to the front), so the wait said
      "nothing running" and the owner pressed
      Enter. Collector 1.0.4 (clearer words, time left, log of how the wait
-     ended) is on branch claude/collector-104-wait-wording; after CI it needs
-     the owner's tag (by commit hash) and one more test capture.
+     ended) is released (tag on bc2db60; zip rebuilt from the tag matches,
+     results.md). Open: `gh attestation verify` on 1.0.4, and a test capture
+     with it (switch to the game during the countdown).
      Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag
