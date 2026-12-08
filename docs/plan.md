@@ -43,9 +43,9 @@ session', starting at Step 0."
      as "not in front"; a game whose window belongs to another process (a
      browser game, a Store app) never counted as in front. The same review
      led to rules 2026.12.4 (spans in play time, no note for a run that was
-     not stutter anyway). Not fixed, noted: the model's whole-run call works
-     on ~3 s windows and drops the frames after the last full window, so near
-     the 120 s limit it can differ from the rules. Open: the 1.0.5 tag, its
+     not stutter anyway). The model's whole-run call now counts the frames
+     after its last full window as time after a burst, like the rules; it
+     still judges ~3 s windows, so its burst span can differ by a window. Open: the 1.0.5 tag, its
      attestation, and a test capture (switch to the game during the countdown).
      Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a

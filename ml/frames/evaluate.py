@@ -27,7 +27,14 @@ from pathlib import Path
 import numpy as np
 
 import model as frame_model
-from dataset import DEFAULT_CASES_DIR, DataConfig, Series, load_real_cases, to_windows
+from dataset import (
+    DEFAULT_CASES_DIR,
+    DataConfig,
+    Series,
+    drop_long_gaps,
+    load_real_cases,
+    to_windows,
+)
 from metrics import describe, score
 
 HERE = Path(__file__).resolve().parent
@@ -126,7 +133,7 @@ def evaluate_synthetic(net, config: DataConfig, threshold: float, log=print) -> 
     return result
 
 
-def whole_run_stutter(flags: np.ndarray, durations_s: np.ndarray) -> bool:
+def whole_run_stutter(flags: np.ndarray, durations_s: np.ndarray, tail_s: float = 0.0) -> bool:
     """The model's call for a whole capture from its windows' calls (in order).
 
     "Stutter" when any window is flagged, unless the flagged windows are one
@@ -136,7 +143,9 @@ def whole_run_stutter(flags: np.ndarray, durations_s: np.ndarray) -> bool:
     (performance.one_burst, rules 2026.12.2): a level, round or mission
     loading in once does not make a run stutter (the owner's label for two
     GTA V runs, 2026-12-08). Times are the windows' own frame times, with long
-    gaps already removed.
+    gaps already removed. ``tail_s``: seconds of play after the last full
+    window (the frames ``to_windows`` drops), counted in the time after the
+    burst as the analyzer counts them (code review, 2026-12-08).
     """
     flagged = np.flatnonzero(flags)
     if flagged.size == 0:
@@ -145,7 +154,7 @@ def whole_run_stutter(flags: np.ndarray, durations_s: np.ndarray) -> bool:
     starts = np.concatenate([[0.0], np.cumsum(durations_s)[:-1]])
     first, last = int(flagged[0]), int(flagged[-1])
     span_s = starts[last] + durations_s[last] - starts[first]
-    after_s = float(durations_s[last + 1 :].sum())
+    after_s = float(durations_s[last + 1 :].sum()) + max(0.0, float(tail_s))
     from pcdoctor_analysis.model import Thresholds
 
     t = Thresholds()
@@ -173,7 +182,9 @@ def evaluate_real(net, cases: list[Series], window: int, threshold: float, log=p
     for s in cases:
         mine = [i for i, sid in enumerate(windows.series_ids) if sid == s.series_id]
         seconds = windows.frames[mine].sum(axis=1) / 1000.0
-        m = whole_run_stutter(model_win[mine], seconds) if mine else False
+        played_s = float(drop_long_gaps(s.frame_ms)[0].sum()) / 1000.0
+        tail_s = played_s - float(seconds.sum())
+        m = whole_run_stutter(model_win[mine], seconds, tail_s) if mine else False
         r = rule_verdict(s.frame_ms)
         case_labels.append(s.label)
         model_case.append(m)

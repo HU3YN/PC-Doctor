@@ -53,3 +53,11 @@ def test_the_limits_are_inclusive():
     assert whole_run_stutter(flags, seconds) is True
     flags, seconds = calls([0], windows=40)
     assert whole_run_stutter(flags, seconds) is True
+
+
+def test_frames_after_the_last_window_count_as_time_after_the_burst():
+    # 39 windows of 3 s after the burst = 117 s; the 3 s of frames that did not
+    # fill a window bring it to 120 s, as the analyzer counts them.
+    flags, seconds = calls([0], windows=40)
+    assert whole_run_stutter(flags, seconds, tail_s=3.0) is False
+    assert whole_run_stutter(flags, seconds, tail_s=2.9) is True
