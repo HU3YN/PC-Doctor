@@ -29,9 +29,10 @@ session', starting at Step 0."
      SocialClubHelper.exe) is the other half of the owner's "go with both":
      released 2026-12-08 (item 2), not yet run on the owner's PC.
   2. Collector 1.0.3 is released (tag on d18750e, 2026-12-08; the zip rebuilt
-     from the tag is byte-identical, results.md). Open: `gh attestation
-     verify` on the owner's PC, and a capture with it started from the
-     command line (it should wait until GTA V is in front).
+     from the tag is byte-identical, results.md; `gh attestation verify`
+     succeeded on the owner's PC). Open: a capture with it started from the
+     command line (it should wait until GTA V is in front). The release zip
+     holds everything in a PCDoctor-collector folder.
      Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag
