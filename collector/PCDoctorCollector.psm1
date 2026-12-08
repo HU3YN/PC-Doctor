@@ -99,6 +99,19 @@ function Protect-PCDoctorText {
     return $clean
 }
 
+function Read-PCDoctorAnswer {
+    # Read-Host, but only what is typed after the question appears. Keys
+    # pressed earlier (an Enter while the PC was being read) wait in the
+    # console's input buffer and would otherwise answer at once - an empty
+    # answer, so "no" (owner's PC, 2026-12-08: the driver question went by
+    # before anything could be typed).
+    param([string]$Prompt)
+    try { $Host.UI.RawUI.FlushInputBuffer() } catch {
+        try { while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) } } catch { }
+    }
+    return [string](Read-Host $Prompt)
+}
+
 function Write-PCDoctorJson {
     # UTF-8 without a byte-order mark, the same on PowerShell 5.1 and 7.
     param($Object, [string]$Path)

@@ -593,6 +593,21 @@ Describe 'game_foreground' {
     }
 }
 
+Describe 'Read-PCDoctorAnswer' {
+    It 'returns what Read-Host returns, as a string, and does not fail without a console' {
+        Mock -ModuleName PCDoctorCollector Read-Host { 'y' }
+        Read-PCDoctorAnswer -Prompt 'Install it?' | Should -Be 'y'
+        Mock -ModuleName PCDoctorCollector Read-Host { $null }
+        Read-PCDoctorAnswer -Prompt 'Install it?' | Should -Be ''
+    }
+
+    It 'is what every question in the collector uses' {
+        $script = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Collect-PCDoctor.ps1') -Raw
+        $script | Should -Not -Match 'Read-Host'
+        ([regex]::Matches($script, 'Read-PCDoctorAnswer')).Count | Should -Be 4
+    }
+}
+
 Describe 'Select-PCDoctorPresentMonRows' {
     BeforeAll {
         $script:Csv = Join-Path $TestDrive 'raw.csv'

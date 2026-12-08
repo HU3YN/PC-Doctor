@@ -148,10 +148,10 @@ if (-not $Mode) {
     if ($interactive) {
         Write-Host '  1) Quick health check   - about 20 seconds: specs, crash and hardware events, disk health'
         Write-Host '  2) Performance capture  - 5 minutes while a game or stress test runs: adds frame times and sensors'
-        $choice = Read-Host '  Choose 1 or 2 [1]'
+        $choice = Read-PCDoctorAnswer -Prompt '  Choose 1 or 2 [1]'
         if ($choice.Trim() -eq '2') { $Mode = 'Capture' } else { $Mode = 'Quick' }
         if (-not $Label) {
-            $Label = Read-Host '  Label for this run - optional, never a customer name (Enter to skip)'
+            $Label = Read-PCDoctorAnswer -Prompt '  Label for this run - optional, never a customer name (Enter to skip)'
         }
         Write-Host ''
     } else {
@@ -286,8 +286,9 @@ if ($Mode -eq 'Capture') {
                     Write-Host '  CPU temperature: Windows does not give it to programs. PC Doctor can install a' -ForegroundColor Cyan
                     Write-Host '  hardware-monitoring driver (PawnIO, signed through Microsoft) for this capture' -ForegroundColor Cyan
                     Write-Host '  and remove it when the capture ends. Close games with anti-cheat first.' -ForegroundColor Cyan
-                    $answer = Read-Host '  Install it for this capture? [y/N]'
+                    $answer = Read-PCDoctorAnswer -Prompt '  Install it for this capture? [y/N]'
                     $useDriver = ([string]$answer).Trim() -match '^(y|yes)$'
+                    $log.Add('Temperature driver question: answered ' + $(if ($useDriver) { 'yes' } elseif (([string]$answer).Trim()) { 'no' } else { 'with Enter only (no)' }))
                     if (-not $useDriver) { $noTemperatureReason = 'the temperature driver was not allowed' }
                 } else {
                     $noTemperatureReason = 'the temperature driver is only installed when you say yes (or with -InstallTemperatureDriver)'
@@ -301,7 +302,7 @@ if ($Mode -eq 'Capture') {
                     $useDriver = $true
                 } elseif ($interactive) {
                     $temperatureDriver.asked = $true
-                    $answer = Read-Host '  PawnIO is already installed. Download the files PC Doctor needs to read CPU temperature through it (about 5 MB, every file checked)? [y/N]'
+                    $answer = Read-PCDoctorAnswer -Prompt '  PawnIO is already installed. Download the files PC Doctor needs to read CPU temperature through it (about 5 MB, every file checked)? [y/N]'
                     $useDriver = ([string]$answer).Trim() -match '^(y|yes)$'
                     if (-not $useDriver) { $noTemperatureReason = 'the reader files were not downloaded' }
                 } else {
