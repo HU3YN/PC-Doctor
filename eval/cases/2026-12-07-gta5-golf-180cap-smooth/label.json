@@ -1,0 +1,13 @@
+{
+  "expected": [],
+  "must_not": [
+    "performance.stutter",
+    "display.refresh_below_max"
+  ],
+  "description": "Owner's PC, GTA V golf, capped at 180 FPS in the NVIDIA Control Panel, collector 1.0.1. Owner (2026-12-08): the hitches at the start came while they were still at the command line, before playing; the round was not noticeable, 'somewhat smooth', 'a little rougher than the 165 but no crazy drop'. All 8 frames of 100 ms or more are in the first 53 s; three alt-tabs in the round.",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V golf, capped at 180 FPS in the NVIDIA Control Panel, collector 1.0.1. Owner (2026-12-08): the hitches at the start came while they were still at the command line, before playing; the round was not noticeable, 'somewhat smooth', 'a little rougher than the 165 but no crazy drop'. All 8 frames of 100 ms or more are in the first 53 s; three alt-tabs in the round.",
+  "source": "owner-pc",
+  "added": "2026-12-08",
+  "run_zip_sha256": "e4e96f8b50f0a697727f152342da72f9c47433430425ede7d54565a0d32d5e2c"
+}

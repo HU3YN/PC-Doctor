@@ -269,6 +269,45 @@ drops under 100 ms needs the zip (sent to the earlier session; not in the
 repo). The analyzer's "Stutter" for the whole run comes from the time before
 play.
 
+The zip, sent again (SHA-256 `e4e96f8b...16724acd`), measured from 60 s in
+(after the start) against the 165 FPS golf run over the same stretch. GTA5.exe
+frames only, `MsBetweenPresents`, gaps over 1 s (alt-tabs) left out as the
+analyzer does; script in the session's scratchpad, not in the repo:
+
+| Golf, from 60 s | 180 FPS cap | 165 FPS cap |
+|---|---|---|
+| Frames, seconds | 41,761 in 232 s | 39,598 in 240 s |
+| Median frame | 5.55 ms (180 FPS) | 6.05 ms (165 FPS) |
+| 99th / 99.9th percentile frame | 6.42 / 7.61 ms | 6.82 / 7.89 ms |
+| Worst frame | 18.4 ms | 12.4 ms |
+| Frames of 1.5x the median or more | 25 (6.5 a minute) | 21 (5.3 a minute) |
+| Frames of 10 ms or more | 9 | 8 |
+| Frames of 16.7 ms or more | 2 | 0 |
+| Frames of 25 ms or more | 0 | 0 |
+
+In the round the two caps measure almost the same; 180 has two frames of
+16.7-18.4 ms that 165 does not. That is too small a difference to say the
+frames explain "a little rougher"; the alt-tabs (three, in the 180 round
+only) or the start may be what was remembered. Not settled.
+
+Made the case `eval/cases/2026-12-07-gta5-golf-180cap-smooth` (`must_not`
+stutter, the owner's label for the round). Rules 2026.12.1: the case fails
+(performance.stutter reported, from the start), 6 of 7 real cases right. The
+frame-time model (retrained with the defaults, 45 s wall in a 4 vCPU cloud
+container, CPU torch; synthetic 69 of 69 caught, 1 of 385 false alarms) also
+calls it stutter: 4 of 97 windows flagged, all in the first minute (worst
+frames 113, 241, 88 and 134 ms); 5 of 7 whole runs. Per window the rule flags
+those 4, the first window, and 4 in the round (windows holding 2x spikes
+under 100 ms). Both misses come from the time before play.
+
+**The earlier capture window (20:48:13),** closed by the owner but still
+recording until 20:53:33, sent with it: the collector (1.0.1) captured
+`SocialClubHelper.exe` (Rockstar's launcher helper: 55,363 frames, 11.3 s of
+GPU time) and not GTA5.exe (13,507 frames, 6.4 s), the game was never in
+front (0 of 300 samples), and CPU temperature was off (the driver question
+answered "no" by keys pressed earlier). Not a game run and not a case. 1.0.2
+picks by GPU time the same way, so it would pick the helper too here.
+
 **The 1.0.2 release:** the first tag (2026-12-07, 20:43) was pushed before
 the 1.0.2 changes reached the default branch and pointed at 0389d4c, which
 still says 1.0.1; the release job stopped at "The tag matches the collector's
@@ -417,10 +456,10 @@ compared with, and must never be quoted as accuracy or speed.
 | Measure | Value | Context (set, size, machine, date) |
 |---|---|---|
 | Real users / runs uploaded per week | | `GET /api/stats` -> `runs_by_week` |
-| Diagnosis accuracy on the labeled fault set | 6 of 6 real cases right (2026-12-08, rules 2026.12.1): each case's expected findings present and its `must_not` findings absent. Frame-time model, whole runs: 5 of 6 - it calls the capped mission run stutter (one flagged window, the mission-start hitch) where the owner says smooth | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Six GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
+| Diagnosis accuracy on the labeled fault set | 6 of 7 real cases right (2026-12-08, rules 2026.12.1): each case's expected findings present and its `must_not` findings absent. The miss: the 180 FPS golf run, stutter reported from hitches before play (the round was smooth, the owner's label). Frame-time model, whole runs: 5 of 7 - the same run and the capped mission run (one flagged window, the mission-start hitch) | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Seven GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
 | ... before / after each rule change | | |
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
-| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 6 of 6, model 5 of 6 (2026-12-08). Per window, smooth cases: model 1 of 255 false alarms (the mission-start hitch), rule 7 | `ml/frames/evaluate.py --real-only`; six GTA V captures from one PC, labels from the owner: not an accuracy figure |
+| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 6 of 7, model 5 of 7 (2026-12-08). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; seven GTA V captures from one PC, labels from the owner: not an accuracy figure |
 | Model speed on CPU and GPU, PyTorch and ONNX Runtime (Phase 8) | | `ml/frames/benchmark.py`; name the machine and batch size |
 | Collector overhead, Rust vs. PowerShell (Phase 6) | PowerShell: 0.15-0.37% of the CPU over seven 5-minute GTA V captures (2026-11-29 to 2026-12-07, with the temperature reader from the fifth run on); Rust: not yet | name the PC and game; `collector-rs/README.md` says how |
 | Streaming ingest rate and DuckDB query time (Phase 6) | | name the dataset size and machine |
