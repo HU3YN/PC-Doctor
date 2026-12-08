@@ -2,7 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { CaptureFacts as Facts } from "../api";
-import { CaptureFacts } from "./CaptureFacts";
+import { readFileSync } from "node:fs";
+
+import { CaptureFacts, SHELL_PROCESSES } from "./CaptureFacts";
 
 const full: Facts = {
   displays: [
@@ -102,6 +104,57 @@ describe("CaptureFacts", () => {
     expect(screen.getByText("Other programs drawing (2), their frames removed")).toBeInTheDocument();
     expect(screen.getByText("chrome.exe - 107,982 frames, 24.8 s of GPU time")).toBeInTheDocument();
     expect(screen.getByText("Discord.exe - 900 frames")).toBeInTheDocument();
+  });
+
+  it("knows the same Windows shell processes as the collector", () => {
+    // vitest runs from web/; the collector is beside it.
+    const psm1 = readFileSync("../collector/PCDoctorCollector.psm1", "utf8");
+    // The list runs to the ")" on a line of its own (a comment inside has one too).
+    const block = /\$script:ShellProcesses = @\(([\s\S]*?)\n\)/.exec(psm1)?.[1] ?? "";
+    const code = block
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    const names = [...code.matchAll(/'([^']+)'/g)].map((m) => (m[1] ?? "").toLowerCase()).sort();
+    expect(names.length).toBeGreaterThan(10);
+    expect([...SHELL_PROCESSES].sort()).toEqual(names);
+  });
+
+  it("never names a Windows shell process, and trusts the collector's own pick reason", () => {
+    const { rerender } = render(
+      <CaptureFacts
+        facts={{ frames_from: { program: "Game.exe", frames: 100, other_programs: [{ name: "dwm.exe", frames: 900 }] } }}
+      />,
+    );
+    expect(screen.queryByRole("note")).toBeNull();
+    rerender(
+      <CaptureFacts
+        facts={{
+          frames_from: {
+            program: "Game.exe",
+            frames: 100,
+            picked_by: "frames",
+            other_programs: [{ name: "chrome.exe", frames: 900 }],
+            more_frames_elsewhere: { name: "chrome.exe", frames: 900 },
+          },
+        }}
+      />,
+    );
+    expect(screen.queryByRole("note")).toBeNull();
+    rerender(
+      <CaptureFacts
+        facts={{
+          frames_from: {
+            program: "Game.exe",
+            frames: 100,
+            picked_by: "gpu_time",
+            other_programs: [],
+            more_frames_elsewhere: { name: "Other22.exe", frames: 400 },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByRole("note")).toHaveTextContent("Other22.exe drew more frames.");
   });
 
   it("shows no warning when the kept program drew the most frames, and no list for old runs", () => {

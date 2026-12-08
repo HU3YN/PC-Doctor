@@ -54,6 +54,12 @@ means the same as `null`.
   kept program is the one
   with the most GPU time, not the most frames (a capped game draws fewer
   frames than a browser on a 360 Hz screen).
+- `manifest.json` `capture.presentmon.picked_by` and
+  `capture.presentmon.more_frames_elsewhere` (added 2026-12-08, collector
+  1.0.2): how the kept program was chosen - `named` (`-Process`), `gpu_time`
+  or `frames` (no GPU time was recorded) - and, when a program that could
+  have been chosen (never a Windows shell process) drew more frames than the
+  kept one, its `name` and `frames`; otherwise `null`.
 - `manifest.json` `capture.temperature_driver` (added 2026-11-24): present
   when the collector considered the temperature driver (PawnIO). `name`
   (`PawnIO`), `version`, `already_installed` (it was on the PC before the

@@ -183,6 +183,10 @@ export interface CaptureFacts {
     other_processes_removed?: number | null;
     /** Collector 1.0.1 and later; null for older runs. */
     other_programs?: OtherProgram[] | null;
+    /** Collector 1.0.2 and later: how the program was chosen. */
+    picked_by?: "named" | "gpu_time" | "frames" | string | null;
+    /** Collector 1.0.2 and later: a candidate that drew more frames than the one kept. */
+    more_frames_elsewhere?: { name?: string | null; frames?: number | null } | null;
   };
 }
 

@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.1'
+$script:CollectorVersion = '1.0.2'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -1928,9 +1928,11 @@ function Get-PCDoctorPresentMonArguments {
 
 function Select-PCDoctorPresentMonRows {
     # PresentMon records every program that draws to the screen. Keep only the
-    # one being tested - the named process, or the busiest one that is not part
-    # of the Windows shell - so the names of other running programs never leave
-    # the PC. Returns what was kept.
+    # frame rows of the one being tested - the named process, or the busiest
+    # one that is not part of the Windows shell. The other programs' rows are
+    # deleted; from 1.0.1 their names, frame counts and GPU time are kept in
+    # other_programs (docs/privacy.md). Returns what was kept, and picked_by:
+    # 'named', 'gpu_time' or 'frames'.
     # "Busiest" is the most GPU time (the sum of MsGPUBusy, or GPUBusy /
     # msGPUActive in other layouts), not the most frames: a game capped at
     # 165 FPS draws fewer frames than a browser redrawing at a 360 Hz
@@ -1945,7 +1947,8 @@ function Select-PCDoctorPresentMonRows {
     # and GPU time - so a wrong pick shows at once (docs/privacy.md). The
     # removed programs' frame rows are still deleted.
     $result = [ordered]@{ application = $null; frames = 0; other_processes_removed = 0; process_ids = @()
-        gpu_busy_seconds = $null; other_programs = @(); most_frames_elsewhere = 0; most_frames_elsewhere_name = $null }
+        gpu_busy_seconds = $null; other_programs = @(); most_frames_elsewhere = 0; most_frames_elsewhere_name = $null
+        picked_by = $null }
     if (-not (Test-Path -LiteralPath $Path)) { return $result }
 
     $counts = @{}
@@ -1996,7 +1999,7 @@ function Select-PCDoctorPresentMonRows {
     if ($Process) {
         $wanted = $Process.Trim()
         foreach ($app in $counts.Keys) {
-            if ($app -ieq $wanted -or $app -ieq ($wanted + '.exe')) { $chosen = $app; break }
+            if ($app -ieq $wanted -or $app -ieq ($wanted + '.exe')) { $chosen = $app; $result.picked_by = 'named'; break }
         }
     }
     if (-not $chosen) {
@@ -2005,8 +2008,10 @@ function Select-PCDoctorPresentMonRows {
         $byGpu = @($pool | Where-Object { $gpuMs[$_] -gt 0 })
         if ($byGpu.Count -gt 0) {
             $chosen = $byGpu | Sort-Object { $gpuMs[$_] } -Descending | Select-Object -First 1
+            $result.picked_by = 'gpu_time'
         } else {
             $chosen = $pool | Sort-Object { $counts[$_] } -Descending | Select-Object -First 1
+            $result.picked_by = 'frames'
         }
     }
 
@@ -2050,7 +2055,11 @@ function Select-PCDoctorPresentMonRows {
             gpu_busy_seconds = $(if ($gpuMs[$_] -gt 0) { [math]::Round($gpuMs[$_] / 1000.0, 1) } else { $null })
         }
     })
-    foreach ($app in $others) {
+    # The program with the most frames among those that could have been
+    # picked: every other program, not only the 20 listed, and never the
+    # Windows shell (dwm.exe at a high refresh rate is not a candidate).
+    foreach ($app in $counts.Keys) {
+        if ($app -eq $chosen -or $script:ShellProcesses -contains $app.ToLowerInvariant()) { continue }
         if ($counts[$app] -gt $result.most_frames_elsewhere) {
             $result.most_frames_elsewhere = $counts[$app]
             $result.most_frames_elsewhere_name = Protect-PCDoctorText -Text $app -MaxLength 64

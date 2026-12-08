@@ -196,7 +196,13 @@ def capture_facts(path: Any) -> dict[str, Any]:
     if isinstance(presentmon, dict) and presentmon.get("used") is True:
         # Which program's frames were kept, and (collector 1.0.1 and later) the
         # programs whose frames were removed, so a wrong pick shows.
-        body = _subset(presentmon, ("frames", "gpu_busy_seconds", "other_processes_removed"))
+        body = _subset(
+            presentmon, ("frames", "gpu_busy_seconds", "other_processes_removed", "picked_by")
+        )
+        louder = presentmon.get("more_frames_elsewhere")
+        body["more_frames_elsewhere"] = (
+            _subset(louder, ("name", "frames")) if isinstance(louder, dict) else None
+        )
         target = capture.get("target_process")
         body["program"] = _scalar(target) if isinstance(target, str) else None
         others = presentmon.get("other_programs")

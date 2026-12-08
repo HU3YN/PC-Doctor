@@ -55,11 +55,27 @@ function programText(name?: string | null, frames?: number | null, gpu?: number 
   return `${name || "unknown program"}${parts.length ? ` - ${parts.join(", ")}` : ""}`;
 }
 
-/** The other program that drew more frames than the kept one, if any. */
+// Windows' own processes, which the collector never picks: the same list as
+// $script:ShellProcesses in collector/PCDoctorCollector.psm1 (keep them equal).
+export const SHELL_PROCESSES = new Set([
+  "dwm.exe", "explorer.exe", "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe",
+  "startmenuexperiencehost.exe", "textinputhost.exe", "applicationframehost.exe",
+  "systemsettings.exe", "lockapp.exe", "widgets.exe", "taskmgr.exe", "presentmon.exe",
+  "windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+]);
+
+/** A program that could have been picked and drew more frames than the kept
+ *  one, when the pick was made by GPU time; null otherwise. Collector 1.0.2
+ *  says so itself; for 1.0.1 runs it is worked out from the listed programs. */
 export function moreFramesElsewhere(from: FramesFrom): string | null {
+  if (from.picked_by != null) {
+    if (from.picked_by !== "gpu_time" || !from.more_frames_elsewhere) return null;
+    return from.more_frames_elsewhere.name || "Another program";
+  }
   const kept = from.frames ?? 0;
   let best: { name?: string | null; frames?: number | null } | null = null;
   for (const other of from.other_programs ?? []) {
+    if (other.name && SHELL_PROCESSES.has(other.name.toLowerCase())) continue;
     if ((other.frames ?? 0) > kept && (other.frames ?? 0) > (best?.frames ?? 0)) best = other;
   }
   return best ? best.name || "Another program" : null;

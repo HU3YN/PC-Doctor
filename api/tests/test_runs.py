@@ -292,6 +292,21 @@ def test_capture_facts_frames_from_names_the_kept_and_the_other_programs(client)
         "gpu_busy_seconds": 24.8,
     }
     assert len(body["other_programs"]) == 19  # the first 20 entries, "junk" dropped
+    assert body["picked_by"] is None and body["more_frames_elsewhere"] is None  # a 1.0.1 run
+    new = _facts_for(
+        client,
+        {
+            "target_process": "GTA5.exe",
+            "presentmon": {
+                "used": True,
+                "frames": 10,
+                "picked_by": "gpu_time",
+                "more_frames_elsewhere": {"name": "chrome.exe", "frames": 99, "x": 1},
+            },
+        },
+    )
+    assert new["frames_from"]["picked_by"] == "gpu_time"
+    assert new["frames_from"]["more_frames_elsewhere"] == {"name": "chrome.exe", "frames": 99}
     # A 1.0.0 run: no list. A run without frame times: no entry.
     old = _facts_for(client, {"target_process": "x.exe", "presentmon": {"used": True, "frames": 5}})
     assert old["frames_from"]["other_programs"] is None

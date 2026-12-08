@@ -643,6 +643,7 @@ Describe 'Select-PCDoctorPresentMonRows' {
         $result.most_frames_elsewhere | Should -Be 60
         # The removed programs: name, frames and GPU time, most GPU time first.
         $result.most_frames_elsewhere_name | Should -Be 'chrome.exe'
+        $result.picked_by | Should -Be 'gpu_time'
         $result.other_programs.Count | Should -Be 3
         $result.other_programs[0].name | Should -Be 'dwm.exe'
         $result.other_programs[1].name | Should -Be 'chrome.exe'
@@ -662,6 +663,30 @@ Describe 'Select-PCDoctorPresentMonRows' {
         Set-Content -LiteralPath $raw -Value $lines -Encoding ASCII
         $result = Select-PCDoctorPresentMonRows -Path $raw -Destination (Join-Path $TestDrive 'nogpu-kept.csv')
         $result.application | Should -Be 'Game.exe'
+        $result.picked_by | Should -Be 'frames'
+    }
+
+    It 'counts every candidate for most frames elsewhere, never the shell' {
+        # explorer.exe draws the most but can never be picked; Other22.exe has
+        # no GPU time, so it is not among the 20 listed, and still counts.
+        $raw = Join-Path $TestDrive 'many.csv'
+        $lines = @('Application,ProcessID,TimeInSeconds,MsBetweenPresents,MsGPUBusy')
+        1..10 | ForEach-Object { $lines += "Game.exe,20,$_,7.1,5.0" }
+        1..90 | ForEach-Object { $lines += "explorer.exe,30,$_,2.8,0.1" }
+        1..21 | ForEach-Object { $lines += "Helper$_.exe,$(100 + $_),1,2.8,0.2" }
+        1..40 | ForEach-Object { $lines += "Other22.exe,200,$_,2.8,NA" }
+        Set-Content -LiteralPath $raw -Value $lines -Encoding ASCII
+        $result = Select-PCDoctorPresentMonRows -Path $raw -Destination (Join-Path $TestDrive 'many-kept.csv')
+        $result.application | Should -Be 'Game.exe'
+        $result.other_programs.Count | Should -Be 20
+        ($result.other_programs | ForEach-Object { $_.name }) | Should -Not -Contain 'Other22.exe'
+        $result.most_frames_elsewhere_name | Should -Be 'Other22.exe'
+        $result.most_frames_elsewhere | Should -Be 40
+    }
+
+    It 'records a named pick' {
+        $result = Select-PCDoctorPresentMonRows -Path $script:Csv -Destination (Join-Path $TestDrive 'named2.csv') -Process 'Game.exe'
+        $result.picked_by | Should -Be 'named'
     }
 
     It 'reports nothing kept for a header-only file' {

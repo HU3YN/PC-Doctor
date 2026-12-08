@@ -68,10 +68,13 @@ the module.
   `Discord.exe`), how many frames it drew and how much GPU time it used, in
   `manifest.json` (`capture.presentmon.other_programs`). The owner decided
   this on 2026-12-02: a capped game lost to a browser on a second screen, and
-  the names show such a wrong pick at once. It names programs that had a
-  window drawing during the capture, nothing that only ran in the
-  background, and no window titles, pages or files. Collector 1.0.0 and
-  earlier keep only the count.
+  the names show such a wrong pick at once. It names the programs that
+  presented frames to the screen during the capture - windows, but also
+  overlays and helpers such as a launcher's overlay (`SocialClubHelper.exe`
+  on the owner's PC) - and nothing that never drew. No window titles, pages
+  or files. The names reach whoever can open the run on the dashboard,
+  including a private run link; they are not sent to the AI helper.
+  Collector 1.0.0 and earlier keep only the count.
   During a capture the collector also notes which program's window is in
   front, but stores only a yes/no per second for whether it was the game's
   (`game_foreground` in `sensors.csv`), never the other program's name.

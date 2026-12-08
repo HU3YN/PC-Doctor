@@ -551,7 +551,7 @@ if ($Mode -eq 'Capture') {
 
     $pmEnd = $null
     $pmInfo = [ordered]@{ used = $false; version = $pmVersion; file = $null; exit_code = $null; frames = 0; other_processes_removed = 0
-        gpu_busy_seconds = $null; other_programs = @() }
+        gpu_busy_seconds = $null; other_programs = @(); picked_by = $null; more_frames_elsewhere = $null }
     $targetProcess = $(if ($Process) { $Process } else { $null })
     $targetIds = @()
     if ($pmProcess) {
@@ -580,10 +580,14 @@ if ($Mode -eq 'Capture') {
                 $pmInfo.other_processes_removed = $kept.other_processes_removed
                 $pmInfo.gpu_busy_seconds = $kept.gpu_busy_seconds
                 $pmInfo.other_programs = @($kept.other_programs)
+                $pmInfo.picked_by = $kept.picked_by
+                if ($kept.most_frames_elsewhere -gt $kept.frames) {
+                    $pmInfo.more_frames_elsewhere = [ordered]@{ name = $kept.most_frames_elsewhere_name; frames = $kept.most_frames_elsewhere }
+                }
                 $targetProcess = $kept.application
                 $targetIds = @($kept.process_ids)
                 Write-Step ("Frame times: {0} frames from {1}" -f $kept.frames, $kept.application)
-                if (-not $Process -and $kept.most_frames_elsewhere -gt $kept.frames) {
+                if ($kept.picked_by -eq 'gpu_time' -and $kept.most_frames_elsewhere -gt $kept.frames) {
                     Write-Step ("  {0} drew more frames ({1}); {2} was kept because it used the GPU most. If that is not the game, run again with -Process game.exe." -f $kept.most_frames_elsewhere_name, $kept.most_frames_elsewhere, $kept.application)
                 }
             } else {

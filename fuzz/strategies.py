@@ -317,6 +317,12 @@ def _presentmon_info(draw: st.DrawFn, presentmon: dict) -> dict:
     if draw(st.booleans()):
         presentmon["gpu_busy_seconds"] = draw(_pct)
     if draw(st.booleans()):
+        presentmon["picked_by"] = draw(_text)
+    if draw(st.booleans()):
+        presentmon["more_frames_elsewhere"] = draw(
+            st.one_of(st.fixed_dictionaries({"name": _text, "frames": _count}), junk)
+        )
+    if draw(st.booleans()):
         presentmon["other_programs"] = draw(
             st.one_of(
                 st.lists(
