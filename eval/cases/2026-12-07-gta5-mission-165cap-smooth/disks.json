@@ -1,0 +1,93 @@
+{
+    "physical_disks":  [
+                           {
+                               "name":  "WD Blue SN580 2TB",
+                               "media_type":  "SSD",
+                               "bus_type":  "NVMe",
+                               "health_status":  "Healthy",
+                               "operational_status":  "OK",
+                               "size_bytes":  2000398934016,
+                               "firmware":  "281050WD",
+                               "reliability":  {
+                                                   "temperature_c":  35,
+                                                   "temperature_max_c":  84,
+                                                   "wear_pct":  0,
+                                                   "read_errors_total":  null,
+                                                   "read_errors_uncorrected":  null,
+                                                   "write_errors_total":  null,
+                                                   "write_errors_uncorrected":  null,
+                                                   "power_on_hours":  null,
+                                                   "start_stop_cycles":  null
+                                               },
+                               "number":  2
+                           },
+                           {
+                               "name":  "Samsung SSD 980 PRO 2TB",
+                               "media_type":  "SSD",
+                               "bus_type":  "NVMe",
+                               "health_status":  "Healthy",
+                               "operational_status":  "OK",
+                               "size_bytes":  2000398934016,
+                               "firmware":  "5B2QGXA7",
+                               "reliability":  {
+                                                   "temperature_c":  28,
+                                                   "temperature_max_c":  82,
+                                                   "wear_pct":  0,
+                                                   "read_errors_total":  null,
+                                                   "read_errors_uncorrected":  null,
+                                                   "write_errors_total":  null,
+                                                   "write_errors_uncorrected":  null,
+                                                   "power_on_hours":  null,
+                                                   "start_stop_cycles":  null
+                                               },
+                               "number":  1
+                           },
+                           {
+                               "name":  "Samsung SSD 970 EVO Plus 2TB",
+                               "media_type":  "SSD",
+                               "bus_type":  "NVMe",
+                               "health_status":  "Healthy",
+                               "operational_status":  "OK",
+                               "size_bytes":  2000398934016,
+                               "firmware":  "4B2QEXM7",
+                               "reliability":  {
+                                                   "temperature_c":  36,
+                                                   "temperature_max_c":  82,
+                                                   "wear_pct":  0,
+                                                   "read_errors_total":  null,
+                                                   "read_errors_uncorrected":  null,
+                                                   "write_errors_total":  null,
+                                                   "write_errors_uncorrected":  null,
+                                                   "power_on_hours":  null,
+                                                   "start_stop_cycles":  null
+                                               },
+                               "number":  0
+                           }
+                       ],
+    "volumes":  [
+                    {
+                        "drive_letter":  "D",
+                        "file_system":  "NTFS",
+                        "size_bytes":  1999385915392,
+                        "free_bytes":  1691603386368,
+                        "health_status":  "Healthy",
+                        "is_system":  false
+                    },
+                    {
+                        "drive_letter":  "E",
+                        "file_system":  "NTFS",
+                        "size_bytes":  2000381014016,
+                        "free_bytes":  2000211111936,
+                        "health_status":  "Healthy",
+                        "is_system":  false
+                    },
+                    {
+                        "drive_letter":  "C",
+                        "file_system":  "NTFS",
+                        "size_bytes":  1999343972352,
+                        "free_bytes":  420859793408,
+                        "health_status":  "Healthy",
+                        "is_system":  true
+                    }
+                ]
+}

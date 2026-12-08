@@ -18,8 +18,7 @@ session', starting at Step 0."
   (rules and model 5 of 5), collector-v1.0.0 and v1.0.1 published; the 360 Hz
   setting, the temperature driver with Memory Integrity on and a capture from
   the release zip are all done. A 165 FPS cap fixed GTA V's stutter.
-- **Waiting on the owner:** a label for the capped mission run of
-  2026-12-07; the collector-v1.0.2 tag (code review fixes, merged); optionally
+- **Waiting on the owner:** the collector-v1.0.2 tag (code review fixes, merged); optionally
   `gh attestation verify` on their PC, the old first-run zip, and removing the
   PostgreSQL 16 volume after a Docker start.
 - **Working style the owner asked for:** use helper agents for the simpler,
@@ -554,8 +553,13 @@ waits for the owner's label.
    example from full VRAM), which studies put in the noticeable range. It is
    right on all three real cases, and no real case shows it wrong. Revisit
    only with a real capture where it is.
-3. **Decided 2026-12-02:** the model keeps calling a capture "stutter" when
-   any window is flagged. With the 100 ms label one flagged window is one
+3. **Decided 2026-12-02, reopened 2026-12-08:** the model keeps calling a
+   capture "stutter" when any window is flagged. The owner labelled the
+   capped mission run smooth although it had one noticeable burst (5 frames of
+   200-236 ms in one second, at the mission start); the model flags that one
+   window and so gets 5 of 6 whole runs (rules 6 of 6). A per-capture rate
+   (e.g. two or more flagged windows, or bursts a minute) would fit the
+   owner's labels; decide with more cases, not by tuning to this one. With the 100 ms label one flagged window is one
    noticeable hitch, which is the owner's definition ("anything with a
    noticeable frame drop"). The rule's per-minute rate stays the rule's.
 

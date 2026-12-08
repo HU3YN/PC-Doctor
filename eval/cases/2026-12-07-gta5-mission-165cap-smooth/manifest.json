@@ -1,0 +1,94 @@
+{
+    "schema_version":  1,
+    "run_id":  "0affef81-b90f-4142-a579-736ba7ca7c61",
+    "collector":  {
+                      "name":  "pcdoctor-collector-ps",
+                      "version":  "1.0.1",
+                      "powershell":  "5.1.26100.9818"
+                  },
+    "started_at":  "2026-12-08T03:36:41Z",
+    "finished_at":  "2026-12-08T03:43:09Z",
+    "mode":  "capture",
+    "label":  "",
+    "capture":  {
+                    "requested_seconds":  300,
+                    "actual_seconds":  300,
+                    "target_process":  "GTA5.exe",
+                    "load_at_start":  {
+                                          "busy":  true,
+                                          "gpu_load_pct":  29,
+                                          "cpu_load_pct":  24.5,
+                                          "drawing_process":  "GTA5.exe",
+                                          "drawing_3d_pct":  34,
+                                          "waited_seconds":  0
+                                      },
+                    "presentmon":  {
+                                       "used":  true,
+                                       "version":  "2.6.0",
+                                       "file":  "presentmon.csv",
+                                       "exit_code":  0,
+                                       "frames":  49608,
+                                       "other_processes_removed":  2,
+                                       "gpu_busy_seconds":  125.1,
+                                       "other_programs":  [
+                                                              {
+                                                                  "name":  "SocialClubHelper.exe",
+                                                                  "frames":  7415,
+                                                                  "gpu_busy_seconds":  2.2
+                                                              },
+                                                              {
+                                                                  "name":  "dwm.exe",
+                                                                  "frames":  1,
+                                                                  "gpu_busy_seconds":  0
+                                                              }
+                                                          ]
+                                   },
+                    "foreground":  {
+                                       "samples_known":  300,
+                                       "samples_game_foreground":  300
+                                   },
+                    "temperature_driver":  {
+                                               "name":  "PawnIO",
+                                               "version":  "2.2.0.0",
+                                               "already_installed":  false,
+                                               "asked":  true,
+                                               "files_fetched":  false,
+                                               "installed_by_collector":  true,
+                                               "removed":  true
+                                           },
+                    "overhead":  {
+                                     "seconds":  300,
+                                     "logical_processors":  16,
+                                     "collector":  {
+                                                       "cpu_seconds":  4.61,
+                                                       "avg_core_pct":  1.54,
+                                                       "avg_total_pct":  0.1,
+                                                       "peak_working_set_mb":  252.3
+                                                   },
+                                     "presentmon":  {
+                                                        "cpu_seconds":  2.8,
+                                                        "avg_core_pct":  0.93,
+                                                        "avg_total_pct":  0.06,
+                                                        "peak_working_set_mb":  null
+                                                    },
+                                     "temperature_reader":  {
+                                                                "cpu_seconds":  8.41,
+                                                                "avg_core_pct":  2.8,
+                                                                "avg_total_pct":  0.18,
+                                                                "peak_working_set_mb":  168.13
+                                                            },
+                                     "total_avg_total_pct":  0.34
+                                 },
+                    "sensors":  {
+                                    "source":  "librehardwaremonitorlib",
+                                    "interval_seconds":  1,
+                                    "file":  "sensors.csv",
+                                    "samples":  300
+                                }
+                },
+    "event_window_days":  30,
+    "is_admin":  true,
+    "warnings":  [
+
+                 ]
+}

@@ -1,0 +1,13 @@
+{
+  "expected": [],
+  "must_not": [
+    "performance.stutter",
+    "display.refresh_below_max"
+  ],
+  "description": "Owner's PC, GTA V mission, capped at 165 FPS in the NVIDIA Control Panel, collector 1.0.1. Owner (2026-12-07/08): smooth; one noticeable stutter when the mission started (5 frames of 200-236 ms within one second), which the owner does not count as stutter for the run.",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V mission, capped at 165 FPS in the NVIDIA Control Panel, collector 1.0.1. Owner (2026-12-07/08): smooth; one noticeable stutter when the mission started (5 frames of 200-236 ms within one second), which the owner does not count as stutter for the run.",
+  "source": "owner-pc",
+  "added": "2026-12-08",
+  "run_zip_sha256": "7b79d042fe57d443f01e9b3d9086b22a29ea496864f35594138c73eb672b86cf"
+}
