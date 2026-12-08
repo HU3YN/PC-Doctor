@@ -234,6 +234,27 @@ jobs:
       # Kubernetes objects are checked against their schemas; the Traefik and
       # cert-manager ones have none here and are skipped. Not a real cluster.
       - run: ~/go/bin/kubeconform -summary -strict -ignore-missing-schemas deploy/k8s/*.yaml
+      # Dependabot updates the Compose images but not deploy/k8s, so a k8s
+      # image that is also in Compose must carry the same digest (it drifted
+      # once: postgres 16 and redis, found 2026-12-08).
+      - name: deploy/k8s images match docker-compose*.yml
+        run: |
+          python3 - <<'PY'
+          import glob, re, sys
+          pin = re.compile(r"image:\s*([^\s@]+)@(sha256:[0-9a-f]{64})")
+          compose = {}
+          for path in glob.glob("docker-compose*.yml"):
+              for image, digest in pin.findall(open(path).read()):
+                  compose.setdefault(image, set()).add(digest)
+          bad = 0
+          for path in sorted(glob.glob("deploy/k8s/*.yaml")):
+              for image, digest in pin.findall(open(path).read()):
+                  if image in compose and digest not in compose[image]:
+                      print(f"{path}: {image} is {digest[:19]}, Compose has {sorted(compose[image])}")
+                      bad += 1
+          print(f"{bad} mismatched image pins")
+          sys.exit(1 if bad else 0)
+          PY
 
   web:
     name: dashboard
