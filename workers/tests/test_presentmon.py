@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 
@@ -82,7 +83,51 @@ def test_missing_target_process_falls_back_with_a_note():
 def test_only_shell_processes_is_noted():
     data = parse_presentmon_csv(csv_text(DEFAULT_2X, rows_for("dwm.exe", 20)))
     assert data.application == "dwm.exe"
-    assert any("shell" in note for note in data.notes)
+    assert any("no game was presenting" in note for note in data.notes)
+
+
+def test_picks_by_gpu_time_not_frames_like_the_collector():
+    # 2026-12-02: a browser redrawing at 360 Hz drew twice the frames of GTA V
+    # capped at 165 FPS; the game kept the GPU far busier.
+    browser = rows_for("chrome.exe", 600, ft=2.8, extra="0.2,1.0,3.0")
+    game = rows_for("GTA5.exe", 300, ft=6.1, extra="3.1,2.0,7.0")
+    data = parse_presentmon_csv(csv_text(DEFAULT_2X, browser + game))
+    assert data.application == "GTA5.exe"
+
+
+def test_falls_back_to_frames_without_gpu_time():
+    rows = rows_for("chrome.exe", 60, extra="NA,1.0,3.0") + rows_for(
+        "game.exe", 200, extra="NA,1.0,3.0"
+    )
+    assert parse_presentmon_csv(csv_text(DEFAULT_2X, rows)).application == "game.exe"
+
+
+def test_never_picks_the_console_or_a_launcher():
+    # 2026-12-07 20:48: SocialClubHelper.exe out-drew GTA V while it loaded.
+    rows = (
+        rows_for("SocialClubHelper.exe", 500, extra="9.0,1.0,3.0")
+        + rows_for("WindowsTerminal.exe", 400, extra="9.0,1.0,3.0")
+        + rows_for("GTA5.exe", 100, extra="2.0,1.0,3.0")
+    )
+    assert parse_presentmon_csv(csv_text(DEFAULT_2X, rows)).application == "GTA5.exe"
+
+
+def test_lists_match_the_collectors():
+    from pathlib import Path
+
+    from pcdoctor_analysis.presentmon import LAUNCHER_PROCESSES, SHELL_PROCESSES
+
+    psm1 = (Path(__file__).resolve().parents[2] / "collector" / "PCDoctorCollector.psm1").read_text(
+        encoding="utf-8"
+    )
+
+    def names(variable: str) -> set[str]:
+        block = re.search(r"\$script:" + variable + r" = @\((.*?)\n\)", psm1, re.S)
+        assert block, variable
+        return set(re.findall(r"'([a-z0-9 ._-]+\.exe)'", block.group(1)))
+
+    assert names("ShellProcesses") == set(SHELL_PROCESSES)
+    assert names("LauncherProcesses") == set(LAUNCHER_PROCESSES)
 
 
 def test_uses_the_busiest_swap_chain_of_the_process():

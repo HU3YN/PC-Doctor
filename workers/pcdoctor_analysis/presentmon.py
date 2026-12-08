@@ -56,8 +56,35 @@ SHELL_PROCESSES = frozenset(
         "widgets.exe",
         "taskmgr.exe",
         "presentmon.exe",
+        # The console the collector runs in.
+        "windowsterminal.exe",
+        "openconsole.exe",
+        "conhost.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "pwsh.exe",
     }
 )
+# Game launchers and overlays: they draw, but are never the game. The same
+# lists as $script:ShellProcesses and $script:LauncherProcesses in
+# collector/PCDoctorCollector.psm1 (a test keeps them equal).
+LAUNCHER_PROCESSES = frozenset(
+    {
+        "socialclubhelper.exe",
+        "steam.exe",
+        "steamwebhelper.exe",
+        "epicgameslauncher.exe",
+        "epicwebhelper.exe",
+        "eadesktop.exe",
+        "battle.net.exe",
+        "upc.exe",
+        "galaxyclient.exe",
+        "discord.exe",
+        "nvidia overlay.exe",
+        "gamebar.exe",
+    }
+)
+NEVER_THE_GAME = SHELL_PROCESSES | LAUNCHER_PROCESSES
 
 LEVEL_SHIFT_FRAMES = 3
 MAX_ROWS = 2_000_000  # ~2.3 hours at 240 fps; a guard, not a real limit
@@ -202,11 +229,17 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
         )
 
     frames_per_app: Counter[str] = Counter()
+    gpu_ms_per_app: Counter[str] = Counter()
     for (app, _pid, _swap), rows in groups.items():
         frames_per_app[app] += len(rows)
+        if i_gpu is not None:
+            for row in rows:
+                ms = _to_float(row[i_gpu]) if i_gpu < len(row) else None
+                if ms is not None and 0 < ms < 10000:
+                    gpu_ms_per_app[app] += ms
 
     notes: list[str] = []
-    chosen_app = _choose_application(frames_per_app, target_process, notes)
+    chosen_app = _choose_application(frames_per_app, target_process, notes, gpu_ms_per_app)
 
     # Within the chosen process, use its busiest swap chain so frames from two
     # windows are never interleaved.
@@ -268,8 +301,18 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
 
 
 def _choose_application(
-    frames_per_app: Counter[str], target_process: str | None, notes: list[str]
+    frames_per_app: Counter[str],
+    target_process: str | None,
+    notes: list[str],
+    gpu_ms_per_app: Counter[str] | None = None,
 ) -> str:
+    """The program whose frames are judged: the named one, else the one that
+    kept the GPU busiest (summed GPU-busy time per frame) and is not the
+    Windows shell, the console or a game launcher; by frame count only when no
+    GPU time was recorded. The collector chooses the same way from 1.0.1 (a
+    browser redrawing at 360 Hz drew more frames than a game capped at 165
+    FPS, 2026-12-02), so this matters only for files that still hold several
+    programs (older collectors, captures made by hand)."""
     if target_process:
         wanted = target_process.strip().lower()
         for app in frames_per_app:
@@ -279,10 +322,16 @@ def _choose_application(
             f"The target process {target_process} is not in the capture; "
             "the busiest process was analysed instead."
         )
-    real = {a: n for a, n in frames_per_app.items() if a.lower() not in SHELL_PROCESSES}
+    real = {a: n for a, n in frames_per_app.items() if a.lower() not in NEVER_THE_GAME}
     pool = real or dict(frames_per_app)
     if not real:
-        notes.append("Only Windows shell processes were captured - no game was presenting.")
+        notes.append(
+            "Only Windows' own processes, the console or game launchers were captured - "
+            "no game was presenting."
+        )
+    gpu = gpu_ms_per_app or Counter()
+    if any(gpu[a] > 0 for a in pool):
+        return max(pool, key=lambda a: (gpu[a], pool[a]))
     return max(pool, key=lambda a: pool[a])
 
 
