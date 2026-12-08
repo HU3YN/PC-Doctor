@@ -355,6 +355,13 @@ agreement with the owner's labels, not a test of the rule; the next captures
 are the test. `python eval/run_eval.py --real-only` and
 `ml/frames/evaluate.py --real-only`, cloud container.
 
+**The 1.0.3 release** (wait for the game in front; launchers never the
+game): tagged by the owner at d18750e on 2026-12-08, released by the
+workflow. Rebuilt from the tag with `collector_build.py`, the zip is
+byte-identical to the published one (SHA-256
+`43d00ffb492491332abbe6fdb0e61614100db2f6a379f49c44278c8e4df5cca2`, 31 files,
+collector version 1.0.3). Not yet run on the owner's PC.
+
 ### Frame-time model on the first real capture (2026-11-30)
 
 The model in `ml/frames` (trained on synthetic data only: 600 series, 8

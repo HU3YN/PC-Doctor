@@ -16,9 +16,9 @@ session', starting at Step 0."
   before/after screenshots; their reaction decides any second pass.
 - **State:** ten real runs on the owner's PC (results.md), 7 real cases
   (rules 7 of 7 and frame-time model 7 of 7 since the one-burst rule,
-  rules 2026.12.2), collector-v1.0.0, v1.0.1 and
-  v1.0.2 published (1.0.2: questions that wait for the answer; its zip
-  rebuilt from the tag matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
+  rules 2026.12.2), collector-v1.0.0 to v1.0.3 published (1.0.3: waits for
+  the game in front, never picks a launcher; each zip rebuilt from its tag
+  matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
   playing (tenth run).
 - **Waiting on the owner:**
@@ -27,12 +27,11 @@ session', starting at Step 0."
      mission run (decision 3 below). Collector 1.0.3 (wait for the game in
      front and drawing; never pick a launcher helper such as
      SocialClubHelper.exe) is the other half of the owner's "go with both":
-     merged 2026-12-08 (item 2), not yet run on the owner's PC.
-  2. Collector 1.0.3 is merged (d18750e; CI green, 127 Pester tests on
-     Windows PowerShell 5.1 and 7) and waits for the owner's tag:
-     `git fetch origin`, `git tag -a collector-v1.0.3 d18750e -m "Collector 1.0.3"`,
-     `git push origin collector-v1.0.3`. Then rebuild the zip from the tag and
-     compare SHA-256, and `gh attestation verify` on the owner's PC.
+     released 2026-12-08 (item 2), not yet run on the owner's PC.
+  2. Collector 1.0.3 is released (tag on d18750e, 2026-12-08; the zip rebuilt
+     from the tag is byte-identical, results.md). Open: `gh attestation
+     verify` on the owner's PC, and a capture with it started from the
+     command line (it should wait until GTA V is in front).
      Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag
