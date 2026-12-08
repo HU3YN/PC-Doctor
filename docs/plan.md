@@ -14,13 +14,42 @@ session', starting at Step 0."
 - **Dashboard redesign: done 2026-12-01** (Step UI, following
   [design/ui-guidelines.md](design/ui-guidelines.md)). The owner has the
   before/after screenshots; their reaction decides any second pass.
-- **State:** nine real runs on the owner's PC (results.md), 5 real cases
-  (rules and model 5 of 5), collector-v1.0.0 and v1.0.1 published; the 360 Hz
-  setting, the temperature driver with Memory Integrity on and a capture from
-  the release zip are all done. A 165 FPS cap fixed GTA V's stutter.
-- **Waiting on the owner:** the collector-v1.0.2 tag (code review fixes, merged); optionally
-  `gh attestation verify` on their PC, the old first-run zip, and removing the
-  PostgreSQL 16 volume after a Docker start.
+- **State:** ten real runs on the owner's PC (results.md), 6 real cases
+  (rules 6 of 6, frame-time model 5 of 6), collector-v1.0.0 and v1.0.1
+  published, 1.0.2 merged (code review fixes, questions that wait for the
+  answer) and not yet tagged. A 165 FPS cap fixed GTA V's stutter (uncapped it
+  sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
+  playing (tenth run).
+- **Waiting on the owner:**
+  1. How the 180 FPS golf run felt, and whether its first 30 s was the round
+     loading; then whether to add it as a case (if "smooth", the rules fail it
+     because of the loading start - a reason to measure only from when the
+     game is really running).
+  2. The collector-v1.0.2 tag, from their PC-Doctor folder:
+     `git fetch origin`, `git tag -a collector-v1.0.2 origin/claude/festive-cray-nw5hzp -m "Collector 1.0.2"`,
+     `git push origin collector-v1.0.2`. This session cannot push tags (the
+     proxy refuses; creating the ref by API is blocked too). After the
+     release job, rebuild the zip from the tag and compare SHA-256 (as for
+     1.0.1, results.md).
+  3. Optional: `gh attestation verify` on their PC; the old first-run zip
+     (USB drive, 0x9F); removing the PostgreSQL 16 volume after a Docker start
+     (walk them through: `docker compose logs db-upgrade`, then
+     `docker volume rm <name>_pgdata`, never `_pgdata19`); a capture of another
+     game, capped and uncapped; a capture with a known fault on purpose;
+     the GPU benchmark on their RTX 5080; Rust vs PowerShell overhead.
+- **Owner's rules:** stutter = a noticeable frame drop, about 100 ms or more
+  (the model's label); a single burst at a mission start does not make a run
+  stutter (their label for the capped mission run). They want to learn: explain
+  as you go, plain English, show commands. They live in Pacific time and ask
+  for reminders (send_later); they send run zips here. The PC is not offered
+  to cloud sessions (Remote Control folders show as not available).
+- **How runs are handled:** unpack each upload into its own new folder in the
+  scratchpad with `python3 -I` (check names, sizes), grep for user and
+  computer names, `pcdoctor-analyze <dir>` and `pcdoctor-analyze compare`,
+  hitch timeline from presentmon.csv, sensors; record in results.md with
+  context; make a case with `eval/make_case.py` only with the owner's label;
+  score `eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`
+  (ml/frames/.venv, CPU torch from download.pytorch.org).
 - **Working style the owner asked for:** use helper agents for the simpler,
   separable tasks (each in its own files, told not to commit), do the harder
   or security-sensitive parts yourself, test and commit each piece, push, read

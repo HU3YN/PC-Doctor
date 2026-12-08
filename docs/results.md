@@ -235,6 +235,31 @@ owner: a first real test, not an accuracy figure.
 `collector_build.py`, the zip has the published SHA-256
 (`1f5fa319d54733fdd747924e8d59fb2f646b9c3ba27d0ba1fa0c766858d2b771`).
 
+### Tenth real run: GTA V golf capped at 180 FPS (2026-12-07, 20:51)
+
+Same PC and settings as the golf runs above, Max Frame Rate 180, collector
+1.0.1 with `-InstallTemperatureDriver` (the driver question had gone by as a
+"no" in an earlier attempt: keys pressed while the PC was read answered it;
+fixed in a29a9ff, collector 1.0.2). An earlier capture window that the owner
+closed was still recording: PresentMon stopped its "PCDoctor" session first.
+
+| Golf | Uncapped | 180 FPS cap | 165 FPS cap |
+|---|---|---|---|
+| Average FPS | 177.8 | 171.4 | 165.0 |
+| 1% low FPS | 27.4 | 52.7 | 137.0 |
+| Hitches of 100 ms or more | 64 | 8 | 0 |
+| Worst frame | 330 ms | 241 ms | 15.5 ms |
+| Analyzer | Stutter | Stutter | No faults |
+
+All 8 hitches came in the first 53 s: the first 20 s ran at 63-74 FPS
+(loading or a menu, by the look of it), a burst of 206-241 ms frames at
+27-28 s, one 134 ms frame at 53 s. The remaining four minutes held 180 FPS in
+every 10-second stretch but three (138, 125 and 154 FPS, where the owner
+alt-tabbed: three gaps of 1.5-3.6 s, the game in front for 290 of 301
+samples) with no hitch. So once playing, 180 looked like 165; the
+whole-run numbers are pulled down by the start. Not yet known: how it felt
+(asked), and whether the start was the round loading.
+
 ### Frame-time model on the first real capture (2026-11-30)
 
 The model in `ml/frames` (trained on synthetic data only: 600 series, 8
