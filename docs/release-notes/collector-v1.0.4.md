@@ -10,10 +10,10 @@ writes (SHA-256, verify command, bundled tools).
 The wait for the game says what to do and shows that it is still going.
 Nothing new is collected and the start check itself is unchanged.
 
-- **Clearer words.** A game behind the PC Doctor window can keep presenting
-  frames while doing almost no drawing: GTA V on the owner's PC used under 1%
-  of the 3D engine there, so 1.0.3 said "Nothing seems to be running" while
-  the game was running. It now says no game is drawing in front yet, and to
+- **Clearer words.** A game behind the PC Doctor window can stop drawing
+  altogether: GTA V on the owner's PC presented its first frame only when it
+  was brought to the front, so 1.0.3 said "Nothing seems to be running" while
+  the game was open. It now says no game is drawing in front yet, and to
   start the game or switch to it.
 - **A visible countdown.** The waiting line ends with the time left
   ("- 2:29 left"), so the wait never looks stuck. In the 1.0.3 test Enter was

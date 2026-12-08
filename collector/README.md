@@ -156,9 +156,8 @@ console window does not start the capture, whatever the load. If it is idle,
 or the game is not in front, the collector says so
 and waits up to 3 minutes for a game or stress test to start or for the game
 to come to the front, showing the time left; press Enter only to capture
-anyway. A game behind the console window can look idle (GTA V keeps
-presenting frames there but uses under 1% of the 3D engine), so switch to it
-during the countdown. If the PC is still idle, the run carries a warning, because
+anyway. A game behind the console window can look idle (GTA V stops drawing
+there), so switch to it during the countdown. If the PC is still idle, the run carries a warning, because
 the performance checks then have nothing to judge. With `-NonInteractive`
 nothing waits. The readings are saved in `manifest.json` under
 `capture.load_at_start`.

@@ -446,9 +446,9 @@ if ($Mode -eq 'Capture') {
             Write-Host '  A program is drawing, but this window or a launcher is in front, not the game.' -ForegroundColor Yellow
             Write-Host '  Switch to your game: the capture begins by itself once the game is in front and drawing.' -ForegroundColor Yellow
         } else {
-            # A game behind this window can keep presenting frames while doing
-            # almost no drawing (GTA V on the owner's PC, 2026-12-08: under 1%
-            # of the 3D engine), so it looks like nothing is running.
+            # A game behind this window can stop drawing altogether (GTA V on
+            # the owner's PC, 2026-12-08: its first frame came when it was
+            # brought to the front), so it looks like nothing is running.
             Write-Host ("  No game is drawing in front yet ({0})." -f (Format-PCDoctorLoad $load)) -ForegroundColor Yellow
             Write-Host '  Start your game or stress test, or switch to it if it is already running:' -ForegroundColor Yellow
             Write-Host '  the capture begins by itself once it is in front and drawing.' -ForegroundColor Yellow

@@ -30,8 +30,9 @@ session', starting at Step 0."
      released 2026-12-08 (item 2), not yet run on the owner's PC.
   2. Collector 1.0.3 is released (tag on d18750e; zip rebuilt from the tag
      matches; `gh attestation verify` succeeded on the owner's PC). Its test
-     capture (eleventh run) showed GTA V behind the console uses under 1% of
-     the 3D engine, so the wait said "nothing running" and the owner pressed
+     capture (eleventh run) showed GTA V behind the console draws nothing (its
+     first frame came when it was brought to the front), so the wait said
+     "nothing running" and the owner pressed
      Enter. Collector 1.0.4 (clearer words, time left, log of how the wait
      ended) is on branch claude/collector-104-wait-wording; after CI it needs
      the owner's tag (by commit hash) and one more test capture.
