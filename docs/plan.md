@@ -16,21 +16,21 @@ session', starting at Step 0."
   before/after screenshots; their reaction decides any second pass.
 - **State:** ten real runs on the owner's PC (results.md), 7 real cases
   (rules 6 of 7, frame-time model 5 of 7; both miss the 180 FPS run, whose
-  hitches came before play), collector-v1.0.0, v1.0.1 and
+  hitches came as the round began), collector-v1.0.0, v1.0.1 and
   v1.0.2 published (1.0.2: questions that wait for the answer; its zip
   rebuilt from the tag matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
   playing (tenth run).
 - **Waiting on the owner:**
-  1. Done 2026-12-08: the 180 FPS golf run is a case (smooth). Next, for the
-     project, not the owner: leave out the time before the game is played.
-     The collector starts on any drawing load (here GPU 6%, CPU 20%, "another
-     program"), so a capture can begin in a menu or loading screen. Options
-     to weigh: wait for the target game in front and drawing; or have the
-     analysis skip a start whose frame rate is far below the rest. Also: the
-     20:48 window captured SocialClubHelper.exe (Rockstar's launcher helper)
-     instead of the game; a list of launcher helpers that are never the
-     target, like the shell list, would fix that.
+  1. Done 2026-12-08: the 180 FPS golf run is a case (smooth). Its hitches
+     came with GTA V in front at play-level GPU load, as the round began
+     (results.md, correction), so the collector waiting for the game would
+     not leave them out. Proposed to the owner (asked, not yet answered):
+     (a) collector 1.0.3 waits for the game in front and drawing and never
+     picks a launcher helper (the 20:48 window captured SocialClubHelper.exe);
+     (b) the analysis reports one burst at the start followed by a smooth
+     stretch as a start burst, not as a stuttering run (the mission run and
+     this one; item 3 under the frame-time model's decisions below).
   2. Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag

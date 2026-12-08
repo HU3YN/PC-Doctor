@@ -298,7 +298,19 @@ container, CPU torch; synthetic 69 of 69 caught, 1 of 385 false alarms) also
 calls it stutter: 4 of 97 windows flagged, all in the first minute (worst
 frames 113, 241, 88 and 134 ms); 5 of 7 whole runs. Per window the rule flags
 those 4, the first window, and 4 in the round (windows holding 2x spikes
-under 100 ms). Both misses come from the time before play.
+under 100 ms). Both misses come from the first minute.
+
+**Correction (same day): the first minute was not all "before play".** The
+sensors' `game_foreground` column shows GTA V in front from 3 s on. By
+5-second stretches: 0-15 s at about 63 FPS with GPU load 3-8% (a menu or
+loading screen, by the look of it); 15-28 s rising to 173 FPS, GPU 15-35%,
+with the 206-241 ms burst; 30-45 s at 180 FPS, GPU about 40%; 45-53 s at
+about 175 FPS, GPU about 40%, with the 88 and 134 ms frames. So the hitches
+came with the game in front and the GPU as busy as in the round: most likely
+the course loading and the first shot, which the owner counts as the start
+and not the round. Waiting for the game to be in front would not have left
+them out. This makes the run the same kind as the capped mission run: one
+burst as the round begins, then smooth, labelled smooth.
 
 **The earlier capture window (20:48:13),** closed by the owner but still
 recording until 20:53:33, sent with it: the collector (1.0.1) captured
@@ -456,7 +468,7 @@ compared with, and must never be quoted as accuracy or speed.
 | Measure | Value | Context (set, size, machine, date) |
 |---|---|---|
 | Real users / runs uploaded per week | | `GET /api/stats` -> `runs_by_week` |
-| Diagnosis accuracy on the labeled fault set | 6 of 7 real cases right (2026-12-08, rules 2026.12.1): each case's expected findings present and its `must_not` findings absent. The miss: the 180 FPS golf run, stutter reported from hitches before play (the round was smooth, the owner's label). Frame-time model, whole runs: 5 of 7 - the same run and the capped mission run (one flagged window, the mission-start hitch) | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Seven GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
+| Diagnosis accuracy on the labeled fault set | 6 of 7 real cases right (2026-12-08, rules 2026.12.1): each case's expected findings present and its `must_not` findings absent. The miss: the 180 FPS golf run, stutter reported from a burst as the round began (the round was smooth, the owner's label). Frame-time model, whole runs: 5 of 7 - the same run and the capped mission run (one flagged window, the mission-start hitch) | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Seven GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
 | ... before / after each rule change | | |
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
 | Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 6 of 7, model 5 of 7 (2026-12-08). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; seven GTA V captures from one PC, labels from the owner: not an accuracy figure |
