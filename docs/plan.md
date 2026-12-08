@@ -22,8 +22,9 @@ session', starting at Step 0."
   playing (tenth run).
 - **Waiting on the owner:**
   1. The 180 FPS golf run: the start's hitches came while the owner was still
-     at the command line; the round itself was "not noticeable" (smooth, the
-     owner's label, 2026-12-08). The analyzer says stutter from the time
+     at the command line; the round itself was "not noticeable", "a little
+     rougher than the 165 but no crazy drop" (smooth, the owner's label,
+     2026-12-08). With the zip: look for drops under 100 ms in the round. The analyzer says stutter from the time
      before play. To make it a case the owner sends the zip again here (it is
      not in the repo). Then decide how the analysis should leave out the
      time before the game is really played (the collector waits for load

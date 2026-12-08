@@ -262,8 +262,12 @@ day: it "felt alright", with "some stutters here and there", not as bad as
 uncapped. Then: the hitches were at the start, while they were still at the
 command line (the collector's window in front, the game not yet played);
 during the round they were "not noticeable". That fits the frames: none of
-100 ms or more after 53 s. The owner's label for the round: smooth. The
-analyzer's "Stutter" for the whole run comes from the time before play.
+100 ms or more after 53 s. Asked again: "somewhat smooth", "a little
+rougher than the 165 but no crazy drop". The owner's label for the round:
+smooth, with 165 felt as the smoother cap. Whether the rougher feel shows as
+drops under 100 ms needs the zip (sent to the earlier session; not in the
+repo). The analyzer's "Stutter" for the whole run comes from the time before
+play.
 
 **The 1.0.2 release:** the first tag (2026-12-07, 20:43) was pushed before
 the 1.0.2 changes reached the default branch and pointed at 0389d4c, which
