@@ -206,7 +206,16 @@ played golf again, capped at 165 FPS (20:14, same settings, collector 1.0.1,
 So on this PC, in the same activity, capping GTA V at 165 FPS removed every
 hitch of 100 ms or more; the GPU and CPU loads were about the same, so the
 cap changed how evenly the game paced its work, not how hard the PC worked.
-Why GTA V stalls on the CPU when uncapped is not shown by these numbers.
+Why uncapped: in the uncapped golf run GTA V ran at a ceiling of 187-188
+FPS (median of 2-second stretches 187, 90th percentile 188), and all 22
+hitch bursts came straight after 184-188 FPS. During a hitch the game's CPU
+work took a median 194 ms while the GPU worked 2.7 ms, as on normal frames
+(PresentMon's MsCPUBusy / MsGPUBusy). Players widely report that GTA V's
+engine (by their account, its audio engine) stutters at or near 187.5 FPS
+and advise a cap below it (forum and mod-page reports, not Rockstar's: e.g.
+the "GTA V Audio Fixes - removes high FPS stutters and the 188 FPS limit"
+mod page on gta5-mods.com, Steam community threads for GTA V Legacy and
+Enhanced). These runs fit that account; they do not prove the mechanism.
 One PC, one game. The stutter finding's advice for CPU-side hitches now
 suggests a frame cap (rules 2026.12.1). The frame-time model called the ninth
 run smooth (0 of 96 windows flagged; the rule flagged 1 window, and the whole
