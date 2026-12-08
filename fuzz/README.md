@@ -94,6 +94,7 @@ or `execs` from the Go fuzzer.
 | Python, `long` profile, 2026-12-02 (code as of a8aed9e; Hypothesis 6.170.27, Python 3.13.18) | 85,704 (19 properties; two ran out of new cases at 480 and 224) | 10 min 27 s (the Go run below shared the 4 CPUs for 2 min) | 0 | - |
 | Go, `FuzzCleanRun`, 60 s, 2026-12-02 (go1.26.11) | 1,138,092 | 61 s | 0 | - |
 | Python, `long` profile, `test_fuzz_stutter_rules.py` only, 2026-12-08 (rules 2026.12.3; Hypothesis 6.170.33, Python 3.13.18) | 5,000 (479 invalid not counted). Outcomes: 36% stutter by rate or lows, 24% hitches apart, 16% not judged, 13% smooth, 2% one burst | 4 min 23 s | 0 | - |
+| The same after rules 2026.12.4 (play-time spans, note only when the verdict changed), 2026-12-08 | 5,000 (467 invalid not counted). Outcomes: 35% stutter by rate or lows, 24% hitches apart, 16% not judged, 13% smooth, 2% one burst | 4 min 30 s | 0 | - |
 
 The bugs, each with a regression test (`W` = `workers/tests/test_fuzz_regressions.py`,
 `A` = `api/tests/test_ingest_regressions.py`):
