@@ -512,10 +512,12 @@ distance scaling, extended distance scaling, extended shadows distance, long
 shadows, high detail streaming while flying). A collector-v1.0.1 release
 with the fix would make `-Process` unnecessary; the tag needs the owner.
 
-Next from them: the same activity capped and uncapped (the 2026-12-07 pair
-was a mission against golf), and if uncapped still hitches, lower GTA's
-CPU-heavy settings one per run. Offer both runs as cases once the owner gives
-labels.
+Done the same evening: golf capped at 165 FPS had no hitch of 100 ms or
+more (golf uncapped: 64). The cap is the fix on this PC; GTA's CPU-heavy
+settings need not be lowered. The stutter advice now suggests a frame cap
+(rules 2026.12.1). Offer the three runs as cases once the owner gives labels
+(uncapped golf: stutter; capped golf: smooth, the owner's words; capped
+mission: one noticeable hitch at the start - the owner decides).
 
 ### Step 3 - With the owner's yes (done 2026-12-01)
 

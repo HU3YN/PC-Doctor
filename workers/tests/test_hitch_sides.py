@@ -40,8 +40,9 @@ def test_cpu_side_hitches_point_at_shaders_and_background_work():
     assert "In 20 of the 20 hitches the game's own CPU work stalled" in finding.summary
     assert "most likely shader compilation" in finding.summary
     assert finding.next_checks[0].startswith("Play the same stretch of the game twice")
-    assert "RAM was in use" in finding.next_checks[1]
-    assert finding.next_checks[2].startswith("Check the drive the game is on")
+    assert finding.next_checks[1].startswith("Cap the frame rate in the graphics driver")
+    assert "RAM was in use" in finding.next_checks[2]
+    assert finding.next_checks[3].startswith("Check the drive the game is on")
     # The general checks they stand in for are not repeated.
     assert not any(c.startswith("Close background apps") for c in finding.next_checks)
     assert not any("one game only" in c for c in finding.next_checks)

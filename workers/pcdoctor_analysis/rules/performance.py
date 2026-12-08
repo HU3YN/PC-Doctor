@@ -225,6 +225,9 @@ _STUTTER_CHECKS = [
 _CPU_HITCH_CHECKS = [
     "Play the same stretch of the game twice. If the second pass is smooth, it was most "
     "likely shader compilation, which is the game and not the PC.",
+    "Cap the frame rate in the graphics driver (NVIDIA Control Panel or AMD Software: Max "
+    "Frame Rate) a little below the average FPS and play the same part again. Some games "
+    "stall on the CPU only when they run uncapped.",
     "Check what else was running: close background apps (browsers, launchers, updaters, "
     "RGB and monitoring tools) and look at how much RAM was in use.",
     "Check the drive the game is on: an SSD, healthy and not nearly full.",

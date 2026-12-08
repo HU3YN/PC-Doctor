@@ -163,7 +163,7 @@ Against the uncapped run (GPU median 85%), the 165 FPS cap halved the GPU
 load. Whether it removed the hitches is not known from this run; the owner
 is re-running with `-Process GTA5.exe`.
 
-### Seventh and eighth real runs: GTA V capped at 165 FPS, then uncapped (2026-12-07)
+### Seventh to ninth real runs: GTA V capped at 165 FPS and uncapped (2026-12-07)
 
 Same PC, collector **1.0.1 from the release zip** (SHA-256 checked), as
 administrator with the temperature driver, no `-Process`: both times the
@@ -188,8 +188,29 @@ What this shows, for one PC and one game: uncapped, GTA V hitches whatever
 the RAM use (the restart brought it from 85% to about 50%, and the hitches
 stayed), and every hitch is the game's CPU work stalling while the GPU waits.
 Capped at 165 FPS, the hitching went except for one burst at a mission start.
-Not shown: whether the cap or the different activity (a mission against
-golf) made the difference; the same activity both ways would tell.
+The two runs were different activities (a mission, golf), so a ninth run
+played golf again, capped at 165 FPS (20:14, same settings, collector 1.0.1,
+`GTA5.exe` kept, the game in front for all 300 samples):
+
+| Golf | Uncapped (eighth run) | 165 FPS cap (ninth run) |
+|---|---|---|
+| What the owner felt | Many stutters, "much less playable" | "A lot smoother, no stutters at all; if they were there they were barely noticeable" |
+| Average FPS | 177.8 | 165.0 |
+| 1% low / 0.1% low FPS | 27.4 / 4.3 | 137.0 / 107.9 |
+| Hitches of 100 ms or more | 64 (all CPU-side) | 0 |
+| Worst frame | 330 ms | 15.5 ms |
+| Analyzer | Stutter | No faults in 30 checks |
+| GPU load / CPU load (medians) | 42% / 25% | 35% / 22% |
+| RAM in use | 50-52% | 47-49% |
+
+So on this PC, in the same activity, capping GTA V at 165 FPS removed every
+hitch of 100 ms or more; the GPU and CPU loads were about the same, so the
+cap changed how evenly the game paced its work, not how hard the PC worked.
+Why GTA V stalls on the CPU when uncapped is not shown by these numbers.
+One PC, one game. The stutter finding's advice for CPU-side hitches now
+suggests a frame cap (rules 2026.12.1). The frame-time model called the ninth
+run smooth (0 of 96 windows flagged; the rule flagged 1 window, and the whole
+run smooth).
 
 **Frame-time model, first runs it never saw** (the 100 ms label, retrained
 with the defaults: identical synthetic scores, 69 of 69 and 1 of 385). 165 cap:
