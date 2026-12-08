@@ -1,0 +1,13 @@
+{
+  "expected": [],
+  "must_not": [
+    "performance.stutter",
+    "display.refresh_below_max"
+  ],
+  "description": "Owner's PC, GTA V golf, capped at 165 FPS in the NVIDIA Control Panel, collector 1.0.1. Owner (2026-12-07): a lot smoother, no stutters at all; if there were any they were barely noticeable.",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V golf, capped at 165 FPS in the NVIDIA Control Panel, collector 1.0.1. Owner (2026-12-07): a lot smoother, no stutters at all; if there were any they were barely noticeable.",
+  "source": "owner-pc",
+  "added": "2026-12-08",
+  "run_zip_sha256": "3661f69fe6fcf22362ab018973db58dde0e855647d2d6ea22dc2e89119608079"
+}

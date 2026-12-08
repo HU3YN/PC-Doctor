@@ -360,7 +360,7 @@ compared with, and must never be quoted as accuracy or speed.
 | Measure | Value | Context (set, size, machine, date) |
 |---|---|---|
 | Real users / runs uploaded per week | | `GET /api/stats` -> `runs_by_week` |
-| Diagnosis accuracy on the labeled fault set | 3 of 3 real cases right (2026-12-02, rules 2026.11.7): each case's expected findings present and its `must_not` findings absent - 2 expected, 6 must-not in all | `python eval/run_eval.py --real-only`, cloud container. Three GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure |
+| Diagnosis accuracy on the labeled fault set | 5 of 5 real cases right (2026-12-08, rules 2026.12.1): each case's expected findings present and its `must_not` findings absent. Frame-time model, whole runs: 5 of 5 (2 stutter, 3 smooth), no false alarm in the 159 windows of the smooth cases | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Five GTA V captures from the owner's PC, labels from the owner (the two of 2026-12-07 from the owner's words about golf uncapped and capped): a start, not an accuracy figure; one game, one PC |
 | ... before / after each rule change | | |
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
 | Model accuracy vs. rules engine, same set (Phase 5) | | `ml/frames/evaluate.py --real-only` |

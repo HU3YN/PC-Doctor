@@ -1,0 +1,14 @@
+{
+  "expected": [
+    "performance.stutter"
+  ],
+  "must_not": [
+    "display.refresh_below_max"
+  ],
+  "description": "Owner's PC, GTA V golf, uncapped, collector 1.0.1, same settings as the next case apart from the cap. Owner (2026-12-07): many stutters spinning the screen and while timing the golf shot, much less playable.",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V golf, uncapped, collector 1.0.1, same settings as the next case apart from the cap. Owner (2026-12-07): many stutters spinning the screen and while timing the golf shot, much less playable.",
+  "source": "owner-pc",
+  "added": "2026-12-08",
+  "run_zip_sha256": "210c7454f5f57752c85a16a84b0c9583dd80bc801557061fd9ae501d8641de18"
+}

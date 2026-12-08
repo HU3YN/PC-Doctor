@@ -515,9 +515,10 @@ with the fix would make `-Process` unnecessary; the tag needs the owner.
 Done the same evening: golf capped at 165 FPS had no hitch of 100 ms or
 more (golf uncapped: 64). The cap is the fix on this PC; GTA's CPU-heavy
 settings need not be lowered. The stutter advice now suggests a frame cap
-(rules 2026.12.1). Offer the three runs as cases once the owner gives labels
-(uncapped golf: stutter; capped golf: smooth, the owner's words; capped
-mission: one noticeable hitch at the start - the owner decides).
+(rules 2026.12.1). The golf runs are cases (2026-12-07-gta5-golf-uncapped-stutter,
+2026-12-07-gta5-golf-165cap-smooth; labels from the owner's words); rules and
+model 5 of 5. The capped mission run (one noticeable hitch at the start)
+waits for the owner's label.
 
 ### Step 3 - With the owner's yes (done 2026-12-01)
 
