@@ -36,8 +36,17 @@ session', starting at Step 0."
      "nothing running" and the owner pressed
      Enter. Collector 1.0.4 (clearer words, time left, log of how the wait
      ended) is released (tag on bc2db60; zip rebuilt from the tag matches,
-     results.md). Open: `gh attestation verify` on 1.0.4, and a test capture
-     with it (switch to the game during the countdown).
+     results.md). An independent code review (a helper agent, 2026-12-08)
+     then found three faults in 1.0.3's check, fixed in 1.0.5 (merged after
+     CI, waits for the owner's tag by commit hash): a CPU stress test with
+     anything drawing behind it waited 3 minutes; no window in front counted
+     as "not in front"; a game whose window belongs to another process (a
+     browser game, a Store app) never counted as in front. The same review
+     led to rules 2026.12.4 (spans in play time, no note for a run that was
+     not stutter anyway). Not fixed, noted: the model's whole-run call works
+     on ~3 s windows and drops the frames after the last full window, so near
+     the 120 s limit it can differ from the rules. Open: the 1.0.5 tag, its
+     attestation, and a test capture (switch to the game during the countdown).
      Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag

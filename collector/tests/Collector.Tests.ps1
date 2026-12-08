@@ -96,6 +96,21 @@ Describe 'Select-PCDoctorDrawingProcess' {
         $r.name | Should -Be 'Other.exe'
         $r.in_front | Should -BeFalse
     }
+    It 'treats no window in front (id 0) as not known' {
+        # Code review, 2026-12-08: a locked PC or a session with no desktop.
+        $r = Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 9) -ProcessNameOf $script:names -ForegroundId 0
+        $null -eq $r.in_front | Should -BeTrue
+    }
+    It 'counts a drawing process with the same name as the window in front' {
+        # A browser game: chrome.exe's GPU process draws, another chrome.exe owns the window.
+        $nameOf = { param($ProcessId) @{ 501 = 'chrome.exe'; 502 = 'chrome.exe'; 200 = 'Other.exe' }[[int]$ProcessId] }
+        $engines = @(
+            (Engine 'pid_502_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 4),
+            (Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 20))
+        $r = Select-PCDoctorDrawingProcess -Engines $engines -ProcessNameOf $nameOf -ForegroundId 501 -ForegroundName 'chrome.exe'
+        $r.name | Should -Be 'chrome.exe'
+        $r.in_front | Should -BeTrue
+    }
     It 'leaves in_front unknown when the foreground window was not read' {
         $r = Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 9) -ProcessNameOf $script:names
         $null -eq $r.in_front | Should -BeTrue
@@ -141,6 +156,17 @@ Describe 'Test-PCDoctorUnderLoad with a drawing program' {
         Format-PCDoctorLoad $v | Should -Be 'a program drawing in front, GPU 5%'
         $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 5 }, @{ gpu_load_pct = 6 }, @{ gpu_load_pct = 5 }) -DrawingProcesses @($behind, $behind, $front)
         $v.busy | Should -BeFalse
+    }
+    It 'counts a CPU stress test while something else draws behind it' {
+        # Code review, 2026-12-08: Prime95 in front, a browser drawing 3% behind.
+        $browser = @{ name = 'chrome.exe'; pct = 3; in_front = $false }
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 4; cpu_load_pct = 100 }, @{ gpu_load_pct = 5; cpu_load_pct = 99 }, @{ gpu_load_pct = 4; cpu_load_pct = 100 }) -DrawingProcesses @($browser, $browser, $browser)
+        $v.busy | Should -BeTrue
+        $v.game_in_front | Should -BeFalse
+        # A game loading behind keeps the graphics card busy too: still waits.
+        $game = @{ name = 'GTA5.exe'; pct = 30; in_front = $false }
+        $w = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 45; cpu_load_pct = 70 }, @{ gpu_load_pct = 50; cpu_load_pct = 65 }) -DrawingProcesses @($game, $game)
+        $w.busy | Should -BeFalse
     }
     It 'still counts a CPU stress test that draws nothing' {
         $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 1; cpu_load_pct = 100 }, @{ gpu_load_pct = 1; cpu_load_pct = 99 }) -DrawingProcesses @($null, $null)

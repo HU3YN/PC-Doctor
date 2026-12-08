@@ -381,7 +381,7 @@ on the seven cases:
 | Case (label) | Hitches of 100 ms or more | Span | Rules 2026.12.1 | Rules 2026.12.2 |
 |---|---|---|---|---|
 | 180 FPS golf (smooth) | 8, 20.8-52.7 s | 32 s | Stutter (wrong) | Burst note (right) |
-| Capped mission (smooth) | 5, 166.9-167.8 s | 1 s | No stutter (right) | Burst note (right) |
+| Capped mission (smooth) | 5, 166.9-167.8 s | 1 s | No stutter (right) | Burst note (right); from rules 2026.12.4 no stutter and no note, since it was not stutter by the numbers |
 | 360 Hz uncapped (stutter) | 37 | 268 s | Stutter (right) | Stutter (right) |
 | Golf uncapped (stutter) | 64 | 284 s | Stutter (right) | Stutter (right) |
 | 60 Hz alt-tabs (smooth) | 4, at 242-243 s, at the end | 1 s | No stutter (right) | No stutter, no note (under 2 minutes after) |

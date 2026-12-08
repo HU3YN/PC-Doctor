@@ -89,6 +89,13 @@ two real stutter runs (hitches spread over 4.5 minutes) in view, so they agree
 with the labels by construction; the next captures are the test. Settings:
 `Thresholds.burst_max_span_s`, `burst_min_after_s`, `burst_pad_s`.
 
+From rules 2026.12.4 (an independent code review, 2026-12-08): the spans
+are measured in play time, with long gaps (pauses, alt-tabs) left out, the
+same clock as the time after the burst and the frame-time model's windows;
+the times shown stay on the capture clock. The note appears only when the
+burst changed the verdict (the run would have been stutter by the numbers), so
+a run with one ordinary hitch gets no note.
+
 **Hitches at separate times** (rules 2026.12.3). Two or more hitches that do
 not all fall within one 60 s span are stutter however few there are for the
 length of the run, and the finding says so with their times. Why: the owner

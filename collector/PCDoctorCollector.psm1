@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.4'
+$script:CollectorVersion = '1.0.5'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -1323,9 +1323,14 @@ function Select-PCDoctorDrawingProcess {
     # foreground window is not known). A game capped at 60 fps can sit at 5%
     # GPU load and still be drawing, which the load figures miss.
     # ProcessNameOf maps a process id to its name (e.g. "GTA5.exe"), or $null.
-    # ForegroundId: the process id owning the foreground window (0 for none),
-    # or $null when it could not be read.
-    param([object[]]$Engines, [scriptblock]$ProcessNameOf, [double]$MinPct = 1.0, [object]$ForegroundId = $null)
+    # ForegroundId: the process id owning the foreground window, or $null
+    # when it could not be read. 0 (no window in front: a locked PC, a
+    # session with no desktop) counts as not known (code review, 2026-12-08).
+    # ForegroundName: that process's name; a drawing process with the same
+    # name counts as in front too, since a browser draws in a GPU process
+    # that does not own the window (code review, 2026-12-08).
+    param([object[]]$Engines, [scriptblock]$ProcessNameOf, [double]$MinPct = 1.0, [object]$ForegroundId = $null,
+        [string]$ForegroundName = '')
     $byPid = @{}
     foreach ($engine in @($Engines)) {
         if (-not $engine -or $null -eq $engine.Name -or $null -eq $engine.UtilizationPercentage) { continue }
@@ -1336,18 +1341,21 @@ function Select-PCDoctorDrawingProcess {
         if (-not $byPid.ContainsKey($id)) { $byPid[$id] = 0.0 }
         $byPid[$id] += [double]$engine.UtilizationPercentage
     }
+    if ($null -ne $ForegroundId -and [long]$ForegroundId -eq 0) { $ForegroundId = $null }
     $inFront = $(if ($null -eq $ForegroundId) { $null } else { $false })
     $best = $null
     foreach ($id in $byPid.Keys) {
         $pct = [math]::Min(100.0, [double]$byPid[$id])
         if ($pct -lt $MinPct) { continue }
-        $front = ($null -ne $ForegroundId -and [long]$id -eq [long]$ForegroundId)
-        if ($best -and -not $front -and ($best.in_front -or $pct -le $best.pct)) { continue }
         $name = $null
         try { $name = & $ProcessNameOf $id } catch { }
         if (-not $name) { continue }
         $name = [string]$name
         if (Test-PCDoctorNeverTheGame -Name $name) { continue }
+        $front = ($null -ne $ForegroundId -and ([long]$id -eq [long]$ForegroundId -or
+                ($ForegroundName -and $name -ieq $ForegroundName)))
+        if ($best -and -not $front -and ($best.in_front -or $pct -le $best.pct)) { continue }
+        if ($best -and $front -and $best.in_front -and $pct -le $best.pct) { continue }
         $best = @{ name = $name; pct = $pct; in_front = $(if ($front) { $true } else { $inFront }) }
     }
     return $best
@@ -1358,12 +1366,21 @@ function Get-PCDoctorDrawingProcess {
     # has no GPU engine counters or nothing is drawing.
     $engines = Get-PCDoctorCim -ClassName 'Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine' -Filter "Name LIKE '%engtype_3D%'"
     if ($engines.Count -eq 0) { return $null }
-    return Select-PCDoctorDrawingProcess -Engines $engines -ForegroundId (Get-PCDoctorForegroundProcessId) -ProcessNameOf {
+    $nameOf = {
         param($ProcessId)
         $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
         if ($process) { return ($process.ProcessName + '.exe') }
         return $null
     }
+    $foregroundId = Get-PCDoctorForegroundProcessId
+    $foregroundName = ''
+    if ($foregroundId) {
+        try { $foregroundName = [string](& $nameOf $foregroundId) } catch { }
+        # A Store app's window belongs to ApplicationFrameHost.exe, not to the
+        # app that draws: which app is in front is then not known.
+        if ($foregroundName -ieq 'applicationframehost.exe') { $foregroundId = $null; $foregroundName = '' }
+    }
+    return Select-PCDoctorDrawingProcess -Engines $engines -ForegroundId $foregroundId -ForegroundName $foregroundName -ProcessNameOf $nameOf
 }
 
 function Test-PCDoctorUnderLoad {
@@ -1415,7 +1432,13 @@ function Test-PCDoctorUnderLoad {
             $busy = $true   # the foreground window is not known: as before 1.0.3
         } else {
             $gameInFront = ($front.Count * 2 -gt $readings.Count)
-            $busy = $gameInFront
+            # A CPU stress test draws nothing itself; a browser or video behind
+            # it must not hold the capture back (code review, 2026-12-08). A
+            # busy CPU with a quiet graphics card is that, not a game loading
+            # behind this window, which keeps the graphics card busy too.
+            $cpuStress = ($null -ne $medians['cpu_load_pct'] -and $medians['cpu_load_pct'] -ge $CpuLoadPct -and
+                -not ($null -ne $medians['gpu_load_pct'] -and $medians['gpu_load_pct'] -ge $GpuLoadPct))
+            $busy = ($gameInFront -or $cpuStress)
         }
     }
     return [ordered]@{

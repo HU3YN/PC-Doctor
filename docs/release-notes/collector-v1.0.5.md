@@ -1,0 +1,32 @@
+# Collector v1.0.5 - release notes
+
+The release workflow appends this file, below the line, to the notes it
+writes (SHA-256, verify command, bundled tools).
+
+---
+
+## What changed since 1.0.4
+
+Three fixes to the "game in front" check of 1.0.3, found by an independent
+code review. Nothing new is collected.
+
+- **A CPU stress test counts again while something else draws.** With a
+  browser, a video or a wallpaper app drawing behind Prime95, 1.0.3 and 1.0.4
+  waited 3 minutes and then warned that the game was not in front. A busy CPU
+  with a quiet graphics card now counts as a stress test. A game loading
+  behind the console still waits, since it keeps the graphics card busy too.
+- **No window in front counts as "not known".** On a locked PC or in a
+  session with no desktop, Windows reports no foreground window; that was
+  taken as "the game is not in front". It is now treated as before 1.0.3.
+- **Games whose window belongs to another process.** A browser game draws in
+  a GPU process that does not own the window; a program with the same name
+  as the window in front now counts as in front. For a Store app, whose
+  window belongs to ApplicationFrameHost.exe, which app is in front is
+  treated as not known.
+
+## Tested on
+
+- The Pester tests (new ones for each case) on PowerShell 7.4 for Linux in a
+  cloud container, and in CI on GitHub's Windows runner on Windows PowerShell
+  5.1 and PowerShell 7.
+- Not yet on the owner's PC.

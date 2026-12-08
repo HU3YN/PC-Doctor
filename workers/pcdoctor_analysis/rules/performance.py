@@ -236,6 +236,20 @@ def _subset(data: FrameData, idx: list[int]) -> FrameData:
     )
 
 
+def _play_clock(frame_times_ms: list[float]) -> list[float]:
+    """Seconds of play before each frame was presented, long gaps already left
+    out: the clock the burst limits are measured on, so a pause or an alt-tab
+    between two hitches does not count as time apart, the same as the time
+    after a burst and the frame-time model's windows (code review,
+    2026-12-08)."""
+    clock, running = [], 0.0
+    for i, ft in enumerate(frame_times_ms):
+        if i:
+            running += ft / 1000.0
+        clock.append(running)
+    return clock
+
+
 def _hitch_times(run: RunData, t: Thresholds) -> tuple[FrameData, list[int]] | None:
     """The frames with long gaps left out, and the indexes of the hitches in
     them; None without enough frames."""
@@ -262,11 +276,11 @@ def hitches_apart(run: RunData, t: Thresholds) -> list[float] | None:
     frames, hitches = found
     if len(hitches) < 2:
         return None
-    el = frames.elapsed_s
-    if el[hitches[-1]] - el[hitches[0]] <= t.burst_max_span_s:
+    play = _play_clock(frames.frame_times_ms)
+    if play[hitches[-1]] - play[hitches[0]] <= t.burst_max_span_s:
         return None
     offset = frames_offset_s(run)
-    return [offset + el[i] for i in hitches]
+    return [offset + frames.elapsed_s[i] for i in hitches]
 
 
 def one_burst(run: RunData, t: Thresholds) -> Burst | None:
@@ -289,11 +303,12 @@ def one_burst(run: RunData, t: Thresholds) -> Burst | None:
     ft, el = frames.frame_times_ms, frames.elapsed_s
     if not hitches:
         return None
-    first, last = el[hitches[0]], el[hitches[-1]]
+    play = _play_clock(ft)
+    first, last = play[hitches[0]], play[hitches[-1]]
     if last - first > t.burst_max_span_s:
         return None
-    after = [i for i in range(len(ft)) if el[i] > last + t.burst_pad_s]
-    before = [i for i in range(len(ft)) if el[i] < first - t.burst_pad_s]
+    after = [i for i in range(len(ft)) if play[i] > last + t.burst_pad_s]
+    before = [i for i in range(len(ft)) if play[i] < first - t.burst_pad_s]
     after_frames = _subset(frames, after)
     if after_frames.duration_s < t.burst_min_after_s:
         return None
@@ -305,8 +320,8 @@ def one_burst(run: RunData, t: Thresholds) -> Burst | None:
         return None
     offset = frames_offset_s(run)
     return Burst(
-        start_s=offset + first,
-        end_s=offset + last,
+        start_s=offset + el[hitches[0]],
+        end_s=offset + el[hitches[-1]],
         hitches=len(hitches),
         worst_ms=max(ft[i] for i in hitches),
         after_s=after_frames.duration_s,
@@ -329,7 +344,10 @@ def burst_note(run: RunData, t: Thresholds) -> str | None:
     if run.frames is None:
         return None
     stats = compute_frame_stats(run.frames, t)
-    if not stats.enough_frames or _stutter_reported(run, stats, t):
+    # Only when the burst changed the verdict: a run that would not have been
+    # called stutter anyway (one ordinary hitch) gets no note (code review,
+    # 2026-12-08).
+    if not stats.enough_frames or not _stutters(stats, t) or _stutter_reported(run, stats, t):
         return None
     burst = one_burst(run, t)
     if burst is None:

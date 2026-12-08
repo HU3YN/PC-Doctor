@@ -163,7 +163,22 @@ def test_a_burst_in_the_middle_counts_too():
     run = make_run(frames=make_frames(_play(120) + _burst(5, 0.2) + _play(150)))
     assert performance.one_burst(run, T) is not None
     assert performance.stutter(run, T) == []
-    assert "between 2:00 and 2:02" in performance.burst_note(run, T)
+    # Not stutter by the numbers anyway, so no note (code review, 2026-12-08).
+    assert performance.burst_note(run, T) is None
+
+
+def test_one_ordinary_hitch_gets_no_note():
+    run = make_run(frames=make_frames(_play(80) + [300.0] + _play(220)))
+    assert performance.stutter(run, T) == []
+    assert performance.burst_note(run, T) is None
+
+
+def test_a_pause_between_two_hitches_is_not_time_apart():
+    # Code review, 2026-12-08: a hitch, 5 s of play, a 70 s pause (one long
+    # frame, left out), 5 s of play, a hitch: 10 s apart in play, not 80.
+    frames = _play(150) + [300.0] + _play(5) + [70_000.0] + _play(5) + [300.0] + _play(150)
+    run = make_run(frames=make_frames(frames))
+    assert performance.hitches_apart(run, T) is None
 
 
 @pytest.mark.parametrize(
