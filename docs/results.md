@@ -546,7 +546,7 @@ compared with, and must never be quoted as accuracy or speed.
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
 | Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 8 of 8, model 8 of 8 (2026-12-08, rules 2026.12.3; before the one-burst rule 6 of 7 and 5 of 7). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; eight GTA V captures from one PC, labels from the owner: not an accuracy figure |
 | Model speed on CPU and GPU, PyTorch and ONNX Runtime (Phase 8) | | `ml/frames/benchmark.py`; name the machine and batch size |
-| Collector overhead, Rust vs. PowerShell (Phase 6) | PowerShell: 0.15-0.37% of the CPU over seven 5-minute GTA V captures (2026-11-29 to 2026-12-07, with the temperature reader from the fifth run on); Rust: not yet | name the PC and game; `collector-rs/README.md` says how |
+| Collector overhead, Rust vs. PowerShell (Phase 6) | PowerShell: 0.15-0.37% of the CPU over seven 5-minute GTA V captures (2026-11-29 to 2026-12-07, with the temperature reader from the fifth run on); 0.3% in the eleventh run (1.0.3, 2026-12-08; the temperature reader 0.17% of it); Rust: not yet | name the PC and game; `collector-rs/README.md` says how |
 | Streaming ingest rate and DuckDB query time (Phase 6) | | name the dataset size and machine |
 | k6 load test: throughput and error rate (Phase 3) | | at a stated load; `deploy/loadtest/` |
 | Upload-to-diagnosis time (Phase 3) | | from Prometheus |

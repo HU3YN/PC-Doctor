@@ -78,8 +78,8 @@ Checked by downloading and running PresentMon 2.6.0 (the latest release,
   | `--v1_metrics` | `msBetweenPresents` | `TimeInSeconds` | `msGPUActive` |
 
 **Since verified:** captures of a real game. The test machine has no display,
-so PresentMon recorded no frames there; on the owner's PC nine runs
-(2026-11-15 to 2026-12-07) recorded GTA V's frames (docs/results.md).
+so PresentMon recorded no frames there; on the owner's PC the GTA V captures
+(2026-11-29 to 2026-12-08) recorded its frames (docs/results.md).
 
 ## LibreHardwareMonitor
 
