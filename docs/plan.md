@@ -26,8 +26,14 @@ session', starting at Step 0."
      rule (rules 2026.12.2) and the model's whole-run call fix it and the
      mission run (decision 3 below). Collector 1.0.3 (wait for the game in
      front and drawing; never pick a launcher helper such as
-     SocialClubHelper.exe) is the other half of the owner's "go with both".
-  2. Next collector release: tag the commit by its hash
+     SocialClubHelper.exe) is the other half of the owner's "go with both":
+     merged 2026-12-08 (item 2), not yet run on the owner's PC.
+  2. Collector 1.0.3 is merged (d18750e; CI green, 127 Pester tests on
+     Windows PowerShell 5.1 and 7) and waits for the owner's tag:
+     `git fetch origin`, `git tag -a collector-v1.0.3 d18750e -m "Collector 1.0.3"`,
+     `git push origin collector-v1.0.3`. Then rebuild the zip from the tag and
+     compare SHA-256, and `gh attestation verify` on the owner's PC.
+     Next collector release: tag the commit by its hash
      (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
      branch name means wherever it was at the last fetch. 1.0.2's first tag
      landed on a commit from before the 1.0.2 changes and the release job
