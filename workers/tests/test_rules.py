@@ -188,6 +188,28 @@ def test_not_one_burst_still_reported_as_stutter(frames):
     assert performance.burst_note(run, T) is None
 
 
+def test_hitches_at_separate_times_are_stutter_however_few():
+    # The owner's eleventh run (2026-12-08): two hitches of about 300 ms, two
+    # minutes apart, at 180 FPS otherwise; labelled stutter ("it was noticeable").
+    frames = _play(80) + [300.0] + _play(120) + [292.0] + _play(100)
+    run = make_run(frames=make_frames(frames))
+    assert not performance._stutters(performance.compute_frame_stats(run.frames, T), T)
+    assert performance.hitches_apart(run, T) is not None
+    finding = one(performance.stutter(run, T))
+    assert "came at separate times (1:20 and 3:21)" in finding.summary
+    assert performance.burst_note(run, T) is None
+    assert performance.long_gap_note(run, T) is None
+
+
+def test_one_hitch_alone_or_hitches_within_a_minute_are_not_apart():
+    one_hitch = make_run(frames=make_frames(_play(80) + [300.0] + _play(220)))
+    assert performance.hitches_apart(one_hitch, T) is None
+    assert performance.stutter(one_hitch, T) == []
+    close = make_run(frames=make_frames(_play(80) + [300.0] + _play(50) + [300.0] + _play(200)))
+    assert performance.hitches_apart(close, T) is None
+    assert performance.stutter(close, T) == []
+
+
 def test_no_burst_note_without_hitches_or_frames():
     assert performance.burst_note(make_run(), T) is None
     assert performance.burst_note(make_run(frames=make_frames(_play(300))), T) is None

@@ -1,0 +1,102 @@
+{
+    "schema_version":  1,
+    "run_id":  "0b6bbc78-eb3f-45a2-a2e6-1174f1345182",
+    "collector":  {
+                      "name":  "pcdoctor-collector-ps",
+                      "version":  "1.0.3",
+                      "powershell":  "5.1.26100.9818"
+                  },
+    "started_at":  "2026-12-08T09:42:14Z",
+    "finished_at":  "2026-12-08T09:48:45Z",
+    "mode":  "capture",
+    "label":  "180 cap 1.0.3 test",
+    "capture":  {
+                    "requested_seconds":  300,
+                    "actual_seconds":  300,
+                    "target_process":  "GTA5.exe",
+                    "load_at_start":  {
+                                          "busy":  false,
+                                          "gpu_load_pct":  8,
+                                          "cpu_load_pct":  9.33,
+                                          "drawing_process":  null,
+                                          "drawing_3d_pct":  null,
+                                          "game_in_front":  null,
+                                          "waited_seconds":  31
+                                      },
+                    "presentmon":  {
+                                       "used":  true,
+                                       "version":  "2.6.0",
+                                       "file":  "presentmon.csv",
+                                       "exit_code":  0,
+                                       "frames":  47286,
+                                       "other_processes_removed":  3,
+                                       "gpu_busy_seconds":  121.7,
+                                       "other_programs":  [
+                                                              {
+                                                                  "name":  "SocialClubHelper.exe",
+                                                                  "frames":  77861,
+                                                                  "gpu_busy_seconds":  22.8
+                                                              },
+                                                              {
+                                                                  "name":  "dwm.exe",
+                                                                  "frames":  16864,
+                                                                  "gpu_busy_seconds":  5.5
+                                                              },
+                                                              {
+                                                                  "name":  "chrome.exe",
+                                                                  "frames":  7,
+                                                                  "gpu_busy_seconds":  0
+                                                              }
+                                                          ],
+                                       "picked_by":  "gpu_time",
+                                       "more_frames_elsewhere":  null
+                                   },
+                    "foreground":  {
+                                       "samples_known":  300,
+                                       "samples_game_foreground":  263
+                                   },
+                    "temperature_driver":  {
+                                               "name":  "PawnIO",
+                                               "version":  "2.2.0.0",
+                                               "already_installed":  false,
+                                               "asked":  true,
+                                               "files_fetched":  false,
+                                               "installed_by_collector":  true,
+                                               "removed":  true
+                                           },
+                    "overhead":  {
+                                     "seconds":  300,
+                                     "logical_processors":  16,
+                                     "collector":  {
+                                                       "cpu_seconds":  4.44,
+                                                       "avg_core_pct":  1.48,
+                                                       "avg_total_pct":  0.09,
+                                                       "peak_working_set_mb":  258.8
+                                                   },
+                                     "presentmon":  {
+                                                        "cpu_seconds":  1.7,
+                                                        "avg_core_pct":  0.57,
+                                                        "avg_total_pct":  0.04,
+                                                        "peak_working_set_mb":  null
+                                                    },
+                                     "temperature_reader":  {
+                                                                "cpu_seconds":  8.09,
+                                                                "avg_core_pct":  2.7,
+                                                                "avg_total_pct":  0.17,
+                                                                "peak_working_set_mb":  181.31
+                                                            },
+                                     "total_avg_total_pct":  0.3
+                                 },
+                    "sensors":  {
+                                    "source":  "librehardwaremonitorlib",
+                                    "interval_seconds":  1,
+                                    "file":  "sensors.csv",
+                                    "samples":  300
+                                }
+                },
+    "event_window_days":  30,
+    "is_admin":  true,
+    "warnings":  [
+                     "The PC looked idle when the capture started (GPU 8%, CPU 9%; no game was drawing and the loads were low). Without a game or stress test running, the performance checks have nothing to judge."
+                 ]
+}

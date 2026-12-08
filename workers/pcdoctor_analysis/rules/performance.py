@@ -236,6 +236,39 @@ def _subset(data: FrameData, idx: list[int]) -> FrameData:
     )
 
 
+def _hitch_times(run: RunData, t: Thresholds) -> tuple[FrameData, list[int]] | None:
+    """The frames with long gaps left out, and the indexes of the hitches in
+    them; None without enough frames."""
+    data = run.frames
+    if data is None:
+        return None
+    keep = [i for i, v in enumerate(data.frame_times_ms) if v <= t.long_gap_ms]
+    if len(keep) < t.min_frames_for_stats or len(data.elapsed_s) < len(data.frame_times_ms):
+        return None
+    frames = _subset(data, keep)
+    ft = frames.frame_times_ms
+    return frames, [i for i in find_spikes(ft, t) if ft[i] >= t.hitch_ms]
+
+
+def hitches_apart(run: RunData, t: Thresholds) -> list[float] | None:
+    """Capture times of the hitches when they do not all fit in one burst
+    (``burst_max_span_s``), else None. Noticeable hitches at separate times
+    during play are stutter however few there are: the owner labelled a run
+    with two hitches of about 300 ms, two minutes apart, stutter
+    (2026-12-08), while one burst as a round or mission loads is not."""
+    found = _hitch_times(run, t)
+    if found is None:
+        return None
+    frames, hitches = found
+    if len(hitches) < 2:
+        return None
+    el = frames.elapsed_s
+    if el[hitches[-1]] - el[hitches[0]] <= t.burst_max_span_s:
+        return None
+    offset = frames_offset_s(run)
+    return [offset + el[i] for i in hitches]
+
+
 def one_burst(run: RunData, t: Thresholds) -> Burst | None:
     """The run's hitches as one burst followed by smooth play, or None.
 
@@ -249,15 +282,11 @@ def one_burst(run: RunData, t: Thresholds) -> Burst | None:
     the 1% low down without being stutter. Long gaps are left out as in the
     frame statistics.
     """
-    data = run.frames
-    if data is None:
+    found = _hitch_times(run, t)
+    if found is None:
         return None
-    keep = [i for i, v in enumerate(data.frame_times_ms) if v <= t.long_gap_ms]
-    if len(keep) < t.min_frames_for_stats or len(data.elapsed_s) < len(data.frame_times_ms):
-        return None
-    frames = _subset(data, keep)
+    frames, hitches = found
     ft, el = frames.frame_times_ms, frames.elapsed_s
-    hitches = [i for i in find_spikes(ft, t) if ft[i] >= t.hitch_ms]
     if not hitches:
         return None
     first, last = el[hitches[0]], el[hitches[-1]]
@@ -285,9 +314,13 @@ def one_burst(run: RunData, t: Thresholds) -> Burst | None:
 
 
 def _stutter_reported(run: RunData, stats: FrameStats, t: Thresholds) -> bool:
-    """Whether performance.stutter fires: stutter by the numbers, and not one
-    burst followed by smooth play."""
-    return stats.enough_frames and _stutters(stats, t) and one_burst(run, t) is None
+    """Whether performance.stutter fires: stutter by the numbers and not one
+    burst followed by smooth play, or noticeable hitches at separate times."""
+    if not stats.enough_frames:
+        return False
+    if hitches_apart(run, t) is not None:
+        return True
+    return _stutters(stats, t) and one_burst(run, t) is None
 
 
 def burst_note(run: RunData, t: Thresholds) -> str | None:
@@ -385,8 +418,10 @@ def _hitch_side_evidence(stats: FrameStats) -> dict[str, int]:
     "Frame-time stutter",
     "Uneven frame times: spikes, hitches, or 1% lows far below the average. "
     "Gaps over 1 second are reported separately (see performance.long_freezes). "
-    "One burst of hitches within a minute, followed by at least two minutes of smooth "
-    "play, is a level or round loading in and is noted, not reported as stutter.",
+    "Hitches of 100 ms or more at separate times (not all within a minute) are stutter "
+    "however few. One burst of hitches within a minute, followed by at least two "
+    "minutes of smooth play, is a level or round loading in and is noted, not "
+    "reported as stutter.",
     "a PresentMon capture",
 )
 def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
@@ -395,8 +430,9 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
     stats = compute_frame_stats(run.frames, t)
     if not stats.enough_frames:
         return None
-    if not _stutters(stats, t) or one_burst(run, t) is not None:
-        return []  # one burst then smooth play: burst_note says it
+    apart = hitches_apart(run, t)
+    if apart is None and (not _stutters(stats, t) or one_burst(run, t) is not None):
+        return []  # smooth, or one burst then smooth play (burst_note says it)
 
     parts = [
         f"Average {stats.avg_fps:.0f} FPS, but the slowest 1% of frames ran at "
@@ -411,6 +447,13 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
         parts.append(
             f"{stats.hitch_count} of those were hitches of {t.hitch_ms:.0f} ms or more; "
             f"the worst frame took {stats.frame_time_max_ms:.0f} ms."
+        )
+    if apart is not None and not _stutters(stats, t):
+        shown = _join([_clock(s) for s in apart[:6]]) + (" and more" if len(apart) > 6 else "")
+        parts.append(
+            f"Few for the length of the run, but they came at separate times ({shown}), "
+            "not in one burst as a level or round loads, and each one is a drop the "
+            "player notices."
         )
     parts.append("That is what the player feels as stutter, even when the FPS counter looks fine.")
     side = _hitch_side(stats)

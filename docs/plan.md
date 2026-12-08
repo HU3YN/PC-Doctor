@@ -14,9 +14,10 @@ session', starting at Step 0."
 - **Dashboard redesign: done 2026-12-01** (Step UI, following
   [design/ui-guidelines.md](design/ui-guidelines.md)). The owner has the
   before/after screenshots; their reaction decides any second pass.
-- **State:** ten real runs on the owner's PC (results.md), 7 real cases
-  (rules 7 of 7 and frame-time model 7 of 7 since the one-burst rule,
-  rules 2026.12.2), collector-v1.0.0 to v1.0.3 published (1.0.3: waits for
+- **State:** eleven real runs on the owner's PC (results.md), 8 real cases
+  (rules 8 of 8 and frame-time model 8 of 8, rules 2026.12.3: one burst then
+  smooth play is a note; hitches at separate times are stutter however few),
+  collector-v1.0.0 to v1.0.3 published (1.0.3: waits for
   the game in front, never picks a launcher; each zip rebuilt from its tag
   matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
   sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
@@ -599,6 +600,9 @@ waits for the owner's label.
    at least 2 minutes after it judged smooth. Both now get 7 of 7 real cases
    (rules were 6 of 7, the model 5 of 7). The limits were chosen with these
    cases in view, so this is agreement with the owner's labels, not a test.
+   Then the eleventh run (two hitches two minutes apart, labelled stutter):
+   rules 2026.12.3 call hitches at separate times stutter however few; 8 of 8
+   for both (the model already had it).
 
 ## Rules for the project
 

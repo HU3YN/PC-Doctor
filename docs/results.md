@@ -342,7 +342,7 @@ capture wait until GTA V is in front.
 | Program kept | GTA5.exe by GPU time: 121.7 s, 47,286 frames. SocialClubHelper.exe drew more frames (77,861) with 22.8 s of GPU time and was removed |
 | GTA V while behind the console | Presented no frames: its first frame in PresentMon's file is at 36.6 s into the capture, when it came to the front (in front from 37 s by the sensor log). No program counted as drawing at the start (`drawing_process` null, GPU load 5-10%); in front, in earlier runs, it showed 13-75% of the 3D engine. It most likely stops drawing when it loses focus |
 | The wait | "Nothing seems to be running"; ended after 31 s when the owner pressed Enter ("it was not moving ... it looked like it was stuck"); the capture then started with GTA V still behind (in front from 37 s on, 263 of 300 samples) |
-| Frames | From 36.6 s: 180 FPS in every 10-second stretch; 2 hitches of 100 ms or more, 292 ms at about 1:22 and 300 ms at about 3:22 into the capture (0:45 and 2:45 after the first frame, which is how they were first given to the owner) |
+| Frames | From 36.6 s: 180 FPS in every 10-second stretch; 2 hitches of 100 ms or more, 292 ms at 1:23 and 300 ms at 3:23 into the capture (82.7 and 203.4 s) (0:45 and 2:45 after the first frame, which is how they were first given to the owner) |
 | Analyzer (rules 2026.12.2) | Stutter passed (2 hitches two minutes apart: not one burst, below the rate); disk warning for 4 events on the USB drive (the owner: not important) |
 | Owner | Noticed the small hitches |
 
@@ -351,7 +351,16 @@ nothing in the background, so the PC looked idle (correctly: nothing was
 drawing), the message said "Nothing seems to be running" while the game was
 open, and the wait gave no sign of progress. Collector 1.0.4 changes the words ("No game is drawing in
 front yet ... switch to it"), shows the time left, and logs how the wait ended.
-The detection is unchanged. Not a case yet: no label asked for.
+The detection is unchanged.
+
+Owner's label: stutter ("it was noticeable"). Made the case
+`eval/cases/2026-12-08-gta5-180cap-two-hitches-stutter` (`expected`
+stutter). Rules 2026.12.2 missed it (1.1 spikes a minute, 1% low 121 of 180
+FPS); the frame-time model called it stutter. Rules 2026.12.3 call two or
+more hitches that are not one burst stutter however few, and the finding
+names their times ("1:23 and 3:23"). Real cases: rules 8 of 8,
+model 8 of 8. Chosen with these cases in view: agreement with the labels,
+not a test.
 
 ### One burst, then smooth play (rules 2026.12.2, 2026-12-08)
 
@@ -525,10 +534,10 @@ compared with, and must never be quoted as accuracy or speed.
 | Measure | Value | Context (set, size, machine, date) |
 |---|---|---|
 | Real users / runs uploaded per week | | `GET /api/stats` -> `runs_by_week` |
-| Diagnosis accuracy on the labeled fault set | 7 of 7 real cases right (2026-12-08, rules 2026.12.2): each case's expected findings present and its `must_not` findings absent. Rules 2026.12.1 got 6 of 7 (the 180 FPS golf run's burst as the round began). Frame-time model, whole runs: 7 of 7 with the one-burst call (5 of 7 with "any flagged window"). The one-burst limits were chosen with these cases in view | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Seven GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
+| Diagnosis accuracy on the labeled fault set | 8 of 8 real cases right (2026-12-08, rules 2026.12.3): each case's expected findings present and its `must_not` findings absent. Rules 2026.12.2 got 7 of 8 (missed the eleventh run's two hitches at separate times), 2026.12.1 6 of 7. Frame-time model, whole runs: 8 of 8 with the one-burst call. The one-burst and separate-hitches limits were chosen with these cases in view | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Eight GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
 | ... before / after each rule change | | |
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
-| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 7 of 7, model 7 of 7 with the one-burst rule (2026-12-08; before it 6 of 7 and 5 of 7). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; seven GTA V captures from one PC, labels from the owner: not an accuracy figure |
+| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 8 of 8, model 8 of 8 (2026-12-08, rules 2026.12.3; before the one-burst rule 6 of 7 and 5 of 7). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; eight GTA V captures from one PC, labels from the owner: not an accuracy figure |
 | Model speed on CPU and GPU, PyTorch and ONNX Runtime (Phase 8) | | `ml/frames/benchmark.py`; name the machine and batch size |
 | Collector overhead, Rust vs. PowerShell (Phase 6) | PowerShell: 0.15-0.37% of the CPU over seven 5-minute GTA V captures (2026-11-29 to 2026-12-07, with the temperature reader from the fifth run on); Rust: not yet | name the PC and game; `collector-rs/README.md` says how |
 | Streaming ingest rate and DuckDB query time (Phase 6) | | name the dataset size and machine |

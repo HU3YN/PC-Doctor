@@ -55,9 +55,9 @@ Example `label.json`:
 `run_eval.py` reads `expected`, `must_not`, `description` and `machine`; the
 other fields are for people.
 
-There are 7 real cases (GTA V on the owner's PC); the rules get 7 of 7
-with `--real-only` (rules 2026.12.2, 2026-12-08; 6 of 7 before the one-burst
-rule, which was written with these cases in view). One game on one PC is a start, not an accuracy figure.
+There are 8 real cases (GTA V on the owner's PC); the rules get 8 of 8
+with `--real-only` (rules 2026.12.3, 2026-12-08; the one-burst and
+separate-hitches rules were written with these cases in view). One game on one PC is a start, not an accuracy figure.
 The built-in synthetic cases only prove the pipeline runs; never quote their
 score as accuracy.
 

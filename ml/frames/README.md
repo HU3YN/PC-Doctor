@@ -5,7 +5,7 @@ A small PyTorch 1-D CNN that reads a window of 512 frame times and says
 `performance.stutter` rule on the same windows, exported to ONNX, and timed.
 
 **Status: plumbing only.** It is trained and scored on synthetic data, and
-checked on 7 real labeled captures (one game, one PC): 7 of 7 on whole runs
+checked on 8 real labeled captures (one game, one PC): 8 of 8 on whole runs
 (2026-12-08, after the one-burst rule below; 5 of 7 before it).
 That is not a measured accuracy. See
 [Plumbing checks, not results](#plumbing-checks-not-results),

@@ -1,0 +1,53 @@
+{
+    "window_days":  30,
+    "collected_at":  "2026-12-08T09:42:16Z",
+    "events":  [
+                   {
+                       "time":  "2026-12-08T06:18:24Z",
+                       "provider":  "disk",
+                       "id":  153,
+                       "level":  "Warning",
+                       "log":  "System",
+                       "message":  "The IO operation at logical block address 0x49f0 for Disk 3 (PDO name: \\Device\\000000bd) was retried.",
+                       "data":  {
+
+                                }
+                   },
+                   {
+                       "time":  "2026-12-08T06:18:26Z",
+                       "provider":  "disk",
+                       "id":  51,
+                       "level":  "Warning",
+                       "log":  "System",
+                       "message":  "An error was detected on device \\Device\\Harddisk3\\DR3 during a paging operation.",
+                       "data":  {
+
+                                }
+                   },
+                   {
+                       "time":  "2026-12-08T06:21:31Z",
+                       "provider":  "disk",
+                       "id":  153,
+                       "level":  "Warning",
+                       "log":  "System",
+                       "message":  "The IO operation at logical block address 0x4a80 for Disk 3 (PDO name: \\Device\\000000c3) was retried.",
+                       "data":  {
+
+                                }
+                   },
+                   {
+                       "time":  "2026-12-08T06:21:33Z",
+                       "provider":  "disk",
+                       "id":  51,
+                       "level":  "Warning",
+                       "log":  "System",
+                       "message":  "An error was detected on device \\Device\\Harddisk3\\DR5 during a paging operation.",
+                       "data":  {
+
+                                }
+                   }
+               ],
+    "errors":  [
+
+               ]
+}

@@ -77,7 +77,7 @@ with the real PresentMon and with a changed copy (refused).
 | LibreHardwareMonitor sensor names on real hardware | Same | `sensors.csv` has CPU and GPU temperature columns filled in |
 | The Rust collector against the PowerShell one | Same PC, same game, same length | Both runs diagnose the same; record each collector's CPU time and memory in [results.md](results.md) |
 | Live view from a real PC | Master and a second PC on your network | The Live page updates while the game runs |
-| Diagnosis accuracy | Labeled cases in `eval/cases/` ([fault-testing.md](fault-testing.md)) | `python eval/run_eval.py --real-only`, with the case count. 7 of 7 on 2026-12-08 (rules 2026.12.2; one game on one PC) |
+| Diagnosis accuracy | Labeled cases in `eval/cases/` ([fault-testing.md](fault-testing.md)) | `python eval/run_eval.py --real-only`, with the case count. 8 of 8 on 2026-12-08 (rules 2026.12.3; one game on one PC) |
 | Photo reading on real phone photos | Your phone, real error screens | `python eval/photo_eval.py`, as "N of M" |
 | The QR photo flow | Your phone on the same network | A photo arrives in **Photos** |
 | The AI helper and troubleshooter | Your Anthropic key, with a spending cap | Answers cite only the run's findings |

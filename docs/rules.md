@@ -88,6 +88,17 @@ followed by smooth play). The limits were chosen with those two runs and the
 two real stutter runs (hitches spread over 4.5 minutes) in view, so they agree
 with the labels by construction; the next captures are the test. Settings:
 `Thresholds.burst_max_span_s`, `burst_min_after_s`, `burst_pad_s`.
+
+**Hitches at separate times** (rules 2026.12.3). Two or more hitches that do
+not all fall within one 60 s span are stutter however few there are for the
+length of the run, and the finding says so with their times. Why: the owner
+labelled a run with two hitches of about 300 ms, two minutes apart, at a
+steady 180 FPS otherwise, stutter ("it was noticeable"); by spikes a minute
+(1.1) and 1% low (121 of 180 FPS) it passed. A single hitch, or hitches within
+one burst, still go by the rate and the one-burst rule above. The frame-time
+model already called that run stutter (flagged windows more than 60 s apart).
+Chosen with the eight real cases in view: agreement with the labels, not a
+test.
 - Gap times and "frames start / stop at" are given on the capture clock, and
   the frame-time chart is shifted onto the same clock as the sensor charts.
 

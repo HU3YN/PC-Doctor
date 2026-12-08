@@ -1,0 +1,14 @@
+{
+  "expected": [
+    "performance.stutter"
+  ],
+  "must_not": [
+    "display.refresh_below_max"
+  ],
+  "description": "Owner's PC, GTA V at 180 FPS (Max Frame Rate 180), collector 1.0.3, started with Enter while GTA V was behind the console (in front from 37 s). Two hitches of about 300 ms, at 1:23 and 3:23 into the capture, otherwise 180 FPS. Owner (2026-12-08): 'stutter, it was noticeable' ('small hitches yes I noticed those').",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V at 180 FPS (Max Frame Rate 180), collector 1.0.3, started with Enter while GTA V was behind the console (in front from 37 s). Two hitches of about 300 ms, at 1:23 and 3:23 into the capture, otherwise 180 FPS. Owner (2026-12-08): 'stutter, it was noticeable' ('small hitches yes I noticed those').",
+  "source": "owner-pc",
+  "added": "2026-12-08",
+  "run_zip_sha256": "a2ead66cd3cdea5202f310a7c1f545a861199e0aa6c63199767bdeeff7803ac7"
+}
