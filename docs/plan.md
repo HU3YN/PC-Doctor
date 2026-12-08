@@ -58,6 +58,16 @@ session', starting at Step 0."
      `docker volume rm <name>_pgdata`, never `_pgdata19`); a capture of another
      game, capped and uncapped; a capture with a known fault on purpose;
      the GPU benchmark on their RTX 5080; Rust vs PowerShell overhead.
+- **Found by the load test (2026-12-08), fixed:** redis-py 8 gives every
+  connection a 5 s socket timeout, the same as the worker's 5 s wait for a
+  job, so an idle worker got TimeoutError every few seconds, logged "Redis is
+  not reachable", slept 3 s and never updated
+  `pcdoctor_worker_last_poll_timestamp`; the "worker down" alert (no poll for
+  120 s, deploy/monitoring/alerts.yml) would fire on a healthy idle worker.
+  The worker now sets a 15 s socket timeout; checked against Redis 8 in the
+  container (25 s idle: no false message, last poll 4 s old, the queued job
+  done). The API's other Redis clients set their own 2 s timeout and do not
+  block.
 - **Owner's rules:** stutter = a noticeable frame drop, about 100 ms or more
   (the model's label); a single burst at a mission start does not make a run
   stutter (their label for the capped mission run). They want to learn: explain

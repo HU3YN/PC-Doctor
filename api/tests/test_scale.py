@@ -154,3 +154,14 @@ def test_rate_limits_can_be_shared_through_redis(client, monkeypatch):
     limiter._redis = Broken()  # Redis down: keep limiting, in memory
     assert [limiter.allow("9.9.9.9") for _ in range(3)] == [True, True, False]
     _ = metrics
+
+
+def test_worker_socket_timeout_outlasts_the_wait_for_a_job():
+    # redis-py 8's default socket timeout (5 s) equals the 5 s wait for a job,
+    # so an idle worker got TimeoutError, logged "Redis is not reachable" and
+    # stopped marking itself alive (load test, 2026-12-08).
+    pytest.importorskip("redis")
+    from pcdoctor_api.worker import POLL_SECONDS, redis_client
+
+    kwargs = redis_client("redis://localhost:6379/0").connection_pool.connection_kwargs
+    assert kwargs["socket_timeout"] > POLL_SECONDS

@@ -27,6 +27,24 @@ from .models import ShareKey
 from .services import ingest, notify
 
 JOBS_KEY = "pcdoctor:jobs"
+# How long one wait for a job lasts, and the socket timeout, which must be
+# longer: redis-py 8 sets a 5 s socket timeout by default, so an idle 5 s wait
+# ended in TimeoutError. The worker then logged "Redis is not reachable",
+# slept 3 s and never marked itself alive, so after 120 s of quiet the
+# "worker down" alert fired on a healthy worker (found in a load test,
+# 2026-12-08).
+POLL_SECONDS = 5
+SOCKET_TIMEOUT_SECONDS = 15
+
+
+def redis_client(url: str) -> Any:
+    import redis
+
+    return redis.Redis.from_url(
+        url, socket_timeout=SOCKET_TIMEOUT_SECONDS, socket_connect_timeout=5
+    )
+
+
 JOB_PREFIX = "pcdoctor:job:"
 JOB_TTL_SECONDS = 24 * 3600
 _SAFE_NAME = re.compile(r"[A-Za-z0-9_-]{8,64}\.zip")
@@ -108,7 +126,7 @@ def main() -> None:
     settings.spool.mkdir(parents=True, exist_ok=True)
     if settings.auto_migrate:
         migrate()
-    client = redis.Redis.from_url(settings.redis_url)
+    client = redis_client(settings.redis_url)
     start_http_server(9101)  # metrics, for Prometheus
 
     running = True
@@ -122,7 +140,7 @@ def main() -> None:
     print("PC Doctor worker: waiting for jobs", flush=True)
     while running:
         try:
-            item = client.blpop([JOBS_KEY], timeout=5)
+            item = client.blpop([JOBS_KEY], timeout=POLL_SECONDS)
             metrics.WORKER_UP.set_to_current_time()
         except redis.RedisError as error:
             print(
