@@ -174,6 +174,7 @@ export interface CaptureFacts {
     waited_seconds?: number | null;
     drawing_process?: string | null;
     drawing_3d_pct?: number | null;
+    game_in_front?: boolean | null;
   };
   sensors_source?: string;
   frames_from?: {

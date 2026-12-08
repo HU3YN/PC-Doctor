@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.2'
+$script:CollectorVersion = '1.0.3'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -33,6 +33,18 @@ $script:ShellProcesses = @(
     # The window PC Doctor itself runs in draws too (seen on GitHub's Windows
     # runner, 2026-11-29: WindowsTerminal.exe counted as "a game drawing").
     'windowsterminal.exe', 'openconsole.exe', 'conhost.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe'
+)
+
+# Game launchers, their helpers and overlays: they draw (a store page, an
+# overlay) while a game starts or runs, but are never the game being tested.
+# On the owner's PC on 2026-12-07 a capture started at the command line
+# recorded SocialClubHelper.exe (Rockstar's launcher helper, more GPU time
+# than GTA V while it loaded) instead of the game. That one was seen in a real
+# capture; the others are the usual process names of those programs.
+$script:LauncherProcesses = @(
+    'socialclubhelper.exe', 'steam.exe', 'steamwebhelper.exe', 'epicgameslauncher.exe',
+    'epicwebhelper.exe', 'eadesktop.exe', 'battle.net.exe', 'upc.exe', 'galaxyclient.exe',
+    'discord.exe', 'nvidia overlay.exe', 'gamebar.exe'
 )
 
 # Which events are read from the System log. Ids were checked against the
@@ -59,6 +71,15 @@ $script:EventDataKept = @(
 )
 
 function Get-PCDoctorCollectorVersion { $script:CollectorVersion }
+
+function Test-PCDoctorNeverTheGame {
+    # A Windows shell process, the console PC Doctor runs in, or a game
+    # launcher or overlay: never picked as the program being tested.
+    param([string]$Name)
+    if (-not $Name) { return $false }
+    $lower = $Name.ToLowerInvariant()
+    return ($script:ShellProcesses -contains $lower -or $script:LauncherProcesses -contains $lower)
+}
 function Get-PCDoctorSchemaVersion { $script:SchemaVersion }
 function Get-PCDoctorSensorColumns { , $script:SensorColumns }
 
@@ -1295,11 +1316,16 @@ function Select-PCDoctorDrawingProcess {
     # Which program is drawing with the GPU? From Windows' GPU engine counters
     # (instance names like pid_46056_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D):
     # the 3D use of each process id, summed over its engines. Programs under
-    # the limit and Windows shell processes are left out; the busiest of the
-    # rest is returned as @{ name; pct }, or $null. A game capped at 60 fps can
-    # sit at 5% GPU load and still be drawing, which the load figures miss.
+    # the limit, Windows shell processes and game launchers are left out. The
+    # result is @{ name; pct; in_front }, or $null: the program owning the
+    # foreground window when it is one of those drawing (in_front $true),
+    # otherwise the busiest of them (in_front $false, or $null when the
+    # foreground window is not known). A game capped at 60 fps can sit at 5%
+    # GPU load and still be drawing, which the load figures miss.
     # ProcessNameOf maps a process id to its name (e.g. "GTA5.exe"), or $null.
-    param([object[]]$Engines, [scriptblock]$ProcessNameOf, [double]$MinPct = 1.0)
+    # ForegroundId: the process id owning the foreground window (0 for none),
+    # or $null when it could not be read.
+    param([object[]]$Engines, [scriptblock]$ProcessNameOf, [double]$MinPct = 1.0, [object]$ForegroundId = $null)
     $byPid = @{}
     foreach ($engine in @($Engines)) {
         if (-not $engine -or $null -eq $engine.Name -or $null -eq $engine.UtilizationPercentage) { continue }
@@ -1310,17 +1336,19 @@ function Select-PCDoctorDrawingProcess {
         if (-not $byPid.ContainsKey($id)) { $byPid[$id] = 0.0 }
         $byPid[$id] += [double]$engine.UtilizationPercentage
     }
+    $inFront = $(if ($null -eq $ForegroundId) { $null } else { $false })
     $best = $null
     foreach ($id in $byPid.Keys) {
         $pct = [math]::Min(100.0, [double]$byPid[$id])
         if ($pct -lt $MinPct) { continue }
-        if ($best -and $pct -le $best.pct) { continue }
+        $front = ($null -ne $ForegroundId -and [long]$id -eq [long]$ForegroundId)
+        if ($best -and -not $front -and ($best.in_front -or $pct -le $best.pct)) { continue }
         $name = $null
         try { $name = & $ProcessNameOf $id } catch { }
         if (-not $name) { continue }
         $name = [string]$name
-        if ($script:ShellProcesses -contains $name.ToLowerInvariant()) { continue }
-        $best = @{ name = $name; pct = $pct }
+        if (Test-PCDoctorNeverTheGame -Name $name) { continue }
+        $best = @{ name = $name; pct = $pct; in_front = $(if ($front) { $true } else { $inFront }) }
     }
     return $best
 }
@@ -1330,7 +1358,7 @@ function Get-PCDoctorDrawingProcess {
     # has no GPU engine counters or nothing is drawing.
     $engines = Get-PCDoctorCim -ClassName 'Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine' -Filter "Name LIKE '%engtype_3D%'"
     if ($engines.Count -eq 0) { return $null }
-    return Select-PCDoctorDrawingProcess -Engines $engines -ProcessNameOf {
+    return Select-PCDoctorDrawingProcess -Engines $engines -ForegroundId (Get-PCDoctorForegroundProcessId) -ProcessNameOf {
         param($ProcessId)
         $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
         if ($process) { return ($process.ProcessName + '.exe') }
@@ -1348,6 +1376,13 @@ function Test-PCDoctorUnderLoad {
     # at 60 fps on a fast card sits at 5%. DrawingProcesses holds one entry per
     # reading (a Select-PCDoctorDrawingProcess result or $null); the program
     # must show in most readings, so one busy second does not count.
+    # From 1.0.3 a drawing program must also own the foreground window in most
+    # readings: the game is in front, not the console PC Doctor runs in or a
+    # launcher (game_in_front). While a program draws behind another window,
+    # the PC is not counted as busy whatever the load. When the foreground
+    # window could not be read (in_front $null in every reading) it is not
+    # held against the run. With nothing drawing, the loads decide (a CPU
+    # stress test draws nothing).
     # Busy is $null when the PC gave no load reading at all: then nothing is
     # known and the capture should simply go ahead.
     param([object[]]$Samples, [double]$GpuLoadPct = 30.0, [double]$CpuLoadPct = 50.0, [object[]]$DrawingProcesses)
@@ -1368,16 +1403,26 @@ function Test-PCDoctorUnderLoad {
             ($null -ne $medians['cpu_load_pct'] -and $medians['cpu_load_pct'] -ge $CpuLoadPct))
     }
     $drawing = $null
+    $gameInFront = $null
     $readings = @($DrawingProcesses)
     $seen = @($readings | Where-Object { $_ })
     if ($seen.Count -gt 0 -and $seen.Count * 2 -gt $readings.Count) {
-        foreach ($candidate in $seen) { if (-not $drawing -or $candidate.pct -gt $drawing.pct) { $drawing = $candidate } }
-        $busy = $true
+        $front = @($seen | Where-Object { $_.in_front -eq $true })
+        $known = @($seen | Where-Object { $null -ne $_.in_front })
+        $pickFrom = $(if ($front.Count -gt 0) { $front } else { $seen })
+        foreach ($candidate in $pickFrom) { if (-not $drawing -or $candidate.pct -gt $drawing.pct) { $drawing = $candidate } }
+        if ($known.Count -eq 0) {
+            $busy = $true   # the foreground window is not known: as before 1.0.3
+        } else {
+            $gameInFront = ($front.Count * 2 -gt $readings.Count)
+            $busy = $gameInFront
+        }
     }
     return [ordered]@{
         busy = $busy; gpu_load_pct = $medians['gpu_load_pct']; cpu_load_pct = $medians['cpu_load_pct']
         drawing_process = $(if ($drawing) { $drawing.name } else { $null })
         drawing_3d_pct = $(if ($drawing) { [math]::Round([double]$drawing.pct, 1) } else { $null })
+        game_in_front = $gameInFront
     }
 }
 
@@ -1391,7 +1436,8 @@ function Format-PCDoctorLoad {
     # Never the program's name: before the capture it is not known to be the
     # game, and other programs' names stay off the PC (review, 2026-11-30).
     if ($Verdict.drawing_process) {
-        $text = 'a program drawing' + $(if ($text) { ', ' + $text } else { '' })
+        $where = $(if ($Verdict.game_in_front -eq $true) { ' in front' } elseif ($Verdict.game_in_front -eq $false) { ' behind another window' } else { '' })
+        $text = 'a program drawing' + $where + $(if ($text) { ', ' + $text } else { '' })
     }
     return $text
 }
@@ -2016,7 +2062,7 @@ function Select-PCDoctorPresentMonRows {
         }
     }
     if (-not $chosen) {
-        $pool = @($counts.Keys | Where-Object { $script:ShellProcesses -notcontains $_.ToLowerInvariant() })
+        $pool = @($counts.Keys | Where-Object { -not (Test-PCDoctorNeverTheGame -Name $_) })
         if ($pool.Count -eq 0) { $pool = @($counts.Keys) }
         $byGpu = @($pool | Where-Object { $gpuMs[$_] -gt 0 })
         if ($byGpu.Count -gt 0) {
@@ -2072,7 +2118,7 @@ function Select-PCDoctorPresentMonRows {
     # picked: every other program, not only the 20 listed, and never the
     # Windows shell (dwm.exe at a high refresh rate is not a candidate).
     foreach ($app in $counts.Keys) {
-        if ($app -eq $chosen -or $script:ShellProcesses -contains $app.ToLowerInvariant()) { continue }
+        if ($app -eq $chosen -or (Test-PCDoctorNeverTheGame -Name $app)) { continue }
         if ($counts[$app] -gt $result.most_frames_elsewhere) {
             $result.most_frames_elsewhere = $counts[$app]
             $result.most_frames_elsewhere_name = Protect-PCDoctorText -Text $app -MaxLength 64

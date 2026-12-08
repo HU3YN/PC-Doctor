@@ -441,8 +441,13 @@ if ($Mode -eq 'Capture') {
     $waited = 0
     if ($load.busy -eq $false -and $interactive) {
         Write-Host ''
-        Write-Host ("  Nothing seems to be running ({0})." -f (Format-PCDoctorLoad $load)) -ForegroundColor Yellow
-        Write-Host '  Start your game or stress test: the capture begins by itself once it is under load.' -ForegroundColor Yellow
+        if ($load.game_in_front -eq $false) {
+            Write-Host '  A program is drawing, but this window or a launcher is in front, not the game.' -ForegroundColor Yellow
+            Write-Host '  Switch to your game: the capture begins by itself once the game is in front and drawing.' -ForegroundColor Yellow
+        } else {
+            Write-Host ("  Nothing seems to be running ({0})." -f (Format-PCDoctorLoad $load)) -ForegroundColor Yellow
+            Write-Host '  Start your game or stress test: the capture begins by itself once it is under load.' -ForegroundColor Yellow
+        }
         Write-Host '  Press Enter to capture anyway. Waiting up to 3 minutes ...' -ForegroundColor Yellow
         $waitWatch = [System.Diagnostics.Stopwatch]::StartNew()
         while ($load.busy -eq $false -and $waitWatch.Elapsed.TotalSeconds -lt 180) {
@@ -455,12 +460,15 @@ if ($Mode -eq 'Capture') {
             $drawingReadings.Clear()
             foreach ($i in 1..3) { $loadSamples.Add((& $readSample)); $drawingReadings.Add((Get-PCDoctorDrawingProcess)); Start-Sleep -Milliseconds 700 }
             $load = Test-PCDoctorUnderLoad -Samples $loadSamples -DrawingProcesses $drawingReadings.ToArray()
-            Write-Host ("`r  Waiting for load: {0}        " -f (Format-PCDoctorLoad $load)) -NoNewline
+            $waitingFor = $(if ($load.game_in_front -eq $false) { 'the game in front' } else { 'load' })
+            Write-Host ("`r  Waiting for {0}: {1}        " -f $waitingFor, (Format-PCDoctorLoad $load)) -NoNewline
         }
         Write-Host ''
         $waited = [int]$waitWatch.Elapsed.TotalSeconds
     }
-    if ($load.busy -eq $false) {
+    if ($load.busy -eq $false -and $load.game_in_front -eq $false) {
+        Add-Warning 'The game was not the window in front when the capture started: a program was drawing behind this window or a launcher. The frames may be from a menu, a launcher or nothing at all; switch to the game during the start delay next time.'
+    } elseif ($load.busy -eq $false) {
         Add-Warning ("The PC looked idle when the capture started ({0}; no game was drawing and the loads were low). Without a game or stress test running, the performance checks have nothing to judge." -f (Format-PCDoctorLoad $load))
     } elseif ($load.busy) {
         Write-Step ("Under load ({0}): capturing." -f (Format-PCDoctorLoad $load))
@@ -662,7 +670,7 @@ if ($Mode -eq 'Capture') {
         requested_seconds = $Seconds
         actual_seconds    = $actualSeconds
         target_process    = $targetProcess
-        load_at_start     = [ordered]@{ busy = $load.busy; gpu_load_pct = $load.gpu_load_pct; cpu_load_pct = $load.cpu_load_pct; drawing_process = $drawingRecorded; drawing_3d_pct = $load.drawing_3d_pct; waited_seconds = $waited }
+        load_at_start     = [ordered]@{ busy = $load.busy; gpu_load_pct = $load.gpu_load_pct; cpu_load_pct = $load.cpu_load_pct; drawing_process = $drawingRecorded; drawing_3d_pct = $load.drawing_3d_pct; game_in_front = $load.game_in_front; waited_seconds = $waited }
         presentmon        = $pmInfo
         foreground        = $foregroundSummary
         temperature_driver = $driverRecord

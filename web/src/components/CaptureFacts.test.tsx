@@ -72,6 +72,8 @@ describe("CaptureFacts", () => {
     expect(screen.getByText(/could not be removed - see the notes/)).toBeInTheDocument();
     rerender(<CaptureFacts facts={{ load_at_start: { busy: false, waited_seconds: 180 } }} />);
     expect(screen.getByText("idle (waited 3 min)")).toBeInTheDocument();
+    rerender(<CaptureFacts facts={{ load_at_start: { busy: false, game_in_front: false, waited_seconds: 180 } }} />);
+    expect(screen.getByText("game not in front (waited 3 min)")).toBeInTheDocument();
   });
 
   it("labels the sensor sources", () => {

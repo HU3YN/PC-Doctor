@@ -208,7 +208,12 @@ def test_capture_facts_are_exposed_field_by_field_and_empty_for_old_runs(client)
         "target_process": "gta5.EXE",
         "overhead": {"seconds": 60, "total_avg_total_pct": 1.5, "collector": None, "secret": "x"},
         "temperature_driver": {"name": "PawnIO", "version": "2.2.0.0", "removed": True},
-        "load_at_start": {"busy": True, "drawing_process": "GTA5.exe", "user": "bob"},
+        "load_at_start": {
+            "busy": True,
+            "drawing_process": "GTA5.exe",
+            "game_in_front": True,
+            "user": "bob",
+        },
         "sensors": {"source": "librehardwaremonitor"},
     }
     files["manifest.json"] = json.dumps(manifest).encode()
@@ -221,6 +226,7 @@ def test_capture_facts_are_exposed_field_by_field_and_empty_for_old_runs(client)
     assert facts["overhead"]["total_avg_total_pct"] == 1.5 and "secret" not in facts["overhead"]
     assert facts["temperature_driver"]["removed"] is True
     assert facts["load_at_start"]["drawing_process"] == "GTA5.exe"
+    assert facts["load_at_start"]["game_in_front"] is True
     assert "user" not in facts["load_at_start"]
     assert facts["sensors_source"] == "librehardwaremonitor"
 

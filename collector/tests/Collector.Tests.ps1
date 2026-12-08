@@ -66,6 +66,50 @@ Describe 'Select-PCDoctorDrawingProcess' {
         Select-PCDoctorDrawingProcess -Engines @() -ProcessNameOf $script:names | Should -BeNullOrEmpty
         Select-PCDoctorDrawingProcess -Engines $null -ProcessNameOf $script:names | Should -BeNullOrEmpty
     }
+    It 'leaves out game launchers and overlays' {
+        # 2026-12-07: SocialClubHelper.exe out-drew GTA V while it loaded.
+        foreach ($launcher in @('SocialClubHelper.exe', 'steamwebhelper.exe', 'EpicGamesLauncher.exe', 'Discord.exe')) {
+            $nameOf = [scriptblock]::Create("param(`$ProcessId) '$launcher'")
+            Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_300_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 11) -ProcessNameOf $nameOf | Should -BeNullOrEmpty
+        }
+    }
+    It 'prefers the program in front, even when another draws more' {
+        $engines = @(
+            (Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 3),
+            (Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 20))
+        $r = Select-PCDoctorDrawingProcess -Engines $engines -ProcessNameOf $script:names -ForegroundId 46056
+        $r.name | Should -Be 'GTA5.exe'
+        $r.in_front | Should -BeTrue
+    }
+    It 'says the busiest is not in front when the console or nothing is' {
+        $r = Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 9) -ProcessNameOf $script:names -ForegroundId 999
+        $r.name | Should -Be 'GTA5.exe'
+        $r.in_front | Should -BeFalse
+        $null -eq $r.in_front | Should -BeFalse
+        (Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 9) -ProcessNameOf $script:names -ForegroundId 0).in_front | Should -BeFalse
+    }
+    It 'does not call a shell process in front the game' {
+        $engines = @(
+            (Engine 'pid_100_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 30),
+            (Engine 'pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 5))
+        $r = Select-PCDoctorDrawingProcess -Engines $engines -ProcessNameOf $script:names -ForegroundId 100
+        $r.name | Should -Be 'Other.exe'
+        $r.in_front | Should -BeFalse
+    }
+    It 'leaves in_front unknown when the foreground window was not read' {
+        $r = Select-PCDoctorDrawingProcess -Engines @(Engine 'pid_46056_luid_0x0_0x1_phys_0_eng_0_engtype_3D' 9) -ProcessNameOf $script:names
+        $null -eq $r.in_front | Should -BeTrue
+    }
+}
+
+Describe 'Test-PCDoctorNeverTheGame' {
+    It 'covers the shell, the console and launchers, in any case' {
+        Test-PCDoctorNeverTheGame -Name 'DWM.exe' | Should -BeTrue
+        Test-PCDoctorNeverTheGame -Name 'WindowsTerminal.exe' | Should -BeTrue
+        Test-PCDoctorNeverTheGame -Name 'SocialClubHelper.exe' | Should -BeTrue
+        Test-PCDoctorNeverTheGame -Name 'GTA5.exe' | Should -BeFalse
+        Test-PCDoctorNeverTheGame -Name '' | Should -BeFalse
+    }
 }
 
 Describe 'Test-PCDoctorUnderLoad with a drawing program' {
@@ -79,6 +123,29 @@ Describe 'Test-PCDoctorUnderLoad with a drawing program' {
         # it only if it turns out to be the captured game.
         Format-PCDoctorLoad $v | Should -Be 'a program drawing, GPU 5%, CPU 10%'
         $v.drawing_process | Should -Be 'GTA5.exe'
+    }
+    It 'waits while the program drawing is not in front' {
+        # 2026-12-07 20:48: GTA V loading behind the console window.
+        $behind = @{ name = 'GTA5.exe'; pct = 6; in_front = $false }
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 45 }, @{ gpu_load_pct = 50 }, @{ gpu_load_pct = 48 }) -DrawingProcesses @($behind, $behind, $behind)
+        $v.busy | Should -BeFalse
+        $v.game_in_front | Should -BeFalse
+        Format-PCDoctorLoad $v | Should -Be 'a program drawing behind another window, GPU 48%'
+    }
+    It 'starts once the game is in front in most readings' {
+        $front = @{ name = 'GTA5.exe'; pct = 9; in_front = $true }
+        $behind = @{ name = 'GTA5.exe'; pct = 9; in_front = $false }
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 5 }, @{ gpu_load_pct = 6 }, @{ gpu_load_pct = 5 }) -DrawingProcesses @($behind, $front, $front)
+        $v.busy | Should -BeTrue
+        $v.game_in_front | Should -BeTrue
+        Format-PCDoctorLoad $v | Should -Be 'a program drawing in front, GPU 5%'
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 5 }, @{ gpu_load_pct = 6 }, @{ gpu_load_pct = 5 }) -DrawingProcesses @($behind, $behind, $front)
+        $v.busy | Should -BeFalse
+    }
+    It 'still counts a CPU stress test that draws nothing' {
+        $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 1; cpu_load_pct = 100 }, @{ gpu_load_pct = 1; cpu_load_pct = 99 }) -DrawingProcesses @($null, $null)
+        $v.busy | Should -BeTrue
+        $null -eq $v.game_in_front | Should -BeTrue
     }
     It 'is not started by one drawing reading' {
         $v = Test-PCDoctorUnderLoad -Samples @(@{ gpu_load_pct = 5 }, @{ gpu_load_pct = 4 }, @{ gpu_load_pct = 3 }) -DrawingProcesses @($null, @{ name = 'X.exe'; pct = 5 }, $null)

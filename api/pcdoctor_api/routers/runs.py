@@ -179,7 +179,7 @@ def capture_facts(path: Any) -> dict[str, Any]:
         body = _subset(
             load,
             ("busy", "gpu_load_pct", "cpu_load_pct", "waited_seconds")
-            + ("drawing_process", "drawing_3d_pct"),
+            + ("drawing_process", "drawing_3d_pct", "game_in_front"),
         )
         # Older collectors recorded whatever program was drawing; keep the name
         # only when it is the program being captured.

@@ -38,6 +38,10 @@ export function loadText(load: Load): string | null {
     ].filter(Boolean);
     return parts.join(", ");
   }
+  if (load.busy === false && load.game_in_front === false) {
+    const minutes = load.waited_seconds ? Math.max(1, Math.round(load.waited_seconds / 60)) : 0;
+    return `game not in front${minutes ? ` (waited ${minutes} min)` : ""}`;
+  }
   if (load.busy === false) {
     const minutes = load.waited_seconds ? Math.max(1, Math.round(load.waited_seconds / 60)) : 0;
     return `idle${minutes ? ` (waited ${minutes} min)` : ""}`;

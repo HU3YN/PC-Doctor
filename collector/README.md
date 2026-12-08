@@ -148,18 +148,22 @@ still run `Get-Tools.ps1` by hand beforehand, but you do not have to.
 After the countdown the collector takes three load readings. The PC counts as
 under load when the graphics card is at 30% or more, or the CPU at 50% or
 more (the middle reading of the three), or when a program (not a Windows
-shell process) is drawing with the graphics card at 1% or more of its 3D
-engine - a game capped at 60 fps can sit at 5% load and still be running.
-If it is idle, the collector says so
-and waits up to 3 minutes for a game or stress test to start; press Enter to
-capture anyway. If the PC is still idle, the run carries a warning, because
+shell process, the console or a game launcher) is drawing with the graphics
+card at 1% or more of its 3D engine - a game capped at 60 fps can sit at 5%
+load and still be running. From 1.0.3, while a program is drawing, it must
+also be the window in front in most readings: a game loading behind the
+console window does not start the capture, whatever the load. If it is idle,
+or the game is not in front, the collector says so
+and waits up to 3 minutes for a game or stress test to start or for the game
+to come to the front; press Enter to capture anyway. If the PC is still idle, the run carries a warning, because
 the performance checks then have nothing to judge. With `-NonInteractive`
 nothing waits. The readings are saved in `manifest.json` under
 `capture.load_at_start`.
 
 You do not pick the game. After the capture, the collector keeps the frames
 of the program that kept the GPU busiest (PresentMon's GPU time per frame,
-added up) and is not part of the Windows shell (`-Process game.exe` names it
+added up) and is not part of the Windows shell or a game launcher or overlay
+such as SocialClubHelper.exe, Steam or Discord (`-Process game.exe` names it
 yourself). Not the program with the most frames: a game held to 165 FPS draws
 fewer frames than a browser redrawing at a 360 Hz refresh rate, and until
 2026-12-02 the browser won. When PresentMon recorded no GPU time, the most
