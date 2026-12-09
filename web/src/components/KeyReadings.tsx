@@ -131,10 +131,19 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
     const lowRatio =
       (frames as FrameStats & { low_ratio?: number }).low_ratio ??
       (frames.avg_fps > 0 ? frames.fps_1pct_low / frames.avg_fps : 0);
-    const [lowVerdict = NOT_JUDGED, spikeVerdict = NOT_JUDGED] = shareVerdict(status("performance.stutter"), [
-      !lowJudged ? "not_judged" : ratio === undefined ? undefined : lowRatio < ratio ? "warning" : null,
-      perMin === undefined ? undefined : frames.spikes_per_min >= perMin ? "warning" : null,
-    ]);
+    // Rules 2026.12.3: hitches of 100 ms+ at separate times (not one burst)
+    // are stutter however few; the finding then lists their times.
+    const stutterFinding = run.findings.find((finding) => finding.code === "performance.stutter");
+    const apartAt = stutterFinding?.evidence?.hitches_apart_at_s;
+    const hitchesApart = Array.isArray(apartAt) && apartAt.length >= 2;
+    const [lowVerdict = NOT_JUDGED, spikeVerdict = NOT_JUDGED, hitchVerdict = NOT_JUDGED] = shareVerdict(
+      status("performance.stutter"),
+      [
+        !lowJudged ? "not_judged" : ratio === undefined ? undefined : lowRatio < ratio ? "warning" : null,
+        perMin === undefined ? undefined : frames.spikes_per_min >= perMin ? "warning" : null,
+        hitchesApart ? "warning" : null,
+      ],
+    );
     rows.push({
       label: "1% low FPS",
       value: formatNumber(frames.fps_1pct_low),
@@ -166,6 +175,15 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
           ? { value: frames.spikes_per_min, scale: Math.max(perMin * 2, frames.spikes_per_min), tick: perMin }
           : undefined,
     });
+    if (frames.hitch_count !== undefined && frames.hitch_count !== null) {
+      rows.push({
+        label: "Hitches, 100 ms or more",
+        value: formatNumber(frames.hitch_count),
+        unit: "",
+        against: "stutter from 2 at separate times; one burst is a note",
+        ...hitchVerdict,
+      });
+    }
   }
   if (sensors.cpu_temp_c) {
     rows.push({

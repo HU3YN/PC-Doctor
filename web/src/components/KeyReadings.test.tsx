@@ -158,6 +158,24 @@ describe("readings that share one rule", () => {
     expect(pick(low, "Frame-time spikes")?.status).toBe("passed");
   });
 
+  it("gives the warning to the hitch reading when hitches at separate times set it off", () => {
+    // The owner's eleventh run (2026-12-08): 180 FPS average, 1% low 121,
+    // 1.1 spikes a minute, two hitches two minutes apart.
+    const apart = { ...finding("performance.stutter", "warning"), evidence: { hitches_apart_at_s: [82.7, 203.3] } } as never;
+    const rows = keyReadings(
+      shared({
+        ...stutterFound,
+        findings: [apart],
+        frame_stats: { avg_fps: 180, fps_1pct_low: 121, spikes_per_min: 1.1, hitch_count: 2 } as never,
+      }),
+      limits,
+    );
+    expect(pick(rows, "Hitches, 100 ms or more")?.status).toBe("warning");
+    expect(pick(rows, "Hitches, 100 ms or more")?.value).toBe("2");
+    expect(pick(rows, "1% low FPS")?.status).toBe("passed");
+    expect(pick(rows, "Frame-time spikes")?.status).toBe("passed");
+  });
+
   it("uses the rule's comparisons at the limits: spikes >=, 1% low strictly below", () => {
     const rows = keyReadings(
       shared({

@@ -520,6 +520,9 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "worst_frame_ms": round(stats.frame_time_max_ms, 1),
                 **_hitch_side_evidence(stats),
                 **_gap_evidence(run, stats, t),
+                # Set when hitches at separate times are a reason for the
+                # finding; the dashboard's hitch reading shows it.
+                **({"hitches_apart_at_s": [round(s, 1) for s in apart]} if apart else {}),
             },
         )
     ]
