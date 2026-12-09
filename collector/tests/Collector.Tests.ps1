@@ -10,6 +10,18 @@ BeforeAll {
     }
 }
 
+Describe 'Get-PCDoctorRevealArguments' {
+    It 'selects the file, quoted, so a path with spaces works' {
+        Get-PCDoctorRevealArguments -Path 'C:\Users\Me\PC Doctor\runs\PCDoctor-run-1.zip' |
+            Should -Be '/select,"C:\Users\Me\PC Doctor\runs\PCDoctor-run-1.zip"'
+    }
+    It 'gives nothing for an empty or relative path or one with a quote' {
+        Get-PCDoctorRevealArguments -Path '' | Should -BeNullOrEmpty
+        Get-PCDoctorRevealArguments -Path 'runs\x.zip' | Should -BeNullOrEmpty
+        Get-PCDoctorRevealArguments -Path 'C:\a"b.zip' | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Add-PCDoctorType' {
     It 'compiles the type and leaves TMP and TEMP as they were' {
         # On GitHub's Windows runner this runs elevated on Windows PowerShell

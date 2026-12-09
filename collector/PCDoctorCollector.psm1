@@ -72,6 +72,17 @@ $script:EventDataKept = @(
 
 function Get-PCDoctorCollectorVersion { $script:CollectorVersion }
 
+function Get-PCDoctorRevealArguments {
+    # The arguments for explorer.exe to open the folder holding a file with
+    # that file selected, so the run's zip is ready to drag into a chat or
+    # onto the dashboard (convenience, 2026-12-09). $null for a path that is
+    # empty, not absolute, or holds a double quote (which would end the
+    # argument early; Windows file names cannot contain one).
+    param([string]$Path)
+    if (-not $Path -or $Path.Contains('"') -or $Path -notmatch '^(?:[A-Za-z]:\\|\\\\)') { return $null }
+    return ('/select,"{0}"' -f $Path)
+}
+
 function Add-PCDoctorType {
     # Add-Type -TypeDefinition, compiled where only Administrators can write.
     # Windows PowerShell 5.1 compiles with csc.exe through the user's %TEMP%

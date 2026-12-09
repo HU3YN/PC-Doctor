@@ -21,7 +21,9 @@ ends (see "CPU temperature" below). It works from a USB stick, with no internet,
    - **Performance capture** (5 minutes): the same, plus frame times and
      sensor readings while a game or stress test runs. Start the game first.
      If nothing is running, the collector says so and waits (see below).
-4. Drop the `PCDoctor-run-....zip` from the `runs` folder onto the dashboard.
+4. When it finishes, the `runs` folder opens with the new
+   `PCDoctor-run-....zip` already selected (from 1.0.5): drag it onto the
+   dashboard or send it to whoever checks the PC.
 
 Windows may warn about a downloaded script the first time ("Windows protected
 your PC" > More info > Run anyway). The script is unsigned for now.

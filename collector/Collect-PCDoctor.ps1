@@ -784,8 +784,23 @@ if ($UploadUrl -and $zipPath) {
         Write-Host '  The zip is still on disk - drop it on the dashboard instead.'
     }
 } elseif ($zipPath) {
-    Write-Host '  Next: take this zip to the master PC and drop it on the Runs page of the dashboard.'
+    Write-Host '  Next: send this zip to whoever checks the PC, or drop it on the Runs page of the dashboard.'
     Write-Host '  (If the collector is on a USB stick, the zip is already on the stick.)'
+}
+# Show the zip in its folder, selected, so nobody has to look for it. Only
+# with someone at the screen; a folder the collector made itself, never a
+# link from a server (the browser is not opened from an administrator
+# window, see above).
+# Not after a successful upload: the result link is what matters then.
+$uploaded = ($UploadUrl -and -not $uploadFailed)
+if ($zipPath -and $interactive -and -not $uploaded -and (Test-Path -LiteralPath $zipPath)) {
+    $reveal = Get-PCDoctorRevealArguments -Path $zipPath
+    if ($reveal) {
+        try {
+            Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList $reveal -ErrorAction Stop
+            Write-Host '  The folder with the zip is open, with the zip selected.'
+        } catch { }
+    }
 }
 Write-Host ''
 if ($uploadFailed) { exit 2 }

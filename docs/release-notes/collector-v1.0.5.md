@@ -32,6 +32,11 @@ code review. Nothing new is collected.
   same user without administrator rights could swap the file first. They now
   compile in a new folder only Administrators can write to. Present in every
   release before this one.
+- **The result is easy to find.** When a run ends, the `runs` folder opens
+  with the new zip selected, ready to drag into a chat or onto the dashboard
+  (not after a successful upload, and not when run from a script). The last
+  line no longer speaks of "the master PC".
+
 ## Tested on
 
 - The Pester tests (new ones for each case) on PowerShell 7.4 for Linux in a
