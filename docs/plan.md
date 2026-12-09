@@ -18,12 +18,14 @@ session', starting at Step 0."
   a test). collector-v1.0.0 to v1.0.4 published, each zip rebuilt from its tag
   to the same SHA-256; `gh attestation verify` passed on the owner's PC for
   1.0.0, 1.0.2 and 1.0.3. Collector 1.0.5 (fixes from an independent code
-  review) is merged and **not tagged**.
+  review, and from a security review on 2026-12-09: the collector's run-time
+  C# was compiled through the user's Temp folder while elevated, in every
+  release up to 1.0.4) is merged and **not tagged**.
 - **Waiting on the owner** (a reminder is set for 2026-12-08 20:00 Pacific, 04:00 UTC on the 9th,
   scheduled task "Remind Huey: collector 1.0.5 tag, check and test capture";
   when it fires, check what is already done):
   1. Tag 1.0.5 by commit hash, from their PC-Doctor folder:
-     `git fetch origin`, `git tag -a collector-v1.0.5 4cad260 -m "Collector 1.0.5"`,
+     `git fetch origin`, `git tag -a collector-v1.0.5 805d408 -m "Collector 1.0.5"` (805d408, not 4cad260: 1.0.5 now includes the security review's fix, run-time C# compiled in an admin-only folder),
      `git push origin collector-v1.0.5`. This session cannot push tags. Then:
      check the release run, download the zip (`gh api` releases/assets), rebuild
      it from the tag in a worktree (`collector_build.py fetch-tools collector`,
