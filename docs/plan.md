@@ -4,87 +4,98 @@ This file is the handoff between work sessions. To continue, start a session
 on this repository and say: "Read docs/plan.md and carry out 'Plan for the next
 session', starting at Step 0."
 
-## Start here (2026-12-08)
+## Start here (2026-12-09)
 
 - **Branches:** everything is on the default branch `claude/festive-cray-nw5hzp`
   (fast-forwarded whenever CI was green; the owner said "if it works, merge
   it"). Work happens on a `claude/...` branch and is fast-forwarded the same
   way after a green CI run (both `ci` and `security`, incl. the two real
-  Windows jobs).
-- **Dashboard redesign: done 2026-12-01** (Step UI, following
-  [design/ui-guidelines.md](design/ui-guidelines.md)). The owner has the
-  before/after screenshots; their reaction decides any second pass.
-- **State:** eleven real runs on the owner's PC (results.md), 8 real cases
-  (rules 8 of 8 and frame-time model 8 of 8, rules 2026.12.3: one burst then
-  smooth play is a note; hitches at separate times are stutter however few),
-  collector-v1.0.0 to v1.0.4 published (1.0.3: waits for
-  the game in front, never picks a launcher; 1.0.4: clearer wait with a countdown; each zip rebuilt from its tag
-  matches, results.md). A 165 FPS cap fixed GTA V's stutter (uncapped it
-  sits at its ~188 FPS ceiling and stalls on the CPU); 180 looked clean once
-  playing (tenth run).
-- **Waiting on the owner:**
-  1. Done 2026-12-08: the 180 FPS golf run is a case (smooth); the one-burst
-     rule (rules 2026.12.2) and the model's whole-run call fix it and the
-     mission run (decision 3 below). Collector 1.0.3 (wait for the game in
-     front and drawing; never pick a launcher helper such as
-     SocialClubHelper.exe) is the other half of the owner's "go with both":
-     released 2026-12-08 (item 2), not yet run on the owner's PC.
-  2. Collector 1.0.3 is released (tag on d18750e; zip rebuilt from the tag
-     matches; `gh attestation verify` succeeded on the owner's PC). Its test
-     capture (eleventh run) showed GTA V behind the console draws nothing (its
-     first frame came when it was brought to the front), so the wait said
-     "nothing running" and the owner pressed
-     Enter. Collector 1.0.4 (clearer words, time left, log of how the wait
-     ended) is released (tag on bc2db60; zip rebuilt from the tag matches,
-     results.md). An independent code review (a helper agent, 2026-12-08)
-     then found three faults in 1.0.3's check, fixed in 1.0.5 (merged after
-     CI, waits for the owner's tag by commit hash): a CPU stress test with
-     anything drawing behind it waited 3 minutes; no window in front counted
-     as "not in front"; a game whose window belongs to another process (a
-     browser game, a Store app) never counted as in front. The same review
-     led to rules 2026.12.4 (spans in play time, no note for a run that was
-     not stutter anyway). The model's whole-run call now counts the frames
-     after its last full window as time after a burst, like the rules; it
-     still judges ~3 s windows, so its burst span can differ by a window. Open: the 1.0.5 tag, its
-     attestation, and a test capture (switch to the game during the countdown).
-     Next collector release: tag the commit by its hash
-     (`git tag -a collector-vX.Y.Z <hash> -m ...`), not a branch name: a
-     branch name means wherever it was at the last fetch. 1.0.2's first tag
-     landed on a commit from before the 1.0.2 changes and the release job
-     refused it. This session cannot push tags.
-  3. Optional (`gh attestation verify` done 2026-12-08 for 1.0.0 and 1.0.2): the old first-run zip
-     (USB drive, 0x9F); removing the PostgreSQL 16 volume after a Docker start
-     (walk them through: `docker compose logs db-upgrade`, then
-     `docker volume rm <name>_pgdata`, never `_pgdata19`); a capture of another
-     game, capped and uncapped; a capture with a known fault on purpose;
-     the GPU benchmark on their RTX 5080; Rust vs PowerShell overhead.
-- **Found by the load test (2026-12-08), fixed:** redis-py 8 gives every
-  connection a 5 s socket timeout, the same as the worker's 5 s wait for a
-  job, so an idle worker got TimeoutError every few seconds, logged "Redis is
-  not reachable", slept 3 s and never updated
-  `pcdoctor_worker_last_poll_timestamp`; the "worker down" alert (no poll for
-  120 s, deploy/monitoring/alerts.yml) would fire on a healthy idle worker.
-  The worker now sets a 15 s socket timeout; checked against Redis 8 in the
-  container (25 s idle: no false message, last poll 4 s old, the queued job
-  done). The API's other Redis clients set their own 2 s timeout and do not
-  block.
-- **Owner's rules:** stutter = a noticeable frame drop, about 100 ms or more
-  (the model's label); a single burst at a mission start does not make a run
-  stutter (their label for the capped mission run). They want to learn: explain
-  as you go, plain English, show commands. They live in Pacific time and ask
-  for reminders (send_later); they send run zips here. The PC is not offered
-  to cloud sessions (Remote Control folders show as not available).
+  Windows jobs). Stack branches that are in CI at the same time, so each
+  fast-forward stays possible.
+- **State:** eleven real runs on the owner's PC (results.md), 8 real cases,
+  rules 2026.12.4: rules 8 of 8 and frame-time model 8 of 8 (the one-burst and
+  separate-hitches rules were written with these cases in view: agreement, not
+  a test). collector-v1.0.0 to v1.0.4 published, each zip rebuilt from its tag
+  to the same SHA-256; `gh attestation verify` passed on the owner's PC for
+  1.0.0, 1.0.2 and 1.0.3. Collector 1.0.5 (fixes from an independent code
+  review) is merged and **not tagged**.
+- **Waiting on the owner** (a reminder is set for 2026-12-08 20:00 Pacific, 04:00 UTC on the 9th,
+  scheduled task "Remind Huey: collector 1.0.5 tag, check and test capture";
+  when it fires, check what is already done):
+  1. Tag 1.0.5 by commit hash, from their PC-Doctor folder:
+     `git fetch origin`, `git tag -a collector-v1.0.5 4cad260 -m "Collector 1.0.5"`,
+     `git push origin collector-v1.0.5`. This session cannot push tags. Then:
+     check the release run, download the zip (`gh api` releases/assets), rebuild
+     it from the tag in a worktree (`collector_build.py fetch-tools collector`,
+     then `--require-presentmon --require-temperature-tools collector
+     dist/PCDoctor-collector.zip`) and compare SHA-256; record in results.md.
+  2. On their PC: `gh attestation verify` on the 1.0.5 zip (they have `gh`,
+     logged in; use `gh release download ... --clobber`), unzip into a new
+     folder (the zip holds a `PCDoctor-collector` folder), check the version
+     line, then a test capture: leave the console in front after the countdown
+     (expect "No game is drawing in front yet" and a countdown), do not press
+     Enter, switch to GTA V, play 5 minutes, send the zip.
+  3. Most useful next: a capture of **another game**, capped and uncapped - the
+     first real test of the one-burst and separate-hitches rules.
+  4. Optional: the old first-run zip (USB drive, 0x9F); removing the PostgreSQL
+     16 volume after a Docker start (walk them through: `docker compose logs
+     db-upgrade`, then `docker volume rm <name>_pgdata`, never `_pgdata19`); a
+     capture with a known fault on purpose; the GPU benchmark on their RTX 5080;
+     Rust vs PowerShell overhead.
+- **Done 2026-12-08/09, details in results.md:** collector 1.0.2 to 1.0.5
+  (questions wait for the answer; wait for the game in front; never pick a
+  launcher; a clearer wait with a countdown; the review's three fixes);
+  rules 2026.12.2 to 2026.12.4 (one burst then smooth play is a note; hitches
+  at separate times are stutter; spans in play time); the analyzer chooses
+  the program like the collector; a fuzz test of the stutter rules (5,000
+  inputs, no failure); the first k6 load test and worker scaling (2.84, 5.67,
+  8.31 runs a second with 1-3 workers); a worker bug found by it (redis-py 8's
+  5 s socket timeout, see below); a dashboard hitch reading (the stutter
+  warning no longer lands on readings that did not cross their limits); the
+  model's CPU timings; Dependabot #37-#39 applied (the setup-node SHA checked
+  against the upstream tag) - the pull requests stay open until Dependabot
+  closes them.
+- **Found by the load test, fixed:** redis-py 8 gives every connection a 5 s
+  socket timeout, the same as the worker's 5 s wait for a job, so an idle
+  worker got TimeoutError, logged "Redis is not reachable", slept 3 s and never
+  updated `pcdoctor_worker_last_poll_timestamp`; the "worker down" alert
+  (no poll for 120 s, deploy/monitoring/alerts.yml) would have fired on a
+  healthy idle worker. The worker now sets a 15 s socket timeout; checked with
+  Redis 8 and PostgreSQL 19 (no error line in any worker log). It is the only
+  blocking Redis call in the code.
+- **Owner's rules:** stutter = a noticeable frame drop, about 100 ms or more.
+  One burst as a round or mission loads is not stutter (their label for the
+  capped mission run and the 180 FPS golf run); two noticeable hitches at
+  separate times during play are (their label for the eleventh run, "it was
+  noticeable"). They want to learn: explain as you go, plain English, show
+  commands, one clear next step. They live in Pacific time and ask for
+  reminders (send_later); they send run zips here. The PC is not offered to
+  cloud sessions.
 - **How runs are handled:** unpack each upload into its own new folder in the
   scratchpad with `python3 -I` (check names, sizes), grep for user and
-  computer names, `pcdoctor-analyze <dir>` and `pcdoctor-analyze compare`,
-  hitch timeline from presentmon.csv, sensors; record in results.md with
-  context; make a case with `eval/make_case.py` only with the owner's label;
-  score `eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`
-  (ml/frames/.venv, CPU torch from download.pytorch.org).
+  computer names, `pcdoctor-analyze <dir>`, hitch timeline from presentmon.csv
+  **on the capture clock** (PresentMon's TimeInMs from its start, not from the
+  game's first frame: the eleventh run's game started 36.6 s in), sensors;
+  record in results.md with context; make a case with `eval/make_case.py` only
+  with the owner's label (`--expect` / `--absent`); score
+  `eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`.
+- **This environment:** Python venv `.venv` (`pip install -e "workers[dev]" -e
+  "api[dev]"`); `ml/frames/.venv` with CPU torch from download.pytorch.org;
+  `web/node_modules` from `npm ci`. Pester for local collector tests comes from
+  nuget.org's flat container (PSGallery is blocked); 8 Windows-only tests fail
+  on Linux, as expected. Docker runs (`dockerd` by hand), and images pull from
+  Docker Hub when its anonymous limit allows, but **image builds cannot reach
+  the network** (the proxy's CA is not in the build containers), so the
+  Compose stack does not build here: run the Go upload service, the worker and
+  the API natively, Redis and PostgreSQL from their pinned images. k6 1.0.0
+  comes from its GitHub release (checksum checked). The GitHub API reaches
+  only this repository.
 - **Working style the owner asked for:** use helper agents for the simpler,
-  separable tasks (each in its own files, told not to commit), do the harder
-  or security-sensitive parts yourself, test and commit each piece, push, read
-  CI, never let half-finished work be committed.
+  separable tasks (each in its own files, told not to commit) and for an
+  independent review of anything important; do the harder or
+  security-sensitive parts yourself; test and commit each piece, push, read
+  CI, never let half-finished work be committed; when nothing useful is left
+  that does not need the owner, say so.
 
 ## Where things stand (2026-11-30)
 
