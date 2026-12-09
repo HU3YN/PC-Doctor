@@ -4,7 +4,7 @@ Two goals: a tool worth using at work, and real practice in the skills
 internship postings ask for. The plan's own rules apply: **ship in order**,
 and **only finished, measured work goes on a resume**.
 
-## Where things stand (2026-12-04)
+## Where things stand (2026-12-08)
 
 "Built" means the code exists and its tests pass in CI. It does not mean it
 has been tried on real hardware or real accounts - the right-hand column says
@@ -17,7 +17,7 @@ can check; [results.md](results.md) has every measured number.
 | 2 | AI troubleshooter (`POST /api/assist/troubleshoot`) and its scoring script (`eval/agent_eval.py`) | Built. Rules alone: 8 of 8 real labeled cases right (rules 2026.12.4, 2026-12-08) | A run against the real API; 20+ real labeled cases |
 | 3 | Go upload service, Redis queue and worker, Prometheus metrics, Grafana, alerts, k6 load test, Terraform and k3s files | Built | Terraform and k3s applied to a real AWS account; k6 numbers |
 | 4 | Discord and Google sign-in (OAuth with PKCE), member accounts, webhook, Discord bot, bot upload token | Built | Real Discord/Google apps; the bot on a moderator-approved server |
-| 5 | Frame-time model (PyTorch 1-D CNN) compared with the stutter rule | Trained on synthetic data, checked on 8 real captures: 8 of 8 on whole runs (with the one-burst rule, 2026-12-08). A stutter frame is at least 2x the base, at least 8 ms longer and at least 100 ms (the owner's definition). Three cases were in view while the label and generator were tuned; the two golf runs of 2026-12-07 were not | New captures as a real test; retraining once real cases exist |
+| 5 | Frame-time model (PyTorch 1-D CNN) compared with the stutter rule | Trained on synthetic data, checked on 8 real captures: 8 of 8 on whole runs (with the one-burst rule, 2026-12-08). A stutter frame is at least 2x the base, at least 8 ms longer and at least 100 ms (the owner's definition). Three cases were in view while the label and generator were tuned; the three golf runs of 2026-12-07 were not, but they were in view, the 180 FPS one among them, when the one-burst rule (part of the whole-run call) was chosen | New captures as a real test; retraining once real cases exist |
 | 6 | Rust capture collector, live streaming, DuckDB build comparison | Built; CI on Windows runs it with the real PresentMon (accepted, a changed copy refused) and Windows' counters | A run on a real PC with a game; overhead against PowerShell |
 | 7 | ESP32 + SHT31 case sensor: firmware, UDP receiver | Built, host tests only | Compiled for the ESP32 and run on the board; loss and sample rate measured |
 | 8 | ONNX export and CPU/GPU benchmark | Built | Run on the owner's PC (RTX 5080) |

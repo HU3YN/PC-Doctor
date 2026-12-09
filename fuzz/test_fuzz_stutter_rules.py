@@ -1,4 +1,4 @@
-"""Fuzz the stutter rules on realistic frame sequences (rules 2026.12.3).
+"""Fuzz the stutter rules on realistic frame sequences (rules 2026.12.4).
 
 The file fuzz tests rarely reach the one-burst and separate-hitches paths:
 those need hundreds of frames with hitches in particular places. Here the

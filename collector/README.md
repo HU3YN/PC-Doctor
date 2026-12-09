@@ -15,8 +15,9 @@ ends (see "CPU temperature" below). It works from a USB stick, with no internet,
 2. Double-click **`PCDoctor.cmd`**. Windows asks for administrator rights -
    needed for disk health counters and frame times.
 3. Choose:
-   - **Quick health check** (about 20 seconds): specs, crash and hardware
-     events from the last 30 days, disk health.
+   - **Quick health check** (well under a minute: 4 seconds on the owner's
+     PC, 2026-11-15): specs, crash and hardware events from the last 30
+     days, disk health.
    - **Performance capture** (5 minutes): the same, plus frame times and
      sensor readings while a game or stress test runs. Start the game first.
      If nothing is running, the collector says so and waits (see below).
@@ -152,7 +153,11 @@ shell process, the console or a game launcher) is drawing with the graphics
 card at 1% or more of its 3D engine - a game capped at 60 fps can sit at 5%
 load and still be running. From 1.0.3, while a program is drawing, it must
 also be the window in front in most readings: a game loading behind the
-console window does not start the capture, whatever the load. If it is idle,
+console window does not start the capture, whatever the load. From 1.0.5
+there are exceptions: a busy CPU with a quiet graphics card counts as a
+stress test even while something draws behind it, and with no window in
+front (a locked PC) or a Store app's window in front, which window is in
+front counts as not known and the check is skipped. If it is idle,
 or the game is not in front, the collector says so
 and waits up to 3 minutes for a game or stress test to start or for the game
 to come to the front, showing the time left; press Enter only to capture

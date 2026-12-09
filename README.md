@@ -9,9 +9,9 @@ problem in front of you.
 > diagnostics product, so pick another before publishing this widely.
 
 **Status:** all ten phases of the [roadmap](docs/roadmap.md) have working,
-tested code. The collector and the diagnosis have run nine times on the
-owner's gaming PC (GTA V, 2026-11-15 to 2026-12-07), and collector releases
-1.0.0 and 1.0.1 are published. The cloud parts, the bot, the phone flow and
+tested code. The collector and the diagnosis have run eleven times on the
+owner's gaming PC (GTA V, 2026-11-15 to 2026-12-08), and collector releases
+1.0.0 to 1.0.4 are published (1.0.5 is merged, not yet tagged). The cloud parts, the bot, the phone flow and
 the sensor node have only run in CI - [what is verified](docs/results.md) and
 [what only you can test](docs/testing.md#what-only-the-owner-can-prove).
 
@@ -34,7 +34,7 @@ the sensor node have only run in CI - [what is verified](docs/results.md) and
 
 1. **Collect.** Copy the [`collector`](collector/) folder to the PC (a USB
    stick works) and double-click `PCDoctor.cmd`. A quick health check takes
-   about 20 seconds; a performance capture runs for 5 minutes while a game or
+   well under a minute (4 seconds on the owner's PC, 2026-11-15); a performance capture runs for 5 minutes while a game or
    stress test is going (if nothing is running it says so and waits for you
    to start one). The collector download includes Intel's PresentMon for
    frame times. It writes one zip file. It changes nothing on the PC, with one exception

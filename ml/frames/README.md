@@ -77,8 +77,9 @@ noticeable frame drop, and only a hitch of around 100 ms is noticeable. Their
 labels agree (single 53 and 67 ms frames at 60 Hz: smooth; 42 frames of
 100-504 ms: stutter). Published studies, read only as search summaries, put a
 just-noticeable single spike at about 50-75 ms, so 100 ms is at the strict
-end. The rule has no such floor; it judges a whole capture by spikes per
-minute.
+end. The rule judges a whole capture by spikes per minute, with no such
+floor there; since rules 2026.12.2 and 2026.12.3 it also uses 100 ms hitches
+for the one-burst and separate-hitches tests (docs/rules.md).
 
 The rule has to *estimate* the base from the median of the previous 30
 frames. The generator *knows* it. So the label is not "what the rule says". If
@@ -230,8 +231,8 @@ Synthetic test set: 450 windows from 57 series (PLUMBING CHECK - not a result)
 ONNX Runtime vs PyTorch on 63 windows: max |difference| 7.63e-06 (allowed 1e-4) -> MATCH
 ```
 
-The benchmark was not re-run; the model's shape did not change. Run of
-2026-11-14, before those changes:
+The benchmark was re-run on 2026-12-08 (docs/results.md, "Model speed");
+the model's shape did not change. Run of 2026-11-14, before those changes:
 
 ```text
 train  6810 windows, 1339 stutter / val 712, 158 / test 456, 123   (series split 70/15/15)
@@ -290,11 +291,13 @@ modes are gone on this capture, nothing more.
 
 ## Not verified
 
-- **Five real labeled captures**, one game (GTA V) on one PC, labels from
-  the owner (`eval/cases/`; results in docs/results.md): 5 of 5 on whole
-  runs. That is a check, not an accuracy for the model or the rule. The two
-  golf runs of 2026-12-07 were never used in tuning; the capped one is the
-  smooth capped capture the capped-blip change needed.
+- **Eight real labeled captures**, one game (GTA V) on one PC, labels from
+  the owner (`eval/cases/`; results in docs/results.md): 8 of 8 on whole
+  runs. That is a check, not an accuracy for the model or the rule. The three
+  golf runs of 2026-12-07 were never used to tune the label or the
+  generator, but they were in view, the 180 FPS one among them, when the
+  one-burst rule (part of the model's whole-run call) was chosen. The 165 FPS
+  one is the smooth capped capture the capped-blip change needed.
 - **GPU not tested.** The build machine has no GPU. The CUDA paths in
   `benchmark.py` (PyTorch `cuda`, ONNX Runtime `CUDAExecutionProvider`) have
   never run.
@@ -307,4 +310,6 @@ modes are gone on this capture, nothing more.
 - Whether the label definition matches what players actually feel as stutter
   is an assumption. It uses the rule's 2x and 8 ms thresholds (themselves
   starting values, docs/rules.md) and adds the owner's 100 ms floor, which
-  the rule does not have.
+  the rule's spikes-per-minute count does not have (its one-burst and
+  separate-hitches tests, since rules 2026.12.2 and 2026.12.3, do use 100 ms
+  hitches).
