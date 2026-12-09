@@ -37,6 +37,11 @@ code review. Nothing new is collected.
   (not after a successful upload, and not when run from a script). The last
   line no longer speaks of "the master PC".
 
+- **Opened from inside the zip?** Double-clicking `PCDoctor.cmd` without
+  unzipping first made Windows copy just that file to a temp folder, and the
+  run failed with a PowerShell error. It now says to use "Extract All..."
+  first, before asking for administrator rights.
+
 ## Tested on
 
 - The Pester tests (new ones for each case) on PowerShell 7.4 for Linux in a

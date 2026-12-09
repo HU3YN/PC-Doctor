@@ -9,6 +9,18 @@ rem Anything you add after the file name is passed on, for example:
 rem   PCDoctor.cmd -Mode Capture -Seconds 300
 setlocal
 
+rem Opened from inside the zip, Windows copies only this one file to a temp
+rem folder, so the rest of the collector is not next to it.
+if not exist "%~dp0Collect-PCDoctor.ps1" (
+  echo PC Doctor cannot find its other files next to this one.
+  echo This usually means it was opened from inside the zip. Close this window,
+  echo right-click the zip, choose "Extract All...", open the folder it makes
+  echo and double-click PCDoctor.cmd in there.
+  echo.
+  pause
+  exit /b 1
+)
+
 rem "fltmc" only works for an administrator, so it is a quick way to check.
 fltmc >nul 2>&1
 if %errorlevel%==0 goto run

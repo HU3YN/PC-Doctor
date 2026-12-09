@@ -10,6 +10,21 @@ BeforeAll {
     }
 }
 
+Describe 'PCDoctor.cmd opened on its own' {
+    It 'says to unzip first and stops, before asking for administrator rights' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        # As when it is double-clicked inside the zip: Windows copies only this
+        # file to a temp folder (convenience, 2026-12-09).
+        $alone = Join-Path $TestDrive 'alone'
+        $null = New-Item -ItemType Directory -Path $alone
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\PCDoctor.cmd') -Destination $alone
+        $cmd = Join-Path $alone 'PCDoctor.cmd'
+        $output = cmd.exe /d /c "`"$cmd`" < nul" 2>&1 | Out-String
+        $LASTEXITCODE | Should -Be 1
+        $output | Should -Match 'Extract All'
+        $output | Should -Not -Match 'administrator rights'
+    }
+}
+
 Describe 'Get-PCDoctorRevealArguments' {
     It 'selects the file, quoted, so a path with spaces works' {
         Get-PCDoctorRevealArguments -Path 'C:\Users\Me\PC Doctor\runs\PCDoctor-run-1.zip' |
