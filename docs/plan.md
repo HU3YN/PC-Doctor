@@ -25,7 +25,7 @@ session', starting at Step 0."
   scheduled task "Remind Huey: collector 1.0.5 tag, check and test capture";
   when it fires, check what is already done):
   1. Tag 1.0.5 by commit hash, from their PC-Doctor folder:
-     `git fetch origin`, `git tag -a collector-v1.0.5 805d408 -m "Collector 1.0.5"` (805d408, not 4cad260: 1.0.5 now includes the security review's fix, run-time C# compiled in an admin-only folder),
+     `git fetch origin`, `git tag -a collector-v1.0.5 51359a9 -m "Collector 1.0.5"` (51359a9, not 805d408 or 4cad260: 1.0.5 now also has the security review's fix, run-time C# compiled in an admin-only folder, and two convenience changes: the runs folder opens with the zip selected, and PCDoctor.cmd opened from inside the zip says to unzip first),
      `git push origin collector-v1.0.5`. This session cannot push tags. Then:
      check the release run, download the zip (`gh api` releases/assets), rebuild
      it from the tag in a worktree (`collector_build.py fetch-tools collector`,
