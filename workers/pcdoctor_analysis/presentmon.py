@@ -206,8 +206,22 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     i_drop = col(DROPPED_COLUMNS)
     i_mode = col(PRESENT_MODE_COLUMNS)
 
+    # Only the columns used below are kept for each row: PresentMon writes
+    # about 28, and keeping whole rows took 1 GB for an hour at 180 FPS, over
+    # the deployment's 768 MB limit (measured 2026-12-09). In a kept row, a
+    # cell the row was too short for is None.
+    used = (i_ft, i_time, i_gpu, i_cpu, i_disp, i_drop, i_mode)
+    keep = sorted({i for i in used if i is not None})
+    slot = {old: new for new, old in enumerate(keep)}
+
+    def at(index: int | None) -> int | None:
+        return None if index is None else slot[index]
+
+    n_ft, n_time, n_gpu, n_cpu = slot[i_ft], at(i_time), at(i_gpu), at(i_cpu)
+    n_disp, n_drop, n_mode = at(i_disp), at(i_drop), at(i_mode)
+
     # One pass: keep the rows, grouped by (application, pid, swap chain).
-    groups: dict[tuple[str, str, str], list[list[str]]] = {}
+    groups: dict[tuple[str, str, str], list[tuple[str | None, ...]]] = {}
     count = 0
     for row in reader:
         if not row or len(row) <= i_ft:
@@ -220,7 +234,7 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
             row[i_pid].strip() if i_pid is not None and i_pid < len(row) else "",
             row[i_swap].strip() if i_swap is not None and i_swap < len(row) else "",
         )
-        groups.setdefault(key, []).append(row)
+        groups.setdefault(key, []).append(tuple(row[i] if i < len(row) else None for i in keep))
 
     if not groups:
         raise PresentMonError(
@@ -232,9 +246,9 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     gpu_ms_per_app: Counter[str] = Counter()
     for (app, _pid, _swap), rows in groups.items():
         frames_per_app[app] += len(rows)
-        if i_gpu is not None:
+        if n_gpu is not None:
             for row in rows:
-                ms = _to_float(row[i_gpu]) if i_gpu < len(row) else None
+                ms = _to_float(row[n_gpu])
                 if ms is not None and 0 < ms < 10000:
                     gpu_ms_per_app[app] += ms
 
@@ -258,26 +272,32 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     cpu_busy: list[float] = []
     modes: Counter[str] = Counter()
     dropped = 0
-    dropped_known = i_disp is not None or i_drop is not None
+    dropped_known = n_disp is not None or n_drop is not None
     skipped = 0
 
     for row in rows:
-        ft = _to_float(row[i_ft])
+        ft = _to_float(row[n_ft])
         if ft is None or not MIN_FRAME_TIME_MS <= ft <= MAX_FRAME_TIME_MS:
             skipped += 1  # unusable; the first frame of a capture has no previous present
             continue
         frame_times.append(ft)
-        times.append(_to_float(row[i_time]) if i_time is not None and i_time < len(row) else None)
-        if i_gpu is not None and i_gpu < len(row):
-            gpu_busy.append(_to_float(row[i_gpu]) or 0.0)
-        if i_cpu is not None and i_cpu < len(row):
-            cpu_busy.append(_to_float(row[i_cpu]) or 0.0)
-        if i_mode is not None and i_mode < len(row):
-            modes[row[i_mode].strip()[:64]] += 1
-        if i_drop is not None and i_drop < len(row):
-            if row[i_drop].strip() == "1":
+        time_cell = row[n_time] if n_time is not None else None
+        times.append(_to_float(time_cell) if time_cell is not None else None)
+        gpu_cell = row[n_gpu] if n_gpu is not None else None
+        if gpu_cell is not None:
+            gpu_busy.append(_to_float(gpu_cell) or 0.0)
+        cpu_cell = row[n_cpu] if n_cpu is not None else None
+        if cpu_cell is not None:
+            cpu_busy.append(_to_float(cpu_cell) or 0.0)
+        mode_cell = row[n_mode] if n_mode is not None else None
+        if mode_cell is not None:
+            modes[mode_cell.strip()[:64]] += 1
+        drop_cell = row[n_drop] if n_drop is not None else None
+        disp_cell = row[n_disp] if n_disp is not None else None
+        if drop_cell is not None:
+            if drop_cell.strip() == "1":
                 dropped += 1
-        elif i_disp is not None and i_disp < len(row) and row[i_disp].strip().upper() == "NA":
+        elif disp_cell is not None and disp_cell.strip().upper() == "NA":
             dropped += 1
 
     if not frame_times:
