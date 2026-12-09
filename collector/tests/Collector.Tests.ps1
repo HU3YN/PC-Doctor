@@ -22,6 +22,24 @@ Describe 'Add-PCDoctorType' {
         $env:TMP | Should -Be $tmp
         $env:TEMP | Should -Be $temp
     }
+    It 'relies on Add-Type compiling through TMP on Windows PowerShell 5.1' -Skip:($PSVersionTable.PSEdition -eq 'Core') {
+        # The fix moves the compile by moving TMP and TEMP. This shows 5.1's
+        # Add-Type really goes through them: pointed at a folder that does not
+        # exist, the compile fails (security review, 2026-12-09).
+        $tmp = $env:TMP
+        $temp = $env:TEMP
+        $missing = Join-Path $env:SystemDrive ('pcdoctor-no-such-folder-' + [guid]::NewGuid().ToString('N'))
+        $name = 'PCDoctorTmpProbe' + [guid]::NewGuid().ToString('N')
+        try {
+            $env:TMP = $missing
+            $env:TEMP = $missing
+            { Add-Type -TypeDefinition ('public static class ' + $name + ' { }') -ErrorAction Stop } | Should -Throw
+        } finally {
+            $env:TMP = $tmp
+            $env:TEMP = $temp
+        }
+        ($name -as [type]) | Should -BeNullOrEmpty
+    }
     It 'puts TMP and TEMP back when the compile fails' {
         $tmp = $env:TMP
         { Add-PCDoctorType -Source 'this is not C#' } | Should -Throw
