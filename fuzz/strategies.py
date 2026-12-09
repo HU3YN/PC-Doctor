@@ -262,6 +262,7 @@ def _load_at_start(draw: st.DrawFn) -> Any:
             )
         ),
         "drawing_3d_pct": draw(_pct),
+        "game_in_front": draw(_flag),
     }
 
 

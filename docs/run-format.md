@@ -40,10 +40,16 @@ means the same as `null`.
   (medians of three readings) and `waited_seconds` (how long it waited for a
   game or stress test to start). "Busy" is a GPU at 30% or more, a CPU at
   50% or more, or a program drawing with the GPU. `drawing_process` (added
-  2026-11-29) is the name of the busiest non-shell program using the GPU's
-  3D engine at 1% or more in most of the three readings (e.g. `GTA5.exe`),
-  or `null`; `drawing_3d_pct` is its 3D use in percent, or `null`. No other
-  program's name is stored.
+  2026-11-29) is about the busiest program, other than the Windows shell, the
+  console and game launchers, using the GPU's 3D engine at 1% or more in most
+  of the three readings: its name when it is the program that was captured
+  (e.g. `GTA5.exe`), `another program` when it is not, or `null`;
+  `drawing_3d_pct` is its 3D use in percent, or `null`. No other program's
+  name is stored here. `game_in_front` (added 2026-12-08, collector 1.0.3):
+  `true` when the drawing program owned the window in front in most of the
+  readings, `false` when it did not (the capture then waits, unless the CPU is
+  busy with a quiet GPU, a stress test, from 1.0.5), `null` when nothing was
+  drawing or the window in front could not be told. Older runs lack the field.
 - `manifest.json` `capture.presentmon.gpu_busy_seconds` and
   `capture.presentmon.other_programs` (added 2026-12-02, collector 1.0.1):
   the kept program's GPU time in seconds (the sum of PresentMon's
