@@ -522,7 +522,17 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
                 **_gap_evidence(run, stats, t),
                 # Set when hitches at separate times are a reason for the
                 # finding; the dashboard's hitch reading shows it.
-                **({"hitches_apart_at_s": [round(s, 1) for s in apart]} if apart else {}),
+                # At most the first 20 times, plus the count: a hostile upload
+                # with thousands of hitches stays small (security review,
+                # 2026-12-09).
+                **(
+                    {
+                        "hitches_apart_at_s": [round(s, 1) for s in apart[:20]],
+                        "hitches_apart_count": len(apart),
+                    }
+                    if apart
+                    else {}
+                ),
             },
         )
     ]

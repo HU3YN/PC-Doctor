@@ -212,8 +212,19 @@ def test_hitches_at_separate_times_are_stutter_however_few():
     assert performance.hitches_apart(run, T) is not None
     finding = one(performance.stutter(run, T))
     assert "came at separate times (1:20 and 3:21)" in finding.summary
+    assert finding.evidence["hitches_apart_count"] == 2
+    assert len(finding.evidence["hitches_apart_at_s"]) == 2
     assert performance.burst_note(run, T) is None
     assert performance.long_gap_note(run, T) is None
+
+
+def test_hitch_times_in_the_evidence_are_capped():
+    frames: list[float] = []
+    for _ in range(60):
+        frames += _play(10) + [300.0]
+    finding = one(performance.stutter(make_run(frames=make_frames(frames)), T))
+    assert finding.evidence["hitches_apart_count"] == 60
+    assert len(finding.evidence["hitches_apart_at_s"]) == 20
 
 
 def test_one_hitch_alone_or_hitches_within_a_minute_are_not_apart():

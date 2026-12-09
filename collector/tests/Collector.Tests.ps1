@@ -10,6 +10,25 @@ BeforeAll {
     }
 }
 
+Describe 'Add-PCDoctorType' {
+    It 'compiles the type and leaves TMP and TEMP as they were' {
+        # On GitHub's Windows runner this runs elevated on Windows PowerShell
+        # 5.1, where the compile goes through an admin-only folder.
+        $tmp = $env:TMP
+        $temp = $env:TEMP
+        $name = 'PCDoctorAddTypeTest' + [guid]::NewGuid().ToString('N')
+        Add-PCDoctorType -Source ('public static class ' + $name + ' { public static int Answer() { return 42; } }')
+        ($name -as [type])::Answer() | Should -Be 42
+        $env:TMP | Should -Be $tmp
+        $env:TEMP | Should -Be $temp
+    }
+    It 'puts TMP and TEMP back when the compile fails' {
+        $tmp = $env:TMP
+        { Add-PCDoctorType -Source 'this is not C#' } | Should -Throw
+        $env:TMP | Should -Be $tmp
+    }
+}
+
 Describe 'Protect-PCDoctorText' {
     It 'removes user folders, serial numbers and the computer name' {
         $text = "Dump at C:\Users\Alice\AppData\x.dmp, device serial number: ABC123XYZ on $env:COMPUTERNAME"

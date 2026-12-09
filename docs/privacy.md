@@ -74,10 +74,19 @@ the module.
   on the owner's PC) - and nothing that never drew. No window titles, pages
   or files. The names reach whoever can open the run on the dashboard,
   including a private run link; they are not sent to the AI helper.
-  Collector 1.0.0 and earlier keep only the count.
+  Collector 1.0.0 and earlier keep only the count. From 1.0.2, when the
+  program was chosen by GPU time and another program that could have been
+  chosen drew more frames, that one program's name and frame count are also
+  kept (`capture.presentmon.more_frames_elsewhere`) and written in the same
+  words to `collector.log` ("... drew more frames; ... was kept"). It can be a
+  program outside the 20 listed, so a run names at most 21 programs.
   During a capture the collector also notes which program's window is in
   front, but stores only a yes/no per second for whether it was the game's
-  (`game_foreground` in `sensors.csv`), never the other program's name.
+  (`game_foreground` in `sensors.csv`), never the other program's name. From
+  1.0.3 it also looks while it waits for the game before the capture; that
+  keeps only a yes/no in `manifest.json` (`capture.load_at_start.game_in_front`),
+  and the name of the program in front is used for the comparison in memory
+  and never written.
 - **No volume labels** (people name drives after themselves).
 
 As a second line of defence, any text taken from Windows (event messages) is

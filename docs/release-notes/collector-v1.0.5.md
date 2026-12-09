@@ -24,6 +24,14 @@ code review. Nothing new is collected.
   window belongs to ApplicationFrameHost.exe, which app is in front is
   treated as not known.
 
+- **Run-time C# compiled in an admin-only folder** (an independent security
+  review, 2026-12-09). Windows PowerShell 5.1 compiles the collector's small
+  C# helpers (screen modes, GPU counters, the window in front, the
+  temperature reader's library loader) through the user's Temp folder and
+  loads the result from there; when run as administrator, a program of the
+  same user without administrator rights could swap the file first. They now
+  compile in a new folder only Administrators can write to. Present in every
+  release before this one.
 ## Tested on
 
 - The Pester tests (new ones for each case) on PowerShell 7.4 for Linux in a

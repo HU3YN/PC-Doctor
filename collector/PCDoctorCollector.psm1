@@ -72,6 +72,35 @@ $script:EventDataKept = @(
 
 function Get-PCDoctorCollectorVersion { $script:CollectorVersion }
 
+function Add-PCDoctorType {
+    # Add-Type -TypeDefinition, compiled where only Administrators can write.
+    # Windows PowerShell 5.1 compiles with csc.exe through the user's %TEMP%
+    # and loads the DLL it writes there; when elevated, a program of the same
+    # user running without elevation could swap that DLL before it loads and
+    # run as administrator (security review, 2026-12-09; the threat model's
+    # "never from the user's Temp"). So, elevated on 5.1, TMP and TEMP point
+    # at a new admin-only folder for the compile and are put back after.
+    # PowerShell 7 compiles in memory.
+    param([Parameter(Mandatory)][string]$Source)
+    $folder = $null
+    $oldTmp = $env:TMP
+    $oldTemp = $env:TEMP
+    if ($PSVersionTable.PSEdition -ne 'Core' -and (Test-PCDoctorAdmin)) {
+        $folder = New-PCDoctorSecureFolder -Prefix 'pcdoctor-cs'
+        $env:TMP = $folder
+        $env:TEMP = $folder
+    }
+    try {
+        Add-Type -TypeDefinition $Source -ErrorAction Stop
+    } finally {
+        if ($folder) {
+            $env:TMP = $oldTmp
+            $env:TEMP = $oldTemp
+            Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Test-PCDoctorNeverTheGame {
     # A Windows shell process, the console PC Doctor runs in, or a game
     # launcher or overlay: never picked as the program being tested.
@@ -432,7 +461,7 @@ function Get-PCDoctorDisplays {
     # Windows and the monitor offer. Empty when Windows answers nothing.
     $screens = @()
     try {
-        if (-not ('PCDoctorDisplayModes' -as [type])) { Add-Type -TypeDefinition $script:DisplayModeSource -ErrorAction Stop }
+        if (-not ('PCDoctorDisplayModes' -as [type])) { Add-PCDoctorType -Source $script:DisplayModeSource }
         $screens = @([PCDoctorDisplayModes]::Read())
     } catch { return @() }
     return (ConvertTo-PCDoctorDisplays -Screens $screens -Monitors (Get-PCDoctorMonitors))
@@ -1084,7 +1113,7 @@ function Get-PCDoctorGpuPerf {
     # tried again for every sample.
     if ($script:GpuPerfUnavailable) { return @() }
     try {
-        if (-not ('PCDoctorGpuPerf' -as [type])) { Add-Type -TypeDefinition $script:GpuPerfSource -ErrorAction Stop }
+        if (-not ('PCDoctorGpuPerf' -as [type])) { Add-PCDoctorType -Source $script:GpuPerfSource }
         $adapters = @([PCDoctorGpuPerf]::Read())
     } catch {
         $script:GpuPerfUnavailable = $true
@@ -1529,7 +1558,7 @@ function Get-PCDoctorForegroundProcessId {
     # failed compile is not retried: this runs once per sample.
     if ($script:ForegroundUnavailable) { return $null }
     try {
-        if (-not ('PCDoctorForeground' -as [type])) { Add-Type -TypeDefinition $script:ForegroundSource -ErrorAction Stop }
+        if (-not ('PCDoctorForeground' -as [type])) { Add-PCDoctorType -Source $script:ForegroundSource }
     } catch { $script:ForegroundUnavailable = $true; return $null }
     try { return [long][PCDoctorForeground]::ProcessId() } catch { return $null }
 }
@@ -1829,6 +1858,11 @@ trap {
     [System.IO.File]::WriteAllText($OutFile + '.error', $text)
     exit 1
 }
+# Compile in this admin-only folder, not the user's %TEMP% (security review,
+# 2026-12-09; see Add-PCDoctorType): Windows PowerShell 5.1 writes the DLL to
+# TEMP and loads it from there.
+$env:TMP = Split-Path -Parent $PSCommandPath
+$env:TEMP = $env:TMP
 Add-Type -TypeDefinition @"
 using System; using System.IO; using System.Reflection;
 public static class PCDoctorLhmResolver {
