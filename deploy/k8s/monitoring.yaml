@@ -37,7 +37,12 @@ spec:
     metadata:
       labels: {app: prometheus}
     spec:
-      securityContext: {runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: prometheus
           image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
@@ -50,6 +55,7 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 512Mi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           volumeMounts:
             - {name: config, mountPath: /etc/prometheus/prometheus.yml, subPath: prometheus.yml}
             - {name: alerts, mountPath: /etc/prometheus/alerts.yml, subPath: alerts.yml}
@@ -89,6 +95,13 @@ spec:
     metadata:
       labels: {app: grafana}
     spec:
+      automountServiceAccountToken: false
+      # The grafana image already runs as uid 472 (group 0), which owns
+      # /var/lib/grafana in the image.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: grafana
           image: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
@@ -103,6 +116,7 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 384Mi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           volumeMounts:
             - {name: datasources, mountPath: /etc/grafana/provisioning/datasources}
             - {name: providers, mountPath: /etc/grafana/provisioning/dashboards}

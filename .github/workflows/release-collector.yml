@@ -14,7 +14,10 @@ name: release collector
 #
 #   gh attestation verify PCDoctor-collector.zip --repo HU3YN/PC-Doctor
 #
-# "Run workflow" (manual) builds and attests without publishing a release.
+# and check that the output names refs/tags/collector-vX.Y.Z (the tag of the
+# release you downloaded). "Run workflow" (manual) only builds the zip: it is
+# neither attested nor published, so a build of a branch can never carry a
+# valid attestation (security audit, 2026-12-10).
 #
 # This is the one workflow that signs something, so every action is pinned to
 # a commit, not a tag that could be moved.
@@ -70,6 +73,7 @@ jobs:
           cat PCDoctor-collector.zip.sha256
 
       - name: Attest where it came from (this repository, this workflow, this commit)
+        if: startsWith(github.ref, 'refs/tags/collector-v')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/PCDoctor-collector.zip
@@ -89,6 +93,8 @@ jobs:
           Check it before running it as administrator:
 
               gh attestation verify PCDoctor-collector.zip --repo ${{ github.repository }}
+
+          It must say "Verification succeeded" and name refs/tags/$TAG.
 
           or, on Windows without gh, compare with the hash above:
 

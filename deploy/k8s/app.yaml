@@ -26,7 +26,12 @@ spec:
     metadata:
       labels: {app: api}
     spec:
-      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      automountServiceAccountToken: false # nothing here talks to the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: api
           image: pcdoctor/api:local
@@ -66,12 +71,20 @@ spec:
           resources:
             requests: {cpu: 100m, memory: 192Mi}
             limits: {memory: 768Mi}
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          # PYTHONDONTWRITEBYTECODE is set in api/Dockerfile, so the only
+          # writes are /data and temporary files (ingest, Tesseract) in /tmp.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: rundata, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
       volumes:
         - name: rundata
           persistentVolumeClaim: {claimName: rundata}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -94,7 +107,12 @@ spec:
     metadata:
       labels: {app: worker}
     spec:
-      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      automountServiceAccountToken: false # nothing here talks to the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
       terminationGracePeriodSeconds: 60 # finish the job in hand
       containers:
         - name: worker
@@ -120,12 +138,20 @@ spec:
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {memory: 768Mi}
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          # PYTHONDONTWRITEBYTECODE is set in api/Dockerfile, so the only
+          # writes are /data and temporary files (ingest, Tesseract) in /tmp.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: rundata, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
       volumes:
         - name: rundata
           persistentVolumeClaim: {claimName: rundata}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -148,7 +174,12 @@ spec:
     metadata:
       labels: {app: upload}
     spec:
-      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      automountServiceAccountToken: false # nothing here talks to the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: upload
           image: pcdoctor/upload:local
@@ -203,6 +234,19 @@ spec:
     metadata:
       labels: {app: web}
     spec:
+      automountServiceAccountToken: false
+      # nginx runs as the image's own "nginx" user (uid/gid 101 in
+      # nginx:alpine). It still listens on 80, as web/nginx.conf and Compose
+      # expect: this namespaced sysctl lets a non-root process bind it with
+      # no capabilities.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+        sysctls:
+          - {name: net.ipv4.ip_unprivileged_port_start, value: "0"}
       containers:
         - name: web
           image: pcdoctor/web:local
@@ -215,6 +259,22 @@ spec:
           resources:
             requests: {cpu: 20m, memory: 32Mi}
             limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          # The only places nginx writes (logs go to stdout/stderr).
+          volumeMounts:
+            - {name: nginx-cache, mountPath: /var/cache/nginx} # client_body_temp, proxy_temp
+            - {name: nginx-run, mountPath: /var/run} # nginx.pid
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

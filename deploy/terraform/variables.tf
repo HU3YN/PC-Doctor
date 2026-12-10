@@ -17,12 +17,18 @@ variable "disk_gb" {
 }
 
 variable "admin_cidr" {
-  description = "The only address allowed to use SSH and the Kubernetes API: your own public IP, as x.x.x.x/32."
+  description = "The only address allowed to use SSH and the Kubernetes API: your own public IP, as x.x.x.x/32 (a /24 or narrower is accepted)."
   type        = string
 
   validation {
-    condition     = can(cidrhost(var.admin_cidr, 0)) && var.admin_cidr != "0.0.0.0/0"
-    error_message = "Give your own address as x.x.x.x/32. Opening SSH to the whole internet is refused."
+    # A valid IPv4 CIDR no wider than /24: "0.0.0.0/1" or "10.0.0.0/0" would
+    # otherwise open SSH and the Kubernetes API to much of the internet.
+    condition = (
+      can(cidrhost(var.admin_cidr, 0)) &&
+      can(regex("^[0-9.]+/[0-9]+$", var.admin_cidr)) &&
+      try(tonumber(split("/", var.admin_cidr)[1]) >= 24, false)
+    )
+    error_message = "admin_cidr must be a valid IPv4 CIDR with a prefix of /24 or longer, ideally your own public IP as x.x.x.x/32. Wider ranges (such as 0.0.0.0/0 or 0.0.0.0/1) would open SSH and the Kubernetes API to much of the internet and are refused."
   }
 }
 
