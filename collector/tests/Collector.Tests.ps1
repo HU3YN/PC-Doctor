@@ -91,6 +91,53 @@ Describe 'Protect-PCDoctorText' {
         $text = 'A fatal hardware error has occurred. Reported by component: Processor Core'
         Protect-PCDoctorText -Text $text | Should -Be $text
     }
+    It 'removes the name from the old Documents and Settings folder too' {
+        # Security audit, 2026-12-10.
+        $clean = Protect-PCDoctorText -Text 'C:\Documents and Settings\Bob Jones\Desktop\x.exe'
+        $clean | Should -Be 'C:\Documents and Settings\<user>\Desktop\x.exe'
+    }
+}
+
+Describe 'Text from a server' {
+    It 'is printed without control characters or direction overrides' {
+        $esc = [char]27
+        $text = "Healthy$esc]0;owned$([char]7) ok$esc[2J`r`nnext $([char]0x202E)txt.exe"
+        $clean = ConvertTo-PCDoctorPrintable -Text $text
+        $clean | Should -Not -Match '[\p{Cc}\u202E]'
+        $clean | Should -Match '^Healthy'
+        (ConvertTo-PCDoctorPrintable -Text ('x' * 1000)).Length | Should -Be 300
+        ConvertTo-PCDoctorPrintable -Text $null | Should -Be ''
+    }
+}
+
+Describe 'Programs started as administrator' {
+    It 'get a PATH of Windows and Program Files folders only' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        # A DLL in a user-writable PATH folder would load into an elevated
+        # program that looks for one it does not ship (audit, 2026-12-10).
+        $windows = [Environment]::GetFolderPath('Windows')
+        $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+        $machine = @(
+            'C:\Users\someone\bin', '%SystemRoot%\system32', "$programFiles\Git\cmd", 'D:\tools',
+            "$windows\Temp\drop", "$windows\..\Users\x", 'relative\dir', '"' + "$programFiles\Quoted" + '"', ''
+        ) -join ';'
+        $parts = @((Get-PCDoctorSafePath -MachinePath $machine) -split ';')
+        $parts[0] | Should -Be ([Environment]::SystemDirectory)
+        $parts | Should -Contain "$programFiles\Git\cmd"
+        $parts | Should -Contain "$programFiles\Quoted"
+        $parts | Should -Not -Contain 'C:\Users\someone\bin'
+        $parts | Should -Not -Contain 'D:\tools'
+        $parts | Should -Not -Contain "$windows\Temp\drop"
+        ($parts | Where-Object { $_ -match '\.\.|relative' }) | Should -BeNullOrEmpty
+    }
+    It 'run Windows tools from System32, not the folder the collector started in' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        Push-Location -LiteralPath $TestDrive
+        try {
+            $folder = (Invoke-PCDoctorSystemTool -Name 'cmd.exe' -ArgumentList '/d', '/c', 'cd') | Select-Object -First 1
+            $folder | Should -Be ([Environment]::SystemDirectory)
+            (Get-Location).Path | Should -Be (Get-Item -LiteralPath $TestDrive).FullName
+        } finally { Pop-Location }
+        Invoke-PCDoctorSystemTool -Name 'no-such-tool.exe' | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Select-PCDoctorDrawingProcess' {
@@ -424,11 +471,8 @@ Describe 'Choosing nvidia-smi' {
         Find-PCDoctorNvidiaSmi -Candidates @() -IsTrusted { param($file) [bool]$file } | Should -BeNullOrEmpty
     }
     It 'says where it looked when there is none' {
-        $saved = $env:SystemRoot
-        try {
-            $env:SystemRoot = $null
-            @(Get-PCDoctorNvidiaSmiReport -Elevated)[0] | Should -Match 'not found in System32, the driver store$'
-        } finally { $env:SystemRoot = $saved }
+        Mock -ModuleName PCDoctorCollector Get-PCDoctorWindowsFolder { '' }
+        @(Get-PCDoctorNvidiaSmiReport -Elevated)[0] | Should -Match 'not found in System32, the driver store$'
     }
 }
 
@@ -1200,6 +1244,19 @@ Describe 'Downloads try again in <File>' -ForEach @(
         { Invoke-DownloadWithRetry -Url 'https://example.invalid/a' -OutFile $out -TimeoutSec 5 } | Should -Throw '*(404)*'
         Should -Invoke Invoke-WebRequest -Times 1 -Exactly
         Should -Invoke Start-Sleep -Times 0 -Exactly
+        Test-Path -LiteralPath $out | Should -BeFalse
+    }
+}
+
+Describe 'A PresentMon file without the program column' {
+    It 'is not kept, since it would hold every program on screen' {
+        # It used to be copied whole (security audit, 2026-12-10).
+        $raw = Join-Path $TestDrive 'odd.csv'
+        Set-Content -LiteralPath $raw -Value @('Process,PID,MsBetweenPresents', 'Game.exe,20,7.1', 'chat.exe,30,16.6') -Encoding ASCII
+        $out = Join-Path $TestDrive 'odd-kept.csv'
+        $result = Select-PCDoctorPresentMonRows -Path $raw -Destination $out
+        $result.unknown_layout | Should -BeTrue
+        $result.frames | Should -Be 0
         Test-Path -LiteralPath $out | Should -BeFalse
     }
 }

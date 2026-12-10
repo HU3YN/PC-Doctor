@@ -11,7 +11,7 @@ problem in front of you.
 **Status:** all ten phases of the [roadmap](docs/roadmap.md) have working,
 tested code. The collector and the diagnosis have run eleven times on the
 owner's gaming PC (GTA V, 2026-11-15 to 2026-12-08), and collector releases
-1.0.0 to 1.0.4 are published (1.0.5 is merged, not yet tagged). The cloud parts, the bot, the phone flow and
+1.0.0 to 1.0.5 are published (1.0.6 is merged, not yet tagged). The cloud parts, the bot, the phone flow and
 the sensor node have only run in CI - [what is verified](docs/results.md) and
 [what only you can test](docs/testing.md#what-only-the-owner-can-prove).
 

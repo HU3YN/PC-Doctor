@@ -115,6 +115,14 @@ function Add-Warning {
 $interactive = (-not $NonInteractive) -and [Environment]::UserInteractive
 $version = Get-PCDoctorCollectorVersion
 $isAdmin = Test-PCDoctorAdmin
+# As administrator, the programs this starts search only Windows' own and
+# Program Files folders for missing DLLs, never the user's PATH folders.
+# Restored before the script ends, for a window it was typed in.
+$userPath = $env:PATH
+if ($isAdmin) {
+    $safePath = Get-PCDoctorSafePath
+    if ($safePath) { $env:PATH = $safePath }
+}
 
 Write-Host ''
 Write-Host "PC Doctor collector $version" -ForegroundColor Cyan
@@ -163,6 +171,9 @@ if ($StartDelay -lt 0) { $StartDelay = $(if ($interactive -and $Mode -eq 'Captur
 
 # ---- where it goes ------------------------------------------------------
 if (-not $OutputDir) { $OutputDir = Join-Path $scriptDir 'runs' }
+# A full path: PresentMon and the other programs run from their own folders,
+# so a relative one would point somewhere else for them.
+$OutputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 $started = Get-Date
 $runName = 'PCDoctor-run-' + $started.ToString('yyyyMMdd-HHmmss')
 $runDir = Join-Path $OutputDir $runName
@@ -170,6 +181,7 @@ try {
     New-Item -ItemType Directory -Path $runDir -Force -ErrorAction Stop | Out-Null
 } catch {
     Write-Host "Cannot create the output folder $runDir : $($_.Exception.Message)" -ForegroundColor Red
+    $env:PATH = $userPath
     exit 1
 }
 
@@ -249,7 +261,7 @@ if ($Mode -eq 'Capture') {
         $gpuPrefix = Select-PCDoctorGpuPrefix $first
         # One snapshot of sensor names (no values that identify anyone), so a
         # wrong mapping on unusual hardware can be diagnosed later.
-        Write-PCDoctorJson -Object @{ sensors = @($first | Select-Object SensorId, Type, Text, Value) } -Path (Join-Path $runDir 'sensors_raw.json')
+        Write-PCDoctorJson -Object @{ sensors = @($first | Select-Object SensorId, Type, @{ Name = 'Text'; Expression = { Protect-PCDoctorText -Text $_.Text -MaxLength 100 } }, Value) } -Path (Join-Path $runDir 'sensors_raw.json')
         Write-Step 'Sensors: LibreHardwareMonitor'
     } else {
         # No LibreHardwareMonitor running: read the sensors ourselves, through
@@ -365,7 +377,7 @@ if ($Mode -eq 'Capture') {
                 if ($first) {
                     $sensorSource = 'librehardwaremonitorlib'
                     $gpuPrefix = Select-PCDoctorGpuPrefix $first
-                    Write-PCDoctorJson -Object @{ sensors = @($first | Select-Object SensorId, Type, Text, Value) } -Path (Join-Path $runDir 'sensors_raw.json')
+                    Write-PCDoctorJson -Object @{ sensors = @($first | Select-Object SensorId, Type, @{ Name = 'Text'; Expression = { Protect-PCDoctorText -Text $_.Text -MaxLength 100 } }, Value) } -Path (Join-Path $runDir 'sensors_raw.json')
                     Write-Step 'Sensors: LibreHardwareMonitorLib through PawnIO'
                     $skippedFile = $lhmReader.OutFile + '.skipped'
                     if (Test-Path -LiteralPath $skippedFile) {
@@ -510,7 +522,7 @@ if ($Mode -eq 'Capture') {
         try {
             # PresentMon prints its banner on stderr. Its output goes to files:
             # merging it with 2>&1 turns that banner into a PowerShell error.
-            $pmProcess = Start-Process -FilePath $presentMon -ArgumentList $pmArguments -PassThru -NoNewWindow `
+            $pmProcess = Start-Process -FilePath $presentMon -ArgumentList $pmArguments -WorkingDirectory (Split-Path -Parent $presentMon) -PassThru -NoNewWindow `
                 -RedirectStandardOutput $pmOut -RedirectStandardError $pmErr -ErrorAction Stop
             $null = $pmProcess.Handle   # keeps the exit code readable after it ends
             Write-Step "Frame times: PresentMon $pmVersion"
@@ -610,7 +622,11 @@ if ($Mode -eq 'Capture') {
                 }
             } else {
                 Remove-Item -LiteralPath (Join-Path $runDir 'presentmon.csv') -Force -ErrorAction SilentlyContinue
-                Add-Warning 'PresentMon recorded no frames. Was the game running and on screen during the capture?'
+                if ($kept.unknown_layout) {
+                    Add-Warning 'PresentMon wrote a file without the program column PC Doctor needs, so the frame times were left out (they would include every program on screen).'
+                } else {
+                    Add-Warning 'PresentMon recorded no frames. Was the game running and on screen during the capture?'
+                }
             }
         } else {
             Add-Warning 'PresentMon wrote no frame-time file. Nothing was drawing to the screen during the capture, or it lacked administrator rights.'
@@ -711,10 +727,14 @@ $manifest = [ordered]@{
     capture           = $capture
     event_window_days = $EventDays
     is_admin          = $isAdmin
-    warnings          = @($warnings)
+    # Warnings and log lines can carry Windows' own error text, which names
+    # folders (C:\Users\<name>\Downloads) and the PC; scrub them all here
+    # rather than at each place that adds one (security audit, 2026-12-10).
+    warnings          = @($warnings | ForEach-Object { Protect-PCDoctorText -Text $_ -MaxLength 600 })
 }
 Write-PCDoctorJson -Object $manifest -Path (Join-Path $runDir 'manifest.json')
-[System.IO.File]::WriteAllLines((Join-Path $runDir 'collector.log'), $log, (New-Object System.Text.UTF8Encoding($false)))
+$logLines = @($log | ForEach-Object { Protect-PCDoctorText -Text $_ -MaxLength 2000 })
+[System.IO.File]::WriteAllLines((Join-Path $runDir 'collector.log'), [string[]]$logLines, (New-Object System.Text.UTF8Encoding($false)))
 
 $zipPath = $null
 if (-not $NoZip) {
@@ -777,10 +797,10 @@ if ($UploadUrl -and $zipPath) {
         } else {
             Write-Host "  Uploaded. Diagnosis: $link" -ForegroundColor Green
         }
-        Write-Host ('  {0}: {1}' -f ([string]$answer.run.verdict).ToUpperInvariant(), $answer.run.headline)
+        Write-Host ('  {0}: {1}' -f (ConvertTo-PCDoctorPrintable -Text ([string]$answer.run.verdict) -MaxLength 20).ToUpperInvariant(), (ConvertTo-PCDoctorPrintable -Text ([string]$answer.run.headline)))
     } catch {
         $uploadFailed = $true
-        Write-Host "  Upload failed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "  Upload failed: $(ConvertTo-PCDoctorPrintable -Text $_.Exception.Message)" -ForegroundColor Red
         Write-Host '  The zip is still on disk - drop it on the dashboard instead.'
     }
 } elseif ($zipPath) {
@@ -797,11 +817,12 @@ if ($zipPath -and $interactive -and -not $uploaded -and (Test-Path -LiteralPath 
     $reveal = Get-PCDoctorRevealArguments -Path $zipPath
     if ($reveal) {
         try {
-            Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList $reveal -ErrorAction Stop
+            Start-Process -FilePath (Join-Path (Get-PCDoctorWindowsFolder) 'explorer.exe') -ArgumentList $reveal -WorkingDirectory (Get-PCDoctorSystemFolder) -ErrorAction Stop
             Write-Host '  The folder with the zip is open, with the zip selected.'
         } catch { }
     }
 }
 Write-Host ''
+$env:PATH = $userPath
 if ($uploadFailed) { exit 2 }
 exit 0

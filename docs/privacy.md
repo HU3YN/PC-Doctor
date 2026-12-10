@@ -91,7 +91,10 @@ the module.
 
 As a second line of defence, any text taken from Windows (event messages) is
 scrubbed before it is saved: user-folder paths, serial numbers, the computer
-name and the current user name are replaced with placeholders.
+name and the current user name are replaced with placeholders. From collector
+1.0.6 the same scrub covers every line of `collector.log`, every warning in
+`manifest.json`, the power plan name, disk names and the sensor names in
+`sensors_raw.json`.
 
 This is tested, not just promised: on every change, CI runs the collector on a
 real Windows machine and fails if the computer name, the user name or a serial

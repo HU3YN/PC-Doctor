@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.5'
+$script:CollectorVersion = '1.0.6'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -147,7 +147,8 @@ function Protect-PCDoctorText {
     if ([string]::IsNullOrEmpty($Text)) { return '' }
     # The whole folder name, spaces included ("C:\Users\John Smith"), with
     # either slash. Review 2026-11-30: stopping at a space left "Smith".
-    $clean = $Text -replace '(?i)([A-Z]:[\\/]+Users[\\/]+)(?!<user>)[^\\/"\r\n]+', '$1<user>'
+    # "Documents and Settings" is the old name, still a link on Windows 11.
+    $clean = $Text -replace '(?i)([A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)(?!<user>)[^\\/"\r\n]+', '$1<user>'
     $clean = $clean -replace '(?i)(serial\s*(?:number|no\.?)?\s*[:=]\s*)\S+', '$1<removed>'
     if ($env:COMPUTERNAME -and $env:COMPUTERNAME.Length -ge 3) {
         $clean = $clean -replace ('(?i)' + [regex]::Escape($env:COMPUTERNAME)), '<computer>'
@@ -158,6 +159,74 @@ function Protect-PCDoctorText {
     $clean = $clean.Trim()
     if ($clean.Length -gt $MaxLength) { $clean = $clean.Substring(0, $MaxLength) }
     return $clean
+}
+
+function ConvertTo-PCDoctorPrintable {
+    # Text from a server, made safe to print: no control characters (an
+    # escape sequence could rewrite what the console shows, or set its
+    # title), no right-to-left overrides, and a cap on its length.
+    param([string]$Text, [int]$MaxLength = 300)
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    $clean = $Text -replace '[\p{Cc}‎‏‪-‮⁦-⁩]', ' '
+    $clean = ($clean -replace ' {2,}', ' ').Trim()
+    if ($clean.Length -gt $MaxLength) { $clean = $clean.Substring(0, $MaxLength) }
+    return $clean
+}
+
+function Get-PCDoctorWindowsFolder {
+    # The Windows folder as Windows itself reports it. Not %SystemRoot% or
+    # %windir%: those are environment variables, which a program running as
+    # the user can set for the user's later processes, including this one
+    # once it is elevated (security audit, 2026-12-10).
+    return [Environment]::GetFolderPath('Windows')
+}
+
+function Get-PCDoctorSystemFolder {
+    # System32, as Windows reports it (GetSystemDirectory).
+    return [Environment]::SystemDirectory
+}
+
+function Get-PCDoctorSafePath {
+    # The PATH for programs the collector starts as administrator: Windows'
+    # own folders, then only those machine PATH entries inside folders that
+    # only administrators can change (Windows, Program Files). The user's own
+    # PATH entries are left out. A program that looks for a DLL it does not
+    # ship searches the PATH last, and a DLL put in a user-writable PATH
+    # folder by any program running as the user would then run as
+    # administrator (security audit, 2026-12-10).
+    param([string]$MachinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine'))
+    $windows = Get-PCDoctorWindowsFolder
+    $system = Get-PCDoctorSystemFolder
+    $entries = New-Object System.Collections.Generic.List[string]
+    if (-not $windows -or -not $system) { return '' }
+    foreach ($entry in @($system, $windows, (Join-Path $system 'Wbem'), (Join-Path $system 'WindowsPowerShell\v1.0'))) {
+        if (-not ($entries -icontains $entry)) { $entries.Add($entry) }
+    }
+    $trusted = @($windows, [Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86')) |
+        Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' }
+    foreach ($raw in @(([string]$MachinePath) -split ';')) {
+        $entry = ([Environment]::ExpandEnvironmentVariables($raw.Trim().Trim('"'))).TrimEnd('\')
+        if (-not $entry -or $entry.Contains('..') -or $entry -notmatch '^[A-Za-z]:\\') { continue }
+        $inside = @($trusted | Where-Object { ($entry + '\').StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
+        if ($inside.Count -eq 0) { continue }
+        # Windows\Temp is inside the Windows folder but anyone can add files.
+        if (($entry + '\').StartsWith((Join-Path $windows 'Temp\'), [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not ($entries -icontains $entry)) { $entries.Add($entry) }
+    }
+    return ($entries -join ';')
+}
+
+function Invoke-PCDoctorSystemTool {
+    # Runs a Windows program from System32 with System32 as its folder, so a
+    # DLL it looks for is never found in the folder the collector was started
+    # from (Downloads, a USB stick). Output (not errors) is returned.
+    param([string]$Name, [string[]]$ArgumentList = @())
+    $system = Get-PCDoctorSystemFolder
+    if (-not $system) { return $null }
+    $path = Join-Path $system $Name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    Push-Location -LiteralPath $system
+    try { return (& $path @ArgumentList 2>$null) } finally { Pop-Location }
 }
 
 function Read-PCDoctorAnswer {
@@ -250,9 +319,10 @@ function Get-PCDoctorPowerPlan {
     # "Power Scheme GUID: 381b4222-...  (Balanced)". The words are translated on
     # a non-English Windows; the GUID and the brackets are not.
     try {
-        $line = (& powercfg.exe /getactivescheme 2>$null | Out-String)
+        $line = (Invoke-PCDoctorSystemTool -Name 'powercfg.exe' -ArgumentList '/getactivescheme' | Out-String)
         if ($line -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*(?:\((.*)\))?') {
-            return @{ guid = $Matches[1].ToLowerInvariant(); name = (Get-PCDoctorTrimmed $Matches[2]) }
+            # A plan's name can be typed by anyone (a copied plan named after its owner).
+            return @{ guid = $Matches[1].ToLowerInvariant(); name = (Protect-PCDoctorText -Text (Get-PCDoctorTrimmed $Matches[2]) -MaxLength 100) }
         }
     } catch { }
     return @{ guid = $null; name = $null }
@@ -714,7 +784,7 @@ function ConvertTo-PCDoctorPhysicalDisk {
     # SerialNumber is deliberately never read.
     param($Disk, $Reliability)
     return [ordered]@{
-        name               = Get-PCDoctorTrimmed $Disk.FriendlyName
+        name               = Protect-PCDoctorText -Text (Get-PCDoctorTrimmed $Disk.FriendlyName) -MaxLength 100
         media_type         = [string]$Disk.MediaType
         bus_type           = [string]$Disk.BusType
         health_status      = [string]$Disk.HealthStatus
@@ -1140,10 +1210,11 @@ function Get-PCDoctorNvidiaSmiCandidates {
     # administrators only), and - only when not elevated - the PATH.
     param([switch]$Elevated)
     $candidates = @()
-    if ($env:SystemRoot) {
-        $system = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
+    $windows = Get-PCDoctorWindowsFolder
+    if ($windows) {
+        $system = Join-Path $windows 'System32\nvidia-smi.exe'
         if (Test-Path -LiteralPath $system -PathType Leaf) { $candidates += $system }
-        $store = Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository'
+        $store = Join-Path $windows 'System32\DriverStore\FileRepository'
         $candidates += @(Get-ChildItem -LiteralPath $store -Directory -Filter 'nv_dispi.inf_*' -ErrorAction SilentlyContinue |
                 Sort-Object LastWriteTime -Descending |
                 ForEach-Object { Join-Path $_.FullName 'nvidia-smi.exe' } |
@@ -1308,7 +1379,12 @@ function Get-PCDoctorWindowsSample {
     $byAdapter = @{}
     if ($NvidiaSmi) {
         try {
-            $line = (& $NvidiaSmi '--query-gpu=temperature.gpu,utilization.gpu,power.draw,memory.used,memory.total' '--format=csv,noheader,nounits' 2>$null | Select-Object -First 1)
+            # Run from System32, never from the folder the collector started in.
+            $system = Get-PCDoctorSystemFolder
+            if ($system) { Push-Location -LiteralPath $system }
+            try {
+                $line = (& $NvidiaSmi '--query-gpu=temperature.gpu,utilization.gpu,power.draw,memory.used,memory.total' '--format=csv,noheader,nounits' 2>$null | Select-Object -First 1)
+            } finally { if ($system) { Pop-Location } }
             if ($line) {
                 $parts = @(([string]$line).Split(',') | ForEach-Object { ConvertTo-PCDoctorNumber $_ })
                 if ($parts.Count -ge 5) {
@@ -1671,7 +1747,7 @@ function New-PCDoctorSecureFolder {
     # administrator is copied here, checked again, and used from here - never
     # from the user's Temp, a USB stick or Downloads (review, 2026-11-30).
     param([string]$Prefix = 'pcdoctor')
-    $parent = Join-Path $env:SystemRoot 'Temp'
+    $parent = Join-Path (Get-PCDoctorWindowsFolder) 'Temp'
     $path = Join-Path $parent ($Prefix + '-' + [guid]::NewGuid().ToString('N'))
     $security = New-Object System.Security.AccessControl.DirectorySecurity
     $security.SetAccessRuleProtection($true, $false)
@@ -1787,7 +1863,7 @@ function Get-PCDoctorPawnIOLeftovers {
         registered    = (Test-PCDoctorPawnIOInstalled)
         folder        = (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'PawnIO'))
         service       = [bool](Get-Service -Name 'PawnIO' -ErrorAction SilentlyContinue)
-        driver_store  = [bool](Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository') -Directory -Filter 'pawnio.inf_*' -ErrorAction SilentlyContinue)
+        driver_store  = [bool](Get-ChildItem -LiteralPath (Join-Path (Get-PCDoctorWindowsFolder) 'System32\DriverStore\FileRepository') -Directory -Filter 'pawnio.inf_*' -ErrorAction SilentlyContinue)
         device        = $false
     }
     try { $left.device = [bool](Get-PnpDevice -InstanceId 'ROOT\PAWNIO\0000' -ErrorAction Stop) } catch { }
@@ -1805,7 +1881,7 @@ function Install-PCDoctorPawnIO {
     # 2026-11-30).
     $null = Set-PCDoctorPawnIOMarker -Text ('installing {0}' -f (Get-Date).ToString('s'))
     try {
-        $null = Start-Process -FilePath $Installer -ArgumentList '-install', '-silent' -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
+        $null = Start-Process -FilePath $Installer -ArgumentList '-install', '-silent' -WorkingDirectory (Split-Path -Parent $Installer) -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
     } catch { return $null }
     if (-not (Test-PCDoctorPawnIOInstalled)) { return $null }
     $inf = Get-PCDoctorPawnIOInf
@@ -1821,21 +1897,20 @@ function Uninstall-PCDoctorPawnIO {
     param([string]$Installer, [string]$Inf)
     if (-not $Inf -or $Inf -eq 'unknown') { $Inf = Get-PCDoctorPawnIOInf }
     if ($Installer -and (Test-Path -LiteralPath $Installer)) {
-        try { Start-Process -FilePath $Installer -ArgumentList '-uninstall', '-silent' -Wait -WindowStyle Hidden -ErrorAction Stop } catch { }
+        try { Start-Process -FilePath $Installer -ArgumentList '-uninstall', '-silent' -WorkingDirectory (Split-Path -Parent $Installer) -Wait -WindowStyle Hidden -ErrorAction Stop } catch { }
     } elseif (Test-PCDoctorPawnIOInstalled) {
         $folder = [string](Get-ItemProperty -LiteralPath $script:PawnIOUninstallKey -Name InstallLocation -ErrorAction SilentlyContinue).InstallLocation
         $uninstaller = $(if ($folder) { Join-Path $folder 'uninstall.exe' })
         if ($uninstaller -and (Test-Path -LiteralPath $uninstaller) -and (Test-PCDoctorSignedBy -Path $uninstaller -Publisher 'namazso')) {
-            try { Start-Process -FilePath $uninstaller -ArgumentList '-uninstall', '-silent' -Wait -WindowStyle Hidden -ErrorAction Stop } catch { }
+            try { Start-Process -FilePath $uninstaller -ArgumentList '-uninstall', '-silent' -WorkingDirectory $folder -Wait -WindowStyle Hidden -ErrorAction Stop } catch { }
         }
     }
     Start-Sleep -Seconds 2
-    $pnputil = Join-Path $env:SystemRoot 'System32\pnputil.exe'
-    try { if (Get-PnpDevice -InstanceId 'ROOT\PAWNIO\0000' -ErrorAction Stop) { & $pnputil /remove-device 'ROOT\PAWNIO\0000' | Out-Null } } catch { }
-    if ($Inf -match '^oem\d+\.inf$') { & $pnputil /delete-driver $Inf /uninstall /force | Out-Null }
+    try { if (Get-PnpDevice -InstanceId 'ROOT\PAWNIO\0000' -ErrorAction Stop) { Invoke-PCDoctorSystemTool -Name 'pnputil.exe' -ArgumentList '/remove-device', 'ROOT\PAWNIO\0000' | Out-Null } } catch { }
+    if ($Inf -match '^oem\d+\.inf$') { Invoke-PCDoctorSystemTool -Name 'pnputil.exe' -ArgumentList '/delete-driver', $Inf, '/uninstall', '/force' | Out-Null }
     if (Get-Service -Name 'PawnIO' -ErrorAction SilentlyContinue) {
-        & (Join-Path $env:SystemRoot 'System32\sc.exe') stop PawnIO | Out-Null
-        & (Join-Path $env:SystemRoot 'System32\sc.exe') delete PawnIO | Out-Null
+        Invoke-PCDoctorSystemTool -Name 'sc.exe' -ArgumentList 'stop', 'PawnIO' | Out-Null
+        Invoke-PCDoctorSystemTool -Name 'sc.exe' -ArgumentList 'delete', 'PawnIO' | Out-Null
     }
     Start-Sleep -Seconds 1
     $left = Get-PCDoctorPawnIOLeftovers
@@ -1941,10 +2016,10 @@ function Start-PCDoctorLhmReader {
         $scriptPath = Join-Path $work 'reader.ps1'
         [System.IO.File]::WriteAllText($scriptPath, $script:LhmReaderScript, (New-Object System.Text.UTF8Encoding($false)))
         $reader = [ordered]@{ Dir = $work; OutFile = (Join-Path $work 'sensors.json'); StopFile = (Join-Path $work 'stop'); Process = $null }
-        $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $windowsPowerShell = Join-Path (Get-PCDoctorSystemFolder) 'WindowsPowerShell\v1.0\powershell.exe'
         $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $scriptPath),
             '-LibDir', ('"{0}"' -f $LibraryDir), '-OutFile', ('"{0}"' -f $reader.OutFile), '-StopFile', ('"{0}"' -f $reader.StopFile), '-ParentId', [string]$PID)
-        $reader.Process = Start-Process -FilePath $windowsPowerShell -ArgumentList $arguments -PassThru -WindowStyle Hidden -ErrorAction Stop
+        $reader.Process = Start-Process -FilePath $windowsPowerShell -ArgumentList $arguments -WorkingDirectory $work -PassThru -WindowStyle Hidden -ErrorAction Stop
         $null = $reader.Process.Handle   # keeps the exit code readable after it ends
         return $reader
     } catch {
@@ -2086,7 +2161,7 @@ function Select-PCDoctorPresentMonRows {
     # removed programs' frame rows are still deleted.
     $result = [ordered]@{ application = $null; frames = 0; other_processes_removed = 0; process_ids = @()
         gpu_busy_seconds = $null; other_programs = @(); most_frames_elsewhere = 0; most_frames_elsewhere_name = $null
-        picked_by = $null }
+        picked_by = $null; unknown_layout = $false }
     if (-not (Test-Path -LiteralPath $Path)) { return $result }
 
     $counts = @{}
@@ -2106,9 +2181,10 @@ function Select-PCDoctorPresentMonRows {
             if ($gpuIndex -lt 0 -and @('MsGPUBusy', 'GPUBusy', 'msGPUActive') -icontains $name) { $gpuIndex = $i }
         }
         if ($appIndex -lt 0) {
-            # Not a layout we know: keep the file as it is rather than lose data.
-            $reader.Close()
-            Copy-Item -LiteralPath $Path -Destination $Destination -Force
+            # Not a layout we know. The file would hold every program's rows
+            # with no way to keep only the game's, so it is not kept at all
+            # (security audit, 2026-12-10; it used to be copied whole).
+            $result.unknown_layout = $true
             return $result
         }
         while ($null -ne ($line = $reader.ReadLine())) {
