@@ -15,22 +15,18 @@ session', starting at Step 0."
 - **State:** eleven real runs on the owner's PC (results.md), 8 real cases,
   rules 2026.12.4: rules 8 of 8 and frame-time model 8 of 8 (the one-burst and
   separate-hitches rules were written with these cases in view: agreement, not
-  a test). collector-v1.0.0 to v1.0.4 published, each zip rebuilt from its tag
+  a test). collector-v1.0.0 to v1.0.5 published, each zip rebuilt from its tag
   to the same SHA-256; `gh attestation verify` passed on the owner's PC for
-  1.0.0, 1.0.2 and 1.0.3. Collector 1.0.5 (fixes from an independent code
+  1.0.0, 1.0.2, 1.0.3 and 1.0.4. Collector 1.0.5 (fixes from an independent code
   review, and from a security review on 2026-12-09: the collector's run-time
   C# was compiled through the user's Temp folder while elevated, in every
-  release up to 1.0.4) is merged and **not tagged**.
+  release up to 1.0.4) is released (tag on 51359a9).
 - **Waiting on the owner** (a reminder is set for 2026-12-08 20:00 Pacific, 04:00 UTC on the 9th,
   scheduled task "Remind Huey: collector 1.0.5 tag, check and test capture";
   when it fires, check what is already done):
-  1. Tag 1.0.5 by commit hash, from their PC-Doctor folder:
-     `git fetch origin`, `git tag -a collector-v1.0.5 51359a9 -m "Collector 1.0.5"` (51359a9, not 805d408 or 4cad260: 1.0.5 now also has the security review's fix, run-time C# compiled in an admin-only folder, and two convenience changes: the runs folder opens with the zip selected, and PCDoctor.cmd opened from inside the zip says to unzip first),
-     `git push origin collector-v1.0.5`. This session cannot push tags. Then:
-     check the release run, download the zip (`gh api` releases/assets), rebuild
-     it from the tag in a worktree (`collector_build.py fetch-tools collector`,
-     then `--require-presentmon --require-temperature-tools collector
-     dist/PCDoctor-collector.zip`) and compare SHA-256; record in results.md.
+  1. Done 2026-12-09: the owner tagged 1.0.5 at 51359a9; the release ran and
+     the zip rebuilt from the tag is byte-identical (results.md, SHA-256
+     6e868a19...). Next release: tag by commit hash, as for 1.0.5.
   2. On their PC: `gh attestation verify` on the 1.0.5 zip (they have `gh`,
      logged in; use `gh release download ... --clobber`), unzip into a new
      folder (the zip holds a `PCDoctor-collector` folder), check the version
