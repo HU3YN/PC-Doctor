@@ -83,11 +83,16 @@ and an SSH key.
 
 ```bash
 cd deploy/terraform
-cp terraform.tfvars.example terraform.tfvars   # then fill it in
+cp terraform.tfvars.example terraform.tfvars   # then fill it in, incl. k3s_version
 terraform init
 terraform plan      # read what it will create
 terraform apply
 ```
+
+`k3s_version` has no default: pick one release from
+https://github.com/k3s-io/k3s/releases (for example `v1.NN.N+k3s1`). Terraform
+refuses a channel name such as `stable`. It is used only when the server is
+first built; upgrade k3s on the server itself after that.
 
 It prints the server's address. Create an **A record** for your domain
 pointing at it. `terraform destroy` removes everything (and the data on it).

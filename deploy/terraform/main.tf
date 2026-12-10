@@ -98,19 +98,25 @@ resource "aws_instance" "server" {
     http_tokens = "required" # IMDSv2 only
   }
 
-  # Installs k3s on first boot. Traefik (the ingress) comes with it.
+  # Installs k3s on first boot. Traefik (the ingress) comes with it. The
+  # version is pinned (var.k3s_version): the "stable" channel installed
+  # whatever was newest on the day the server was built (security audit,
+  # 2026-12-10). The install script itself still comes from get.k3s.io.
   user_data = <<-SCRIPT
     #!/bin/bash
     set -euo pipefail
     apt-get update -y
     apt-get install -y unattended-upgrades
-    curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - --write-kubeconfig-mode 600
+    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='${var.k3s_version}' sh -s - --write-kubeconfig-mode 600
   SCRIPT
 
   tags = { Name = "pcdoctor" }
 
   lifecycle {
-    ignore_changes = [ami] # a newer image must not replace a server that holds data
+    # A newer image must not replace a server that holds data. user_data runs
+    # only on the first boot, so a later k3s_version change must not restart
+    # the server either; upgrade k3s on the server itself.
+    ignore_changes = [ami, user_data]
   }
 }
 

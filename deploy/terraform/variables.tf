@@ -36,3 +36,13 @@ variable "ssh_public_key" {
   description = "Your SSH public key (the contents of the .pub file). The private key never leaves your computer."
   type        = string
 }
+
+variable "k3s_version" {
+  description = "The k3s release to install, exactly as on https://github.com/k3s-io/k3s/releases (for example v1.NN.N+k3s1). Pinned so two servers built from this file run the same Kubernetes; the install script checks the download against that release's checksums."
+  type        = string
+
+  validation {
+    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+\\+k3s[0-9]+$", var.k3s_version))
+    error_message = "k3s_version must be one exact release such as v1.NN.N+k3s1 (see https://github.com/k3s-io/k3s/releases), not a channel like \"stable\"."
+  }
+}
