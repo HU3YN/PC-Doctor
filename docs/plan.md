@@ -4,7 +4,36 @@ This file is the handoff between work sessions. To continue, start a session
 on this repository and say: "Read docs/plan.md and carry out 'Plan for the next
 session', starting at Step 0."
 
-## Start here (2026-12-09)
+## Start here (2026-12-10)
+
+- **Security audit, 2026-12-10 (details in threat-model.md, all merged after a
+  green CI run):** web lockfile (cross-spawn, minimatch); analysis input
+  limits (sensors 20,000 rows, JSON 1 MB, events 4 MB); release attestation
+  only for `collector-v*` tags; k8s pods hardened (seccomp, no service-account
+  token, read-only root, non-root web and Grafana) and Terraform `admin_cidr`
+  /24 or narrower; zips with a huge index refused before opening, in the API
+  and the Go upload service (a 94 MB zip made zipfile use 949 MB); the upload
+  service at most 2 uploads at once and no second in-memory copy (one 190 MB
+  upload: 1,021 MB of Go heap before, 576 MB after, both incl. the test's own
+  380 MB); spool files older than a day swept by the worker; IPv6 rate limits
+  per /64; the live-samples limiter checks the token first and forgets idle
+  callers; the route access-control test walks the OpenAPI paths (it had
+  checked 2 routes); guests cannot mark uploads as demo data; collector 1.0.6
+  (below). Not changed, recorded as accepted: a duplicate upload says the file
+  was uploaded before; a member's delete of a run they uploaded first removes
+  it for later uploaders too; k3s installed unpinned; Redis password on the
+  command line.
+- **Collector 1.0.6 is merged, not tagged** (release notes
+  `docs/release-notes/collector-v1.0.6.md`): elevated programs no longer search
+  the user's PATH or start folder for DLLs, Windows folders come from Windows
+  not `%SystemRoot%`, the whole log and every warning are scrubbed, an unknown
+  PresentMon layout is not kept, server text printed without control
+  characters. Pester on GitHub's Windows runner: 144 passed (5.1), 143 passed
+  and 1 skipped (7). Tag it by commit hash once the owner has time:
+  `git fetch origin; git tag collector-v1.0.6 98446bf; git push origin collector-v1.0.6`,
+  then rebuild the zip from the tag and compare its SHA-256 (as for 1.0.5).
+
+## Earlier state (2026-12-09)
 
 - **Branches:** everything is on the default branch `claude/festive-cray-nw5hzp`
   (fast-forwarded whenever CI was green; the owner said "if it works, merge
