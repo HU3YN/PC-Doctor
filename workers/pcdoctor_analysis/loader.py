@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .presentmon import FrameData, PresentMonError, parse_presentmon_csv
+from .presentmon import NEVER_THE_GAME, FrameData, PresentMonError, parse_presentmon_csv
 from .sensors import SensorData, parse_sensors_csv
 
 SUPPORTED_SCHEMA_VERSIONS = (1,)
@@ -177,7 +177,20 @@ def load_run_dir(path: str | Path) -> RunData:
             run.frames = parse_presentmon_csv(
                 presentmon, target if isinstance(target, str) else None
             )
-            notes.extend(run.frames.notes)
+            if run.frames.application.strip().lower() in NEVER_THE_GAME:
+                # Only a launcher or Windows itself drew: judging its frames
+                # as the game's gave "Stutter" for Rockstar's launcher helper
+                # (collector 1.0.1 picked it and named it in the manifest, so
+                # the analyzer took it as chosen by hand; owner's run of
+                # 2026-12-07 20:48). The frame-time checks are skipped instead.
+                notes.append(
+                    f"Frame times: only {run.frames.application} drew in this capture - "
+                    "a game launcher or part of Windows, not a game - so the frame-time "
+                    "checks were skipped. Run the capture with the game in front."
+                )
+                run.frames = None
+            else:
+                notes.extend(run.frames.notes)
         except PresentMonError as error:
             notes.append(f"Frame times: {error}")
 

@@ -109,6 +109,16 @@ test.
 - Gap times and "frames start / stop at" are given on the capture clock, and
   the frame-time chart is shifted onto the same clock as the sensor charts.
 
+**Only a launcher or Windows drew** (rules 2026.12.5, 2026-12-10). When the
+program whose frames are kept is a game launcher, the console or part of
+Windows (`NEVER_THE_GAME` in `presentmon.py`), the frame-time checks are
+skipped and a note says so. Why: collector 1.0.1 kept Rockstar's launcher
+helper (SocialClubHelper.exe) on the owner's PC on 2026-12-07 and named it as
+the target in the manifest; the analyzer took that as a program chosen by
+hand and reported "Stutter: 1% low is 11 FPS against 239 FPS average" for the
+launcher. Collectors from 1.0.3 do not pick launchers. Found by running the
+dashboard against the owner's uploaded runs.
+
 ## Severity
 
 - **Critical** - hardware is failing, data is at risk, or the PC is unstable.

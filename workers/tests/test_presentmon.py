@@ -256,3 +256,26 @@ def test_a_long_capture_is_fast_enough():
     start = time.perf_counter()
     compute_frame_stats(make_frames(frames))
     assert time.perf_counter() - start < 5
+
+
+def test_a_capture_of_only_a_launcher_is_not_judged_as_the_game(tmp_path):
+    # Collector 1.0.1 kept Rockstar's launcher helper and named it as the
+    # target in the manifest, which the analyzer took as a choice made by
+    # hand: "Stutter" for SocialClubHelper.exe (owner's run, 2026-12-07 20:48).
+    import json
+
+    from pcdoctor_analysis import analyze_run_dir
+
+    rows = ["Application,ProcessID,SwapChainAddress,TimeInSeconds,MsBetweenPresents"]
+    rows += [
+        f"SocialClubHelper.exe,7,0xA,{i / 240:.5f},{300 if i % 50 == 0 else 4.2}"
+        for i in range(3000)
+    ]
+    (tmp_path / "presentmon.csv").write_text("\n".join(rows) + "\n")
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"mode": "capture", "capture": {"target_process": "SocialClubHelper.exe"}})
+    )
+    result = analyze_run_dir(tmp_path)
+    assert not [f for f in result.findings if f.code.startswith("performance.")]
+    assert result.frame_stats is None
+    assert any("only SocialClubHelper.exe drew" in n for n in result.notes)
