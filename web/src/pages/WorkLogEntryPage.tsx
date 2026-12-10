@@ -39,8 +39,13 @@ export function WorkLogEntryPage() {
   const remove = useMutation({
     mutationFn: () => api.deleteEntry(entryId),
     onSuccess: () => {
-      void client.invalidateQueries();
+      // Forget the deleted entry's own queries instead of refreshing them
+      // (each would fetch a 404 while the page is still on screen).
+      const gone = (key: readonly unknown[]) =>
+        key[1] === entryId && ["entry", "similar-to"].includes(String(key[0]));
       navigate("/worklog");
+      client.removeQueries({ predicate: (query) => gone(query.queryKey) });
+      void client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
     },
   });
 

@@ -452,8 +452,13 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   const remove = useMutation({
     mutationFn: () => api.deleteRun(id),
     onSuccess: () => {
-      void client.invalidateQueries();
+      // Forget the deleted run's own queries instead of refreshing them: they
+      // are still on screen for a moment and would each fetch a 404.
+      const gone = (key: readonly unknown[]) =>
+        key[1] === id && ["run", "series", "compare", "run-links"].includes(String(key[0]));
       navigate("/");
+      client.removeQueries({ predicate: (query) => gone(query.queryKey) });
+      void client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
     },
   });
 
