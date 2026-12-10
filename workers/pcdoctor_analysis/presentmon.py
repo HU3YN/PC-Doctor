@@ -166,6 +166,9 @@ def parse_presentmon_csv(
 
 
 def _parse(handle: Any, target_process: str | None) -> FrameData:
+    if not handle.seekable():
+        # The file is read twice; a stream that cannot go back is copied first.
+        handle = io.StringIO(handle.read())
     try:
         return _parse_rows(handle, target_process)
     except csv.Error as error:
@@ -206,22 +209,23 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     i_drop = col(DROPPED_COLUMNS)
     i_mode = col(PRESENT_MODE_COLUMNS)
 
-    # Only the columns used below are kept for each row: PresentMon writes
-    # about 28, and keeping whole rows took 1 GB for an hour at 180 FPS, over
-    # the deployment's 768 MB limit (measured 2026-12-09). In a kept row, a
-    # cell the row was too short for is None.
-    used = (i_ft, i_time, i_gpu, i_cpu, i_disp, i_drop, i_mode)
-    keep = sorted({i for i in used if i is not None})
-    slot = {old: new for new, old in enumerate(keep)}
+    # Two passes over the file. The first only counts frames (and GPU time)
+    # per (application, pid, swap chain); the second reads the numbers of the
+    # one swap chain analysed. Keeping rows between the passes took 1 GB for
+    # an hour at 180 FPS (measured 2026-12-09) and 1.3 GB at the 2,000,000-row
+    # limit (2026-12-10), over the deployment's 768 MB.
+    def cell(row: list[str], i: int | None) -> str | None:
+        return row[i] if i is not None and i < len(row) else None
 
-    def at(index: int | None) -> int | None:
-        return None if index is None else slot[index]
+    def key_of(row: list[str]) -> tuple[str, str, str]:
+        return (
+            row[i_app].strip() if i_app is not None and i_app < len(row) else "",
+            row[i_pid].strip() if i_pid is not None and i_pid < len(row) else "",
+            row[i_swap].strip() if i_swap is not None and i_swap < len(row) else "",
+        )
 
-    n_ft, n_time, n_gpu, n_cpu = slot[i_ft], at(i_time), at(i_gpu), at(i_cpu)
-    n_disp, n_drop, n_mode = at(i_disp), at(i_drop), at(i_mode)
-
-    # One pass: keep the rows, grouped by (application, pid, swap chain).
-    groups: dict[tuple[str, str, str], list[tuple[str | None, ...]]] = {}
+    frames_per_key: Counter[tuple[str, str, str]] = Counter()
+    gpu_ms_per_app: Counter[str] = Counter()
     count = 0
     for row in reader:
         if not row or len(row) <= i_ft:
@@ -229,42 +233,40 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
         count += 1
         if count > MAX_ROWS:
             raise PresentMonError(f"The PresentMon file has more than {MAX_ROWS:,} rows.")
-        key = (
-            row[i_app].strip() if i_app is not None and i_app < len(row) else "",
-            row[i_pid].strip() if i_pid is not None and i_pid < len(row) else "",
-            row[i_swap].strip() if i_swap is not None and i_swap < len(row) else "",
-        )
-        groups.setdefault(key, []).append(tuple(row[i] if i < len(row) else None for i in keep))
+        key = key_of(row)
+        frames_per_key[key] += 1
+        if i_gpu is not None:
+            ms = _to_float(cell(row, i_gpu))
+            if ms is not None and 0 < ms < 10000:
+                gpu_ms_per_app[key[0]] += ms
 
-    if not groups:
+    if not frames_per_key:
         raise PresentMonError(
             "The PresentMon file has a header but no frames. Nothing was presenting "
             "during the capture - was the game running?"
         )
 
     frames_per_app: Counter[str] = Counter()
-    gpu_ms_per_app: Counter[str] = Counter()
-    for (app, _pid, _swap), rows in groups.items():
-        frames_per_app[app] += len(rows)
-        if n_gpu is not None:
-            for row in rows:
-                ms = _to_float(row[n_gpu])
-                if ms is not None and 0 < ms < 10000:
-                    gpu_ms_per_app[app] += ms
+    for (app, _pid, _swap), frames in frames_per_key.items():
+        frames_per_app[app] += frames
 
     notes: list[str] = []
     chosen_app = _choose_application(frames_per_app, target_process, notes, gpu_ms_per_app)
 
     # Within the chosen process, use its busiest swap chain so frames from two
     # windows are never interleaved.
-    candidates = {k: v for k, v in groups.items() if k[0] == chosen_app}
-    best_key = max(candidates, key=lambda k: len(candidates[k]))
+    candidates = {k: v for k, v in frames_per_key.items() if k[0] == chosen_app}
+    best_key = max(candidates, key=lambda k: candidates[k])
     if len(candidates) > 1:
         notes.append(
             f"{chosen_app} had {len(candidates)} swap chains or instances; "
             "the busiest one was analysed."
         )
-    rows = candidates[best_key]
+
+    handle.seek(0)
+    again = csv.reader(handle)
+    next(again, None)  # the header
+    rows = (row for row in again if row and len(row) > i_ft and key_of(row) == best_key)
 
     frame_times: list[float] = []
     times: list[float | None] = []
@@ -272,28 +274,28 @@ def _parse_rows(handle: Any, target_process: str | None) -> FrameData:
     cpu_busy: list[float] = []
     modes: Counter[str] = Counter()
     dropped = 0
-    dropped_known = n_disp is not None or n_drop is not None
+    dropped_known = i_disp is not None or i_drop is not None
     skipped = 0
 
     for row in rows:
-        ft = _to_float(row[n_ft])
+        ft = _to_float(row[i_ft])
         if ft is None or not MIN_FRAME_TIME_MS <= ft <= MAX_FRAME_TIME_MS:
             skipped += 1  # unusable; the first frame of a capture has no previous present
             continue
         frame_times.append(ft)
-        time_cell = row[n_time] if n_time is not None else None
+        time_cell = cell(row, i_time)
         times.append(_to_float(time_cell) if time_cell is not None else None)
-        gpu_cell = row[n_gpu] if n_gpu is not None else None
+        gpu_cell = cell(row, i_gpu)
         if gpu_cell is not None:
             gpu_busy.append(_to_float(gpu_cell) or 0.0)
-        cpu_cell = row[n_cpu] if n_cpu is not None else None
+        cpu_cell = cell(row, i_cpu)
         if cpu_cell is not None:
             cpu_busy.append(_to_float(cpu_cell) or 0.0)
-        mode_cell = row[n_mode] if n_mode is not None else None
+        mode_cell = cell(row, i_mode)
         if mode_cell is not None:
             modes[mode_cell.strip()[:64]] += 1
-        drop_cell = row[n_drop] if n_drop is not None else None
-        disp_cell = row[n_disp] if n_disp is not None else None
+        drop_cell = cell(row, i_drop)
+        disp_cell = cell(row, i_disp)
         if drop_cell is not None:
             if drop_cell.strip() == "1":
                 dropped += 1

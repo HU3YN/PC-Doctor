@@ -12,13 +12,14 @@ import hashlib
 import io
 import lzma
 import tempfile
+import threading
 import time
 import zipfile
 import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from pcdoctor_analysis import AnalysisResult, analyze_run_dir
+from pcdoctor_analysis import AnalysisResult, analyze_run, analyze_run_dir
 from pcdoctor_analysis.loader import load_run_dir
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -240,6 +241,14 @@ def apply_result(run: Run, result: AnalysisResult) -> None:
     ]
 
 
+# One upload is unpacked and analysed at a time in this process. A run at the
+# 2,000,000-row limit peaks at about 630 MB here (measured 2026-12-10), so two
+# at once would pass the 768 MB pod limit; uploads run on the API's worker
+# threads, and the queue worker takes one job at a time anyway. A normal
+# 5-minute run takes about half a second.
+_ONE_AT_A_TIME = threading.Lock()
+
+
 def ingest(
     db: Session,
     settings: Settings,
@@ -260,11 +269,17 @@ def ingest(
     if existing is not None:
         return Ingested(existing, created=False)
 
-    with tempfile.TemporaryDirectory(prefix="pcdoctor-") as temp:
+    with _ONE_AT_A_TIME, tempfile.TemporaryDirectory(prefix="pcdoctor-") as temp:
         folder = Path(temp)
         names = unpack(data, folder, settings)
         loaded = load_run_dir(folder)
-        result = analyze_run_dir(folder)
+        # The run is read once: analyze_run_dir would load it a second time
+        # while this copy is still held, twice the memory (2026-12-10).
+        result = analyze_run(loaded)
+        # The frame times are not needed after the analysis; let them go
+        # before the stored zip is written.
+        has_frames = bool(loaded.frames)
+        loaded.frames = None
         stored = _clean_zip(folder, names)
 
     manifest = loaded.manifest
@@ -273,7 +288,7 @@ def ingest(
         id=new_id(),
         captured_at=loaded.captured_at,
         label=(label or str(manifest.get("label") or "")).strip()[:200],
-        mode=str(manifest.get("mode") or ("capture" if loaded.frames else ""))[:20],
+        mode=str(manifest.get("mode") or ("capture" if has_frames else ""))[:20],
         collector_version=str(collector.get("version") or "")[:40],
         content_hash=content_hash,
         file_bytes=len(stored),
@@ -305,7 +320,7 @@ def reanalyze(db: Session, settings: Settings, run: Run) -> Run:
     path = settings.runs_dir / run.file_name
     if not path.is_file():
         raise UploadError("The original upload for this run is no longer on disk.")
-    with tempfile.TemporaryDirectory(prefix="pcdoctor-") as temp:
+    with _ONE_AT_A_TIME, tempfile.TemporaryDirectory(prefix="pcdoctor-") as temp:
         folder = Path(temp)
         unpack(path.read_bytes(), folder, settings)
         result = analyze_run_dir(folder)

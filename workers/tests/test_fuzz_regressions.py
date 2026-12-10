@@ -154,3 +154,46 @@ def test_oversized_json_files_are_skipped(tmp_path):
     assert any("specs.json is too large" in note for note in run.notes)
     assert any("events.json is too large" in note for note in run.notes)
     assert run.events == []
+
+
+def test_presentmon_reader_does_not_keep_every_row(tmp_path):
+    # It kept every row's cells until the program was chosen: 1.3 GB at the
+    # 2,000,000-row limit, over the 768 MB pods (2026-12-10). Now it counts in
+    # one pass and reads the chosen swap chain's numbers in a second. On these
+    # 150,000 rows: 51.6 MB peak before, 8.3 MB after.
+    import tracemalloc
+
+    from pcdoctor_analysis.presentmon import parse_presentmon_csv
+
+    lines = [
+        "Application,ProcessID,SwapChainAddress,TimeInSeconds,MsBetweenPresents,"
+        "MsGPUActive,MsCPUBusy,PresentMode,Dropped"
+    ]
+    for i in range(150_000):
+        app = ("game.exe", "chat.exe", "browser.exe")[i % 3]
+        lines.append(
+            f"{app},{i % 3},0xA,{i / 500:.5f},6.94,{3 + i % 7},2.5,Hardware: Independent Flip,0"
+        )
+    path = tmp_path / "presentmon.csv"
+    path.write_text("\n".join(lines) + "\n")
+    tracemalloc.start()
+    try:
+        data = parse_presentmon_csv(path)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(data.frame_times_ms) == 50_000
+    assert peak < 20 * 2**20, f"peak {peak / 2**20:.1f} MB"
+
+
+def test_presentmon_reader_reads_a_stream_twice_and_strips_the_bom(tmp_path):
+    import io
+
+    from pcdoctor_analysis.presentmon import parse_presentmon_csv
+
+    text = "Application,MsBetweenPresents\ngame.exe,7\ngame.exe,8\nchat.exe,16\n"
+    from_stream = parse_presentmon_csv(io.StringIO(text))
+    path = tmp_path / "pm.csv"
+    path.write_bytes(b"\xef\xbb\xbf" + text.encode())
+    from_file = parse_presentmon_csv(path)
+    assert from_stream.frame_times_ms == from_file.frame_times_ms == [7.0, 8.0]
