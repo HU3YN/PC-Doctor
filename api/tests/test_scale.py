@@ -194,3 +194,37 @@ def test_spool_sweep_removes_only_old_plain_files(tmp_path):
     assert not stale.exists() and not half_written.exists()
     assert fresh.exists() and folder.exists() and link.is_symlink() and outside.exists()
     assert sweep_spool(tmp_path / "missing") == 0
+
+
+def test_the_same_file_stored_by_another_process_meanwhile_is_a_duplicate(
+    client, session, monkeypatch
+):
+    # Two processes (an API copy and an upload worker, or two workers) can
+    # both find no stored run for a file and both insert it. The second got
+    # a unique-constraint error: the guest's job failed with no link
+    # (reproduced with three processes, 2026-12-10). Forced here by storing
+    # the same file from another session between the check and the commit.
+    from pcdoctor_api import db
+    from pcdoctor_api.config import get_settings
+    from pcdoctor_api.models import Run
+    from pcdoctor_api.services import ingest
+
+    data = synth.build("whea_bluescreens").zip_bytes()
+    real_apply = ingest.apply_result
+    raced = []
+
+    def apply_after_another_process_stored_it(run, result):
+        if not raced:
+            raced.append(True)
+            other = next(db.get_db())
+            try:
+                assert ingest.ingest(other, get_settings(), data, source="guest").created
+            finally:
+                other.close()
+        real_apply(run, result)
+
+    monkeypatch.setattr(ingest, "apply_result", apply_after_another_process_stored_it)
+    second = ingest.ingest(session, get_settings(), data, source="guest")
+    assert raced and second.created is False
+    assert session.query(Run).count() == 1
+    assert len(list(get_settings().runs_dir.iterdir())) == 1

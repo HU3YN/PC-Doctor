@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from pcdoctor_analysis import AnalysisResult, analyze_run, analyze_run_dir
 from pcdoctor_analysis.loader import load_run_dir
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import metrics
@@ -307,6 +308,17 @@ def ingest(
     try:
         db.add(run)
         db.commit()
+    except IntegrityError:
+        # The same file was stored by another process (an API copy or an
+        # upload worker) between the check above and this commit: it is a
+        # duplicate, not a failure. Before 2026-12-10 the second upload
+        # failed and its guest got no link.
+        path.unlink(missing_ok=True)
+        db.rollback()
+        existing = db.scalar(select(Run).where(Run.content_hash == content_hash))
+        if existing is None:
+            raise
+        return Ingested(existing, created=False)
     except Exception:
         path.unlink(missing_ok=True)  # do not leave a file with no database row
         raise
