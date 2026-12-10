@@ -201,3 +201,27 @@ def test_with_redis_the_batch_limit_is_shared_too(monkeypatch):
     finally:
         live.use_redis("")
     assert isinstance(live.store, live.MemoryStore) and live.ingest_limit._redis is None
+
+
+def test_made_up_tokens_get_no_counter_of_their_own(client, guest):
+    # A counter per made-up token let anyone grow the limiter without bound
+    # and skip the limit by changing the token (security audit, 2026-12-10).
+    end = ndjson({"type": "end"})
+    before = len(live.ingest_limit._events)
+    for n in range(50):
+        response = guest.post(f"/api/live/made-up-token-{n}/samples", content=end)
+        assert response.status_code == 404
+    assert len(live.ingest_limit._events) == before
+
+
+def test_the_limiter_forgets_callers_once_their_window_has_passed(monkeypatch):
+    from pcdoctor_api.services import auth
+
+    clock = [1000.0]
+    monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
+    limiter = auth.RateLimiter("test", limit=5, window=60)
+    for n in range(1000):
+        assert limiter.allow(f"caller-{n}")
+    clock[0] += 61
+    assert limiter.allow("someone-new")
+    assert list(limiter._events) == ["someone-new"]

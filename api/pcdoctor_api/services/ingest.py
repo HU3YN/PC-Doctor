@@ -277,7 +277,10 @@ def ingest(
         collector_version=str(collector.get("version") or "")[:40],
         content_hash=content_hash,
         file_bytes=len(stored),
-        is_demo=is_demo or bool(manifest.get("synthetic")),
+        # Only the master's own uploads may call themselves demo data: a demo
+        # run is removed by "Remove demo data" and left out of the reference
+        # numbers, so a guest must not be able to choose that (audit, 2026-12-10).
+        is_demo=is_demo or (source == "master" and bool(manifest.get("synthetic"))),
         source=source,
     )
     run.file_name = f"{run.id}.zip"

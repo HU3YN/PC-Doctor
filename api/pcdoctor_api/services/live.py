@@ -164,6 +164,12 @@ class MemoryStore:
             self._by_token[auth.token_hash(token)] = session.id
         return session, token
 
+    def knows(self, token: str) -> bool:
+        """Whether the token belongs to a session that has not expired."""
+        with self._lock:
+            self._expire(time.time())
+            return self._by_token.get(auth.token_hash(token), "") in self._sessions
+
     def add(self, token: str, batch: Batch) -> Session | None:
         now = time.time()
         with self._lock:
@@ -232,6 +238,14 @@ class RedisStore:
     def _ttl(self, session_id: str) -> int:
         remaining = self.redis.ttl(self._key("meta", session_id))
         return int(remaining) if remaining and int(remaining) > 0 else 0
+
+    def knows(self, token: str) -> bool:
+        """Whether the token belongs to a session that has not expired."""
+        session_id = self.redis.get(self._key("token", auth.token_hash(token)))
+        if session_id is None:
+            return False
+        session_id = session_id.decode() if isinstance(session_id, bytes) else session_id
+        return self._ttl(session_id) > 0
 
     def add(self, token: str, batch: Batch) -> Session | None:
         session_id = self.redis.get(self._key("token", auth.token_hash(token)))

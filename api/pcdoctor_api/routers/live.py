@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..deps import Master
+from ..services import auth as auth_service
 from ..services import live
 
 router = APIRouter(prefix="/api/live", tags=["live"])
@@ -52,7 +53,15 @@ def close_session(session_id: str, _: Master) -> None:
 async def add_samples(token: str, request: Request) -> dict[str, Any]:
     """Add samples to a live session. The token can add, and read nothing back:
     the answer only says how many lines were taken."""
-    if not live.ingest_limit.allow(token[:64]):
+    # Check the token before counting it: a counter per made-up token would
+    # let anyone grow the limiter without bound and skip the limit by
+    # changing the token (security audit, 2026-12-10). Only valid sessions,
+    # at most live.MAX_SESSIONS, get a counter.
+    if not await run_in_threadpool(live.store.knows, token):
+        raise HTTPException(
+            status_code=404, detail="This live link is not valid (or no longer is)."
+        )
+    if not live.ingest_limit.allow(auth_service.token_hash(token)):
         raise HTTPException(status_code=429, detail="Too many batches. Send about one a second.")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > live.MAX_BATCH_BYTES:

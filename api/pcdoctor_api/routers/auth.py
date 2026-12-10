@@ -67,7 +67,8 @@ def setup(
             status_code=429, detail="Too many attempts. Wait 15 minutes and try again."
         )
     expected = auth.setup_code(settings.data_dir)
-    if not hmac.compare_digest(body.setup_code.strip().lower(), expected):
+    # Bytes, not str: compare_digest raises TypeError on non-ASCII str.
+    if not hmac.compare_digest(body.setup_code.strip().lower().encode(), expected.encode()):
         raise HTTPException(status_code=403, detail="That setup code is not right.")
     if len(body.password) < auth.MIN_PASSWORD_LENGTH:
         raise HTTPException(

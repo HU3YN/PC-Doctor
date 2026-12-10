@@ -92,6 +92,8 @@ def test_setup_rules(tmp_path, monkeypatch):
         code = auth.setup_code(get_settings().data_dir)
         body = {"username": "huey", "password": "correct horse battery", "setup_code": "00000000"}
         assert fresh.post("/api/auth/setup", json=body).status_code == 403  # wrong code
+        # A non-ASCII guess is a wrong code too, not a 500 (audit, 2026-12-10).
+        assert fresh.post("/api/auth/setup", json={**body, "setup_code": "é"}).status_code == 403
         assert (
             fresh.post(
                 "/api/auth/setup", json={**body, "setup_code": code, "password": "short"}
@@ -224,15 +226,22 @@ def test_every_api_route_is_either_master_only_or_deliberately_public(client):
     import re
 
     listed = {(m.upper(), re.sub(r"abc|1$", "{x}", p)) for m, p in MASTER_ONLY + SIGNED_IN}
-    for route in client.app.routes:
-        path = getattr(route, "path", "")
-        if not path.startswith("/api/") or path in ("/api/docs", "/api/openapi.json"):
+    # The OpenAPI paths, not app.routes: since FastAPI 0.16x app.routes holds
+    # one wrapper per included router, and walking it saw 2 of the API's
+    # routes, so this test checked nothing (security audit, 2026-12-10). The
+    # count below keeps it from going quiet like that again. /api/metrics is
+    # left out of the schema and covered in test_scale.py.
+    checked = 0
+    for path, operations in client.app.openapi()["paths"].items():
+        if not path.startswith("/api/"):
             continue
-        for method in route.methods - {"HEAD", "OPTIONS"}:
+        for method in {m.upper() for m in operations} - {"HEAD", "OPTIONS"}:
             generic = re.sub(r"\{[a-z_]+\}", "{x}", path)
             assert (method, path) in public or (method, generic) in listed, (
                 f"unclassified: {method} {path}"
             )
+            checked += 1
+    assert checked >= 60, f"only {checked} routes were checked"
 
 
 def test_a_guest_gets_a_private_link_to_their_own_run_and_nothing_else(client, guest):
@@ -679,3 +688,24 @@ def test_rate_limits_count_an_ipv6_caller_by_its_64(address, expected):
     from pcdoctor_api.deps import rate_limit_address
 
     assert rate_limit_address(address) == expected
+
+
+def test_a_guest_cannot_mark_an_upload_as_demo_data(client, guest):
+    # A demo run is deleted by "Remove demo data" and left out of the reference
+    # numbers; the manifest's "synthetic" flag must not decide that for a guest
+    # (security audit, 2026-12-10). The synthetic sample sets the flag.
+    from sqlalchemy import select
+
+    from pcdoctor_api import db
+    from pcdoctor_api.models import Run
+
+    sent = guest.post("/api/runs", files=run_zip())
+    assert sent.status_code == 201
+    mine = client.post("/api/runs", files=run_zip("failing_disk")).json()
+    session = next(db.get_db())
+    try:
+        demo = {r.id: r.is_demo for r in session.scalars(select(Run))}
+    finally:
+        session.close()
+    assert demo[sent.json()["run"]["id"]] is False
+    assert demo[mine["run"]["id"]] is True

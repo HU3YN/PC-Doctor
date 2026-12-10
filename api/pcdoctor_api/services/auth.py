@@ -133,6 +133,7 @@ class RateLimiter:
         self.name, self.limit, self.window = name, limit, window
         self._events: dict[str, deque[float]] = defaultdict(deque)
         self._redis = None
+        self._next_sweep = 0.0
 
     def allow(self, key: str) -> bool:
         if self._redis is not None:
@@ -150,6 +151,13 @@ class RateLimiter:
             except Exception:  # noqa: BLE001 - Redis down: fall back to counting here
                 pass
         now = time.monotonic()
+        if now >= self._next_sweep:
+            # Forget callers with nothing in the window, so the table holds
+            # only recent callers instead of every one ever seen.
+            idle = [k for k, e in self._events.items() if not e or now - e[-1] > self.window]
+            for old_key in idle:
+                del self._events[old_key]
+            self._next_sweep = now + self.window
         events = self._events[key]
         while events and now - events[0] > self.window:
             events.popleft()
@@ -160,6 +168,7 @@ class RateLimiter:
 
     def reset(self) -> None:
         self._events.clear()
+        self._next_sweep = 0.0
 
 
 login_attempts = RateLimiter("login", limit=8, window=15 * 60)

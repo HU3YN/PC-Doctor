@@ -485,14 +485,20 @@ function query(params: Record<string, string | number | undefined | null>): stri
   return text ? `?${text}` : "";
 }
 
+// One path segment. Ids come from the page's address, so "../" or "?" in one
+// must not reach another API route (security audit, 2026-12-10).
+export function part(value: string | number): string {
+  return encodeURIComponent(String(value));
+}
+
 export const api = {
   meta: () => request<Meta>("/api/meta"),
   stats: () => request<Stats>("/api/stats"),
 
   runs: () => request<{ items: RunSummary[]; total: number }>("/api/runs?limit=200"),
-  run: (id: string) => request<RunDetail>(`/api/runs/${id}`),
-  series: (id: string) => request<Series>(`/api/runs/${id}/series`),
-  compare: (id: string) => request<BuildComparison>(`/api/runs/${id}/compare`),
+  run: (id: string) => request<RunDetail>(`/api/runs/${part(id)}`),
+  series: (id: string) => request<Series>(`/api/runs/${part(id)}/series`),
+  compare: (id: string) => request<BuildComparison>(`/api/runs/${part(id)}/compare`),
   uploadRun: (file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -502,20 +508,20 @@ export const api = {
     });
   },
   updateRun: (id: string, patch: { label?: string; notes?: string }) =>
-    request<RunDetail>(`/api/runs/${id}`, json("PATCH", patch)),
-  reanalyzeRun: (id: string) => request<RunDetail>(`/api/runs/${id}/reanalyze`, { method: "POST" }),
-  deleteRun: (id: string) => request<void>(`/api/runs/${id}`, { method: "DELETE" }),
-  runLinks: (id: string) => request<ShareLink[]>(`/api/runs/${id}/links`),
+    request<RunDetail>(`/api/runs/${part(id)}`, json("PATCH", patch)),
+  reanalyzeRun: (id: string) => request<RunDetail>(`/api/runs/${part(id)}/reanalyze`, { method: "POST" }),
+  deleteRun: (id: string) => request<void>(`/api/runs/${part(id)}`, { method: "DELETE" }),
+  runLinks: (id: string) => request<ShareLink[]>(`/api/runs/${part(id)}/links`),
   revokeRunLink: (id: string, linkId: number) =>
-    request<void>(`/api/runs/${id}/links/${linkId}`, { method: "DELETE" }),
+    request<void>(`/api/runs/${part(id)}/links/${part(linkId)}`, { method: "DELETE" }),
 
   workLog: (filters: { q?: string; category?: string; status?: string }) =>
     request<{ items: WorkLogEntry[]; total: number }>(`/api/worklog${query({ ...filters, limit: 500 })}`),
-  entry: (id: number) => request<WorkLogEntry>(`/api/worklog/${id}`),
+  entry: (id: number) => request<WorkLogEntry>(`/api/worklog/${part(id)}`),
   createEntry: (input: WorkLogInput) => request<WorkLogEntry>("/api/worklog", json("POST", input)),
   updateEntry: (id: number, input: WorkLogInput) =>
-    request<WorkLogEntry>(`/api/worklog/${id}`, json("PUT", input)),
-  deleteEntry: (id: number) => request<void>(`/api/worklog/${id}`, { method: "DELETE" }),
+    request<WorkLogEntry>(`/api/worklog/${part(id)}`, json("PUT", input)),
+  deleteEntry: (id: number) => request<void>(`/api/worklog/${part(id)}`, { method: "DELETE" }),
   similar: (body: {
     text?: string;
     codes?: string[];
@@ -543,13 +549,13 @@ export const api = {
 
   oauth: () => request<OAuthInfo>("/api/auth/oauth"),
   identities: () => request<LinkedIdentity[]>("/api/auth/identities"),
-  unlinkIdentity: (id: number) => request<void>(`/api/auth/identities/${id}`, { method: "DELETE" }),
+  unlinkIdentity: (id: number) => request<void>(`/api/auth/identities/${part(id)}`, { method: "DELETE" }),
   accounts: () => request<AccountRow[]>("/api/accounts"),
-  removeAccount: (id: number) => request<void>(`/api/accounts/${id}`, { method: "DELETE" }),
+  removeAccount: (id: number) => request<void>(`/api/accounts/${part(id)}`, { method: "DELETE" }),
   myRuns: () => request<{ items: RunSummary[]; total: number }>("/api/me/runs"),
-  myRun: (id: string) => request<RunDetail>(`/api/me/runs/${id}`),
-  mySeries: (id: string) => request<Series>(`/api/me/runs/${id}/series`),
-  deleteMyRun: (id: string) => request<void>(`/api/me/runs/${id}`, { method: "DELETE" }),
+  myRun: (id: string) => request<RunDetail>(`/api/me/runs/${part(id)}`),
+  mySeries: (id: string) => request<Series>(`/api/me/runs/${part(id)}/series`),
+  deleteMyRun: (id: string) => request<void>(`/api/me/runs/${part(id)}`, { method: "DELETE" }),
 
   sharedRun: (key: string) => request<RunDetail>(`/api/shared/${encodeURIComponent(key)}`),
   sharedSeries: (key: string) => request<Series>(`/api/shared/${encodeURIComponent(key)}/series`),
@@ -560,7 +566,7 @@ export const api = {
       json("POST", { label }),
     ),
   photoLinks: () => request<PhotoLinkRow[]>("/api/photo-links"),
-  revokePhotoLink: (id: number) => request<void>(`/api/photo-links/${id}`, { method: "DELETE" }),
+  revokePhotoLink: (id: number) => request<void>(`/api/photo-links/${part(id)}`, { method: "DELETE" }),
   photoLink: (token: string) =>
     request<{ label: string; expires_at: string }>(`/api/photo-links/${encodeURIComponent(token)}`),
   sendPhoto: (token: string, file: File) => {
@@ -572,10 +578,10 @@ export const api = {
     });
   },
   inbox: () => request<{ items: InboxPhoto[]; waiting: number }>("/api/inbox"),
-  describePhoto: (id: string) => request<InboxPhoto>(`/api/inbox/${id}/describe`, { method: "POST" }),
+  describePhoto: (id: string) => request<InboxPhoto>(`/api/inbox/${part(id)}/describe`, { method: "POST" }),
   linkPhoto: (id: string, workLogId: number | null) =>
-    request<InboxPhoto>(`/api/inbox/${id}`, json("PATCH", { work_log_id: workLogId })),
-  deletePhoto: (id: string) => request<void>(`/api/inbox/${id}`, { method: "DELETE" }),
+    request<InboxPhoto>(`/api/inbox/${part(id)}`, json("PATCH", { work_log_id: workLogId })),
+  deletePhoto: (id: string) => request<void>(`/api/inbox/${part(id)}`, { method: "DELETE" }),
 
   liveSessions: () => request<LiveSummary[]>("/api/live"),
   openLive: (label: string) => request<LiveOpened>("/api/live", json("POST", { label })),
