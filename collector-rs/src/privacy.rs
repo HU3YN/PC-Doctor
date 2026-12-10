@@ -28,7 +28,14 @@ pub fn scrub_with(
     max_chars: usize,
 ) -> String {
     static USER_FOLDER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?i)([A-Z]:\\Users\\)[^\\\s"]+"#).expect("valid regex"));
+        // The whole folder name, spaces included ("C:\Users\John Smith"), with
+        // either slash, and the old "Documents and Settings" too: the same
+        // rule as Protect-PCDoctorText in the PowerShell collector. Until
+        // 2026-12-10 this one stopped at a space, leaving "Smith".
+        LazyLock::new(|| {
+            Regex::new(r#"(?i)([A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)[^\\/"\r\n]+"#)
+                .expect("valid regex")
+        });
     static SERIAL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)(serial\s*(?:number|no\.?)?\s*[:=]\s*)\S+").expect("valid regex")
     });
@@ -60,6 +67,20 @@ mod tests {
             clean,
             r"Dump at C:\Users\<user>\x.dmp, serial number: <removed> on <computer> by <user>"
         );
+    }
+
+    #[test]
+    fn removes_a_whole_user_folder_name_with_spaces_or_forward_slashes() {
+        for (text, expected) in [
+            (r"C:\Users\John Smith\Desktop", r"C:\Users\<user>\Desktop"),
+            ("C:/Users/John Smith/Desktop", "C:/Users/<user>/Desktop"),
+            (
+                r"C:\Documents and Settings\Bob Jones\x.exe",
+                r"C:\Documents and Settings\<user>\x.exe",
+            ),
+        ] {
+            assert_eq!(scrub_with(text, None, None, 600), expected);
+        }
     }
 
     #[test]
