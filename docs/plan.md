@@ -23,7 +23,10 @@ session', starting at Step 0."
   was uploaded before; a member's delete of a run they uploaded first removes
   it for later uploaders too; k3s installed unpinned; Redis password on the
   command line.
-- **Collector 1.0.6 is merged, not tagged** (release notes
+- **Collector 1.0.6 is released** (the owner tagged 98446bf on 2026-12-10; the
+  zip rebuilt from the tag is byte-identical, SHA-256 3fcb92da..., results.md;
+  next for the owner: `gh attestation verify` on their PC, then a test capture).
+  Was: merged, not tagged (release notes
   `docs/release-notes/collector-v1.0.6.md`): elevated programs no longer search
   the user's PATH or start folder for DLLs, Windows folders come from Windows
   not `%SystemRoot%`, the whole log and every warning are scrubbed, an unknown
