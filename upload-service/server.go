@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/netip"
@@ -193,7 +194,16 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	limit := s.config.MaxUploadMB * 1024 * 1024
 	// The whole request may be a little larger than the file (form overhead).
 	r.Body = http.MaxBytesReader(w, r.Body, limit+1024*1024)
-	file, header, err := r.FormFile("file")
+	// Keep at most 1 MB of the form in memory; the rest of the file is
+	// spooled to a temporary file (the pod's /tmp), which Go removes when the
+	// request ends. The default, 32 MB, kept whole mid-sized uploads in memory
+	// while they waited for a slot.
+	err = r.ParseMultipartForm(1 << 20)
+	var file multipart.File
+	var header *multipart.FileHeader
+	if err == nil {
+		file, header, err = r.FormFile("file")
+	}
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -212,23 +222,14 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Wait for a free slot, so a burst of large uploads queues here instead
-	// of running the service out of memory.
+	// Wait for a free slot: each upload being checked writes a new zip and
+	// uses CPU, so a burst of large uploads queues here.
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	case <-r.Context().Done():
 		return
 	}
-	// One buffer of the declared size (already capped above), not one that
-	// doubles as it grows.
-	data := make([]byte, header.Size)
-	if _, err := io.ReadFull(file, data); err != nil {
-		outcome = "rejected"
-		fail(w, http.StatusBadRequest, "The upload ended early.")
-		return
-	}
-
 	// The name is ours, never the uploader's. The cleaned zip goes straight to
 	// a hidden spool file and is hashed on the way, so it is never held in
 	// memory beside the upload.
@@ -243,8 +244,9 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(temp.Name()) // a no-op once renamed
 	hasher := sha256.New()
 	counter := &countingWriter{}
-	_, err = CleanRunTo(io.MultiWriter(temp, hasher, counter), data, s.config.MaxUnpackedMB*1024*1024)
-	data = nil
+	// The form file is read where it lies: parts over 32 MB are already on
+	// disk (in /tmp), smaller ones in memory; it is never copied whole.
+	_, err = CleanRunTo(io.MultiWriter(temp, hasher, counter), file, header.Size, s.config.MaxUnpackedMB*1024*1024)
 	closeErr := temp.Close()
 	var uploadError *UploadError
 	if errors.As(err, &uploadError) {
