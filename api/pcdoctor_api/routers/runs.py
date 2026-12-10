@@ -29,7 +29,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import Settings, get_settings
 from ..db import get_db
-from ..deps import ClientKey, Master, MaybeAccount, SignedIn
+from ..deps import MAX_DB_INT, ClientKey, DbId, Master, MaybeAccount, SignedIn
 from ..models import Run, ShareKey, WorkLogEntry
 from ..schemas import (
     FindingOut,
@@ -371,7 +371,7 @@ def list_runs(
     _: Master,
     verdict: Annotated[str | None, Query(pattern="^(critical|warning|ok)$")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_DB_INT)] = 0,
 ) -> RunList:
     query = select(Run)
     count = select(func.count()).select_from(Run)
@@ -455,7 +455,7 @@ def list_links(run_id: str, db: Db, _: Master) -> list[dict[str, Any]]:
 
 
 @router.delete("/{run_id}/links/{link_id}", status_code=204)
-def revoke_link(run_id: str, link_id: int, db: Db, _: Master) -> None:
+def revoke_link(run_id: str, link_id: DbId, db: Db, _: Master) -> None:
     """Revoke one private link. The run, and every other link to it, stay."""
     key = db.get(ShareKey, link_id)
     if key is None or key.run_id != run_id:

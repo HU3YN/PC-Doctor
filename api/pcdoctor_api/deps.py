@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Path, Request
 from sqlalchemy.orm import Session
 
 from .config import Settings, get_settings
@@ -67,3 +67,9 @@ Master = Annotated[Account, Depends(require_master)]
 SignedIn = Annotated[Account, Depends(require_account)]
 MaybeAccount = Annotated[Account | None, Depends(current_account)]
 ClientKey = Annotated[str, Depends(client_key)]
+
+# The largest value of a PostgreSQL INTEGER column, where the ids are stored.
+# An id from a request above it (or above SQLite's 2**63 - 1) made the query
+# itself fail, a 500 instead of a 404 (found by schemathesis, 2026-12-10).
+MAX_DB_INT = 2_147_483_647
+DbId = Annotated[int, Path(ge=1, le=MAX_DB_INT)]

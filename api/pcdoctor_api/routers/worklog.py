@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import require_master
+from ..deps import DbId, require_master
 from ..models import Run, WorkLogEntry
 from ..schemas import (
     ImportResult,
@@ -213,12 +213,12 @@ def import_entries(document: dict[str, Any], db: Db) -> ImportResult:
 
 
 @router.get("/{entry_id}", response_model=WorkLogOut)
-def read_entry(entry_id: int, db: Db) -> WorkLogOut:
+def read_entry(entry_id: DbId, db: Db) -> WorkLogOut:
     return out(get_entry(db, entry_id))
 
 
 @router.put("/{entry_id}", response_model=WorkLogOut)
-def update_entry(entry_id: int, fields: WorkLogUpdate, db: Db) -> WorkLogOut:
+def update_entry(entry_id: DbId, fields: WorkLogUpdate, db: Db) -> WorkLogOut:
     entry = get_entry(db, entry_id)
     apply(db, entry, fields)
     entry.is_demo = False  # once edited it is the user's own entry
@@ -228,6 +228,6 @@ def update_entry(entry_id: int, fields: WorkLogUpdate, db: Db) -> WorkLogOut:
 
 
 @router.delete("/{entry_id}", status_code=204)
-def delete_entry(entry_id: int, db: Db) -> None:
+def delete_entry(entry_id: DbId, db: Db) -> None:
     db.delete(get_entry(db, entry_id))
     db.commit()

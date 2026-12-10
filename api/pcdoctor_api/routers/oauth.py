@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..config import Settings, get_settings
 from ..db import get_db
-from ..deps import Master, MaybeAccount, SignedIn
+from ..deps import DbId, Master, MaybeAccount, SignedIn
 from ..models import Account, Identity
 from ..services import auth
 from ..services import oauth as oauth_service
@@ -157,7 +157,7 @@ def list_accounts(db: Db, _: Master) -> list[dict[str, Any]]:
 
 
 @router.delete("/accounts/{account_id}", status_code=204)
-def remove_account(account_id: int, db: Db, master: Master) -> None:
+def remove_account(account_id: DbId, db: Db, master: Master) -> None:
     """Remove a member. Their runs stay (the master can still see them)."""
     account = db.get(Account, account_id)
     if account is None:
@@ -176,7 +176,7 @@ def my_identities(account: SignedIn) -> list[dict[str, Any]]:
 
 
 @router.delete("/auth/identities/{identity_id}", status_code=204)
-def unlink(identity_id: int, db: Db, account: SignedIn) -> None:
+def unlink(identity_id: DbId, db: Db, account: SignedIn) -> None:
     identity = db.get(Identity, identity_id)
     if identity is None or identity.account_id != account.id:
         raise HTTPException(status_code=404, detail="Not found.")

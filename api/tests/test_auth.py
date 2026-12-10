@@ -709,3 +709,24 @@ def test_a_guest_cannot_mark_an_upload_as_demo_data(client, guest):
         session.close()
     assert demo[sent.json()["run"]["id"]] is False
     assert demo[mine["run"]["id"]] is True
+
+
+@pytest.mark.parametrize("number", ["3000000000", "9223372036854775808"])
+def test_an_id_too_large_for_the_database_is_refused_not_a_server_error(client, number):
+    # Above PostgreSQL's INTEGER (or SQLite's 2**63 - 1), the query itself
+    # failed: a 500 (found by schemathesis, 2026-12-10).
+    run_id = client.post("/api/runs", files=run_zip()).json()["run"]["id"]
+    calls = [
+        ("get", f"/api/worklog/{number}", None),
+        ("put", f"/api/worklog/{number}", {"title": "x", "occurred_on": "2026-12-10"}),
+        ("delete", f"/api/worklog/{number}", None),
+        ("delete", f"/api/photo-links/{number}", None),
+        ("delete", f"/api/runs/{run_id}/links/{number}", None),
+        ("delete", f"/api/auth/identities/{number}", None),
+        ("delete", f"/api/accounts/{number}", None),
+        ("get", f"/api/runs?offset={number}", None),
+        ("patch", "/api/inbox/abc", {"work_log_id": int(number)}),
+    ]
+    for method, path, body in calls:
+        response = client.request(method, path, json=body)
+        assert response.status_code in (404, 422), (method, path, response.status_code)

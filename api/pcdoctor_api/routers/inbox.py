@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..config import Settings, get_settings
 from ..db import get_db, utcnow
-from ..deps import ClientKey, Master
+from ..deps import MAX_DB_INT, ClientKey, DbId, Master
 from ..models import Photo, PhotoLink, WorkLogEntry, new_id
 from ..schemas import SimilarCase, WorkLogBrief
 from ..services import ai as ai_service
@@ -130,7 +130,7 @@ def list_links(db: Db, _: Master) -> list[dict[str, Any]]:
 
 
 @router.delete("/photo-links/{link_id}", status_code=204)
-def revoke_link(link_id: int, db: Db, _: Master) -> None:
+def revoke_link(link_id: DbId, db: Db, _: Master) -> None:
     """Revoke one photo link before it expires. Photos already sent stay."""
     link = db.get(PhotoLink, link_id)
     if link is None:
@@ -243,7 +243,7 @@ def describe_photo(photo_id: str, db: Db, settings: Config, _: Master) -> dict[s
 
 
 class LinkEntry(BaseModel):
-    work_log_id: int | None
+    work_log_id: int | None = Field(ge=1, le=MAX_DB_INT)
 
 
 @router.patch("/inbox/{photo_id}")
