@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import zipfile
@@ -61,18 +62,32 @@ def get_run(db: Session, run_id: str) -> Run:
 
 
 async def read_limited(upload: UploadFile, limit_bytes: int) -> bytes:
-    """Read an upload without ever holding more than the limit in memory."""
-    chunks: list[bytes] = []
-    size = 0
-    while chunk := await upload.read(1024 * 1024):
-        size += len(chunk)
-        if size > limit_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail=f"The file is larger than the {limit_bytes // (1024 * 1024)} MB limit.",
-            )
-        chunks.append(chunk)
-    return b"".join(chunks)
+    """Read an upload in one piece, refusing it before reading if it is over
+    the limit. The form parser has already spooled the file to disk; reading
+    it in chunks and joining them held it in memory twice."""
+
+    def read() -> bytes | None:
+        handle = upload.file
+        handle.seek(0, 2)
+        size = handle.tell()
+        handle.seek(0)
+        return None if size > limit_bytes else handle.read()
+
+    data = await run_in_threadpool(read)
+    if data is None:
+        raise HTTPException(
+            status_code=413,
+            detail=f"The file is larger than the {limit_bytes // (1024 * 1024)} MB limit.",
+        )
+    return data
+
+
+# One run upload is read and analysed at a time in this process. Uploads
+# that wait here keep their file on disk (the form parser spooled it there);
+# reading each into memory first took the API to 903 MB with three 105 MB
+# runs sent at once, over the 768 MB pod limit (2026-12-10). The analysis has
+# its own lock in services/ingest.py for the worker and re-analysis.
+_ONE_UPLOAD_AT_A_TIME = asyncio.Semaphore(1)
 
 
 def similarity_query_for(run: Run) -> SimilarityQuery:
@@ -302,20 +317,22 @@ async def upload_run(
     guest = account is None or account.role != "master"
     if guest:
         _check_upload_limit(request, settings, key)
-    data = await read_limited(file, settings.max_upload_mb * 1024 * 1024)
-    try:
-        # Unpacking and analysing takes a while: on a thread, so other
-        # requests are not held up behind it.
-        result = await run_in_threadpool(
-            ingest_service.ingest,
-            db,
-            settings,
-            data,
-            label=label,
-            source="guest" if guest else "master",
-        )
-    except ingest_service.UploadError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from None
+    async with _ONE_UPLOAD_AT_A_TIME:
+        data = await read_limited(file, settings.max_upload_mb * 1024 * 1024)
+        try:
+            # Unpacking and analysing takes a while: on a thread, so other
+            # requests are not held up behind it.
+            result = await run_in_threadpool(
+                ingest_service.ingest,
+                db,
+                settings,
+                data,
+                label=label,
+                source="guest" if guest else "master",
+            )
+        except ingest_service.UploadError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
+        del data
     if not result.created:
         response.status_code = 200
     share_key = None
