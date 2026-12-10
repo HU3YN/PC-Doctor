@@ -378,7 +378,10 @@ launcher saying to unzip first): tagged by the owner at 51359a9 on
 2026-12-09, released by the workflow. Rebuilt from the tag with
 `collector_build.py`, the zip is byte-identical to the published one (SHA-256
 `6e868a19e8eb34eed4c20961c57019636bb70d74ca118a59f75b5596ff00639e`, 31 files,
-collector version 1.0.5). Not yet run on the owner's PC.
+collector version 1.0.5). `gh attestation verify` on the owner's PC, the same
+day: "Verification succeeded" for that digest, built by
+`release-collector.yml` at `refs/tags/collector-v1.0.5`. Not yet run for a
+capture.
 
 ### One burst, then smooth play (rules 2026.12.2, 2026-12-08)
 

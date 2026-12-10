@@ -17,7 +17,7 @@ session', starting at Step 0."
   separate-hitches rules were written with these cases in view: agreement, not
   a test). collector-v1.0.0 to v1.0.5 published, each zip rebuilt from its tag
   to the same SHA-256; `gh attestation verify` passed on the owner's PC for
-  1.0.0, 1.0.2, 1.0.3 and 1.0.4. Collector 1.0.5 (fixes from an independent code
+  1.0.0, 1.0.2, 1.0.3, 1.0.4 and 1.0.5. Collector 1.0.5 (fixes from an independent code
   review, and from a security review on 2026-12-09: the collector's run-time
   C# was compiled through the user's Temp folder while elevated, in every
   release up to 1.0.4) is released (tag on 51359a9).
@@ -27,12 +27,12 @@ session', starting at Step 0."
   1. Done 2026-12-09: the owner tagged 1.0.5 at 51359a9; the release ran and
      the zip rebuilt from the tag is byte-identical (results.md, SHA-256
      6e868a19...). Next release: tag by commit hash, as for 1.0.5.
-  2. On their PC: `gh attestation verify` on the 1.0.5 zip (they have `gh`,
-     logged in; use `gh release download ... --clobber`), unzip into a new
-     folder (the zip holds a `PCDoctor-collector` folder), check the version
-     line, then a test capture: leave the console in front after the countdown
-     (expect "No game is drawing in front yet" and a countdown), do not press
-     Enter, switch to GTA V, play 5 minutes, send the zip.
+  2. On their PC: `gh attestation verify` on 1.0.5 passed (2026-12-09). Next:
+     unzip into a new folder (the zip holds a `PCDoctor-collector` folder),
+     check the version line, then a test capture: leave the console in front
+     after the countdown (expect "No game is drawing in front yet" and a
+     countdown), do not press Enter, switch to GTA V, play 5 minutes; at the
+     end the runs folder should open with the zip selected; send the zip.
   3. Most useful next: a capture of **another game**, capped and uncapped - the
      first real test of the one-burst and separate-hitches rules.
   4. Optional: the old first-run zip (USB drive, 0x9F); removing the PostgreSQL
