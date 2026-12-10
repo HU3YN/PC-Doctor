@@ -115,3 +115,51 @@ def test_encrypted_entry_is_refused(tmp_path):
     error = refused(one_entry_zip(b"manifest.json", b"{}", flags=0x1), tmp_path)
     assert "password" in str(error)
     assert list(tmp_path.iterdir()) == []
+
+
+def index_only_zip(entries: int, *, declared: int | None = None) -> bytes:
+    """A zip that is nothing but a central directory of ``entries`` tiny
+    records, the shape that made zipfile use gigabytes before the file-count
+    check could run (security audit, 2026-12-10)."""
+    record = (
+        struct.pack(
+            "<4sHHHHHHIIIHHHHHII", b"PK\x01\x02", 20, 20, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0
+        )
+        + b"a"
+    )
+    local = struct.pack("<4sHHHHHIIIHH", b"PK\x03\x04", 20, 0, 0, 0, 0, 0, 0, 0, 1, 0) + b"a"
+    directory = record * entries
+    count = entries if declared is None else declared
+    end = struct.pack(
+        "<4sHHHHIIH",
+        b"PK\x05\x06",
+        0,
+        0,
+        min(count, 0xFFFF),
+        min(count, 0xFFFF),
+        len(directory),
+        len(local),
+        0,
+    )
+    return local + directory + end
+
+
+@pytest.mark.parametrize("declared", [None, 1])
+def test_zip_with_a_huge_index_is_refused_before_opening(tmp_path, declared, monkeypatch):
+    # The index is checked from the end record, so zipfile is never reached.
+    import zipfile
+
+    def never(*args, **kwargs):
+        raise AssertionError("zipfile was opened")
+
+    monkeypatch.setattr(zipfile, "ZipFile", never)
+    with pytest.raises(UploadError, match="far more files"):
+        unpack(index_only_zip(50_000, declared=declared), tmp_path, SETTINGS)
+
+
+def test_zip64_end_record_is_refused(tmp_path):
+    data = bytearray(index_only_zip(1))
+    locator = struct.pack("<4sIQI", b"PK\x06\x07", 0, 0, 1)
+    data[-22:-22] = locator
+    with pytest.raises(UploadError):
+        unpack(bytes(data), tmp_path, SETTINGS)

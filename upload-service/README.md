@@ -32,7 +32,8 @@ Open the diagnosis at `/r/<share_key>` on the dashboard once the job is `done`.
 | `PCDOCTOR_REDIS_URL` | `redis://localhost:6379/0` | queue and rate limits |
 | `PCDOCTOR_SPOOL_DIR` | `data/spool` | shared with the worker (its `PCDOCTOR_SPOOL_DIR`) |
 | `PCDOCTOR_MAX_UPLOAD_MB` / `PCDOCTOR_MAX_UNPACKED_MB` | `200` / `1024` | same meaning as in the API |
-| `PCDOCTOR_UPLOADS_PER_HOUR` | `30` | per address |
+| `PCDOCTOR_UPLOADS_PER_HOUR` | `30` | per address (per /64 for IPv6) |
+| `PCDOCTOR_UPLOAD_PARALLEL` | `2` | uploads checked at once; each holds its compressed bytes in memory, so with the 200 MB limit keep this at 2 for the 768 MiB pod |
 | `PCDOCTOR_TRUST_PROXY` | off | `true` behind our own proxy that sets `X-Forwarded-For` |
 
 ## Run and test

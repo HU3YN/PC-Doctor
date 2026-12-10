@@ -41,7 +41,46 @@ RUN_FILES = frozenset(
     }
 )
 MAX_ARCHIVE_ENTRIES = 200
+# A run's file index (the zip's central directory) is a few kilobytes.
+MAX_DIRECTORY_BYTES = 1024 * 1024
 CHUNK = 1024 * 1024
+
+_END_SIGNATURE = b"PK\x05\x06"
+_END_SIZE = 22
+_ZIP64_LOCATOR = b"PK\x06\x07"
+
+
+def _directory_too_big(data: bytes) -> bool:
+    """True if the zip's own index says it is far larger than a run's.
+
+    zipfile and Go's archive/zip read the whole index into memory before
+    anything can count the files, so a small upload with millions of tiny
+    index entries could use gigabytes. The end record at the back of the zip
+    gives the index's size and entry count; check those first. Every end
+    record in the tail is checked, since readers differ in which one they use,
+    and zip64 is refused: a run is far below its 4 GB and 65,535-file limits.
+    """
+    tail_start = max(0, len(data) - (_END_SIZE + 0xFFFF))
+    position = data.rfind(_END_SIGNATURE, tail_start)
+    while position >= 0:
+        record = data[position : position + _END_SIZE]
+        if len(record) == _END_SIZE:
+            entries = int.from_bytes(record[10:12], "little")
+            size = int.from_bytes(record[12:16], "little")
+            offset = int.from_bytes(record[16:20], "little")
+            if (
+                entries > MAX_ARCHIVE_ENTRIES
+                or size > MAX_DIRECTORY_BYTES
+                # Readers that trust the offset parse from there to the end.
+                or len(data) - offset > MAX_DIRECTORY_BYTES + (len(data) - position)
+                or size == 0xFFFFFFFF
+                or offset == 0xFFFFFFFF
+                or data[max(0, position - 20) : position].startswith(_ZIP64_LOCATOR)
+            ):
+                return True
+        position = data.rfind(_END_SIGNATURE, tail_start, position)
+    return False
+
 
 # What zipfile raises on a damaged or hostile archive, besides BadZipFile: a
 # name that is not valid UTF-8 (UnicodeDecodeError, a ValueError), an
@@ -99,6 +138,8 @@ def unpack(data: bytes, destination: Path, settings: Settings) -> list[str]:
             "or a PresentMon .csv file."
         )
     damaged = UploadError("The zip file is damaged and cannot be opened.")
+    if _directory_too_big(data):
+        raise UploadError("The zip has far more files than a PC Doctor run contains.")
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except _ZIP_ERRORS:

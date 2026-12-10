@@ -660,3 +660,22 @@ def test_password_guesses_are_rate_limited(client, monkeypatch):
     wrong = {"current_password": "guess", "new_password": "whatever long enough"}
     answers = [client.post("/api/auth/password", json=wrong).status_code for _ in range(3)]
     assert answers == [403, 403, 429]
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("203.0.113.9", "203.0.113.9"),
+        ("::ffff:203.0.113.9", "203.0.113.9"),
+        ("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"),
+        ("2001:db8:1:2:bbbb::7", "2001:db8:1:2::/64"),
+        ("fe80::1%eth0", "fe80::/64"),
+        ("testclient", "testclient"),
+    ],
+)
+def test_rate_limits_count_an_ipv6_caller_by_its_64(address, expected):
+    # One IPv6 connection owns a whole /64; single addresses would let it pick
+    # a new one for every request (security audit, 2026-12-10).
+    from pcdoctor_api.deps import rate_limit_address
+
+    assert rate_limit_address(address) == expected

@@ -165,3 +165,32 @@ def test_worker_socket_timeout_outlasts_the_wait_for_a_job():
 
     kwargs = redis_client("redis://localhost:6379/0").connection_pool.connection_kwargs
     assert kwargs["socket_timeout"] > POLL_SECONDS
+
+
+def test_spool_sweep_removes_only_old_plain_files(tmp_path):
+    # Files whose job never ran stayed in the spool for ever (audit, 2026-12-10).
+    import os
+    import time
+
+    from pcdoctor_api.worker import sweep_spool
+
+    old = time.time() - 2 * 24 * 3600
+    stale = tmp_path / "abcdefgh12.zip"
+    half_written = tmp_path / ".incoming-123"
+    fresh = tmp_path / "ijklmnop34.zip"
+    folder = tmp_path / "folder"
+    for path in (stale, half_written, fresh):
+        path.write_bytes(b"x")
+    folder.mkdir()
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.txt"
+    outside.write_bytes(b"keep")
+    link = tmp_path / "link.zip"
+    link.symlink_to(outside)
+    for path in (stale, half_written, folder, outside):
+        os.utime(path, (old, old))
+    os.utime(link, (old, old), follow_symlinks=False)
+
+    assert sweep_spool(tmp_path) == 2
+    assert not stale.exists() and not half_written.exists()
+    assert fresh.exists() and folder.exists() and link.is_symlink() and outside.exists()
+    assert sweep_spool(tmp_path / "missing") == 0

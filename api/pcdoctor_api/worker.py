@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import signal
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -92,6 +94,38 @@ def process_job(db: Session, settings: Settings, job: dict[str, Any]) -> dict[st
     return {"status": "done", "run_id": result.run.id}
 
 
+SPOOL_MAX_AGE_SECONDS = JOB_TTL_SECONDS
+SWEEP_EVERY_SECONDS = 600
+
+
+def sweep_spool(spool: Path, max_age: float = SPOOL_MAX_AGE_SECONDS) -> int:
+    """Delete spool files older than ``max_age`` and return how many.
+
+    The worker deletes each upload once its job is done, but a file whose job
+    never runs stays: Redis lost the queue, a worker was stopped mid-job, or
+    the upload service was stopped while writing (``.incoming-*``). After a
+    day the job's state has expired too, so nobody is waiting for it. Only
+    plain files are touched, never links or folders.
+    """
+    cutoff = time.time() - max_age
+    removed = 0
+    try:
+        entries = list(os.scandir(spool))
+    except OSError:
+        return 0
+    for entry in entries:
+        try:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            if entry.stat(follow_symlinks=False).st_mtime >= cutoff:
+                continue
+            os.unlink(entry.path)
+            removed += 1
+        except OSError:
+            continue  # another worker got there first, or it is not ours to delete
+    return removed
+
+
 def handle(redis_client: Any, raw: bytes | str, settings: Settings) -> dict[str, str]:
     try:
         job = json.loads(raw)
@@ -138,7 +172,13 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     print("PC Doctor worker: waiting for jobs", flush=True)
+    next_sweep = 0.0
     while running:
+        if time.monotonic() >= next_sweep:
+            removed = sweep_spool(settings.spool)
+            if removed:
+                print(f"worker: removed {removed} old file(s) from the spool", flush=True)
+            next_sweep = time.monotonic() + SWEEP_EVERY_SECONDS
         try:
             item = client.blpop([JOBS_KEY], timeout=POLL_SECONDS)
             metrics.WORKER_UP.set_to_current_time()

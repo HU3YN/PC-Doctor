@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"runtime"
 	"strings"
@@ -170,5 +171,72 @@ func TestZipBombIsNotHeldInMemoryUnpacked(t *testing.T) {
 	t.Logf("zip %d KB, cleaned %d KB, allocated %d MB", archive.Len()>>10, len(clean)>>10, allocated>>20)
 	if allocated > 64<<20 {
 		t.Fatalf("checking a %d MB bomb allocated %d MB: it is being held unpacked", unpacked>>20, allocated>>20)
+	}
+}
+
+// indexOnlyZip is one local header and then nothing but a central directory
+// of tiny records: the shape that made archive/zip use gigabytes before the
+// file-count check could run (security audit, 2026-12-10).
+func indexOnlyZip(entries int, declared int) []byte {
+	var out bytes.Buffer
+	local := make([]byte, 30)
+	copy(local, "PK\x03\x04")
+	binary.LittleEndian.PutUint16(local[26:], 1)
+	out.Write(local)
+	out.WriteString("a")
+	record := make([]byte, 46)
+	copy(record, "PK\x01\x02")
+	binary.LittleEndian.PutUint16(record[28:], 1)
+	start := out.Len()
+	for i := 0; i < entries; i++ {
+		out.Write(record)
+		out.WriteString("a")
+	}
+	end := make([]byte, 22)
+	copy(end, "PK\x05\x06")
+	if declared > 0xFFFF {
+		declared = 0xFFFF
+	}
+	binary.LittleEndian.PutUint16(end[8:], uint16(declared))
+	binary.LittleEndian.PutUint16(end[10:], uint16(declared))
+	binary.LittleEndian.PutUint32(end[12:], uint32(out.Len()-start))
+	binary.LittleEndian.PutUint32(end[16:], uint32(start))
+	out.Write(end)
+	return out.Bytes()
+}
+
+func TestHugeZipIndexIsRefusedBeforeParsing(t *testing.T) {
+	for _, declared := range []int{50_000, 1} {
+		data := indexOnlyZip(50_000, declared)
+		before := runtime.MemStats{}
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		_, _, err := CleanRun(data, 1<<20)
+		after := runtime.MemStats{}
+		runtime.ReadMemStats(&after)
+		var upload *UploadError
+		if !errors.As(err, &upload) || !strings.Contains(upload.Message, "far more files") {
+			t.Fatalf("declared %d: got %v", declared, err)
+		}
+		if grew := after.TotalAlloc - before.TotalAlloc; grew > 1<<20 {
+			t.Fatalf("declared %d: allocated %d bytes refusing it", declared, grew)
+		}
+	}
+}
+
+func TestZip64EndRecordIsRefused(t *testing.T) {
+	data := indexOnlyZip(1, 1)
+	locator := make([]byte, 20)
+	copy(locator, "PK\x06\x07")
+	withLocator := append(append(append([]byte{}, data[:len(data)-22]...), locator...), data[len(data)-22:]...)
+	if _, _, err := CleanRun(withLocator, 1<<20); err == nil {
+		t.Fatal("a zip64 end record was accepted")
+	}
+}
+
+func TestRealRunPassesTheIndexCheck(t *testing.T) {
+	data := makeZip(t, map[string]string{"manifest.json": "{}", "events.json": "[]"})
+	if directoryTooBig(data) {
+		t.Fatal("an ordinary run was refused")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,12 +30,16 @@ type Config struct {
 	MaxUnpackedMB  int64
 	UploadsPerHour int64
 	TrustProxy     bool
+	// How many uploads are checked at once. Each holds its compressed bytes
+	// in memory (up to MaxUploadMB), so this bounds the service's memory.
+	MaxParallel int64
 }
 
 type Server struct {
 	config  Config
 	queue   Queue
 	metrics *metrics
+	slots   chan struct{}
 }
 
 type metrics struct {
@@ -71,7 +76,11 @@ func newMetrics(depth func() float64) *metrics {
 }
 
 func NewServer(config Config, queue Queue) *Server {
-	s := &Server{config: config, queue: queue}
+	parallel := config.MaxParallel
+	if parallel <= 0 {
+		parallel = 2
+	}
+	s := &Server{config: config, queue: queue, slots: make(chan struct{}, parallel)}
 	s.metrics = newMetrics(func() float64 {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -115,14 +124,30 @@ func (s *Server) clientKey(r *http.Request) string {
 	if s.config.TrustProxy {
 		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
 			parts := strings.Split(forwarded, ",")
-			return strings.TrimSpace(parts[len(parts)-1]) // the entry our own proxy added
+			return rateLimitAddress(strings.TrimSpace(parts[len(parts)-1])) // the entry our own proxy added
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		return rateLimitAddress(r.RemoteAddr)
 	}
-	return host
+	return rateLimitAddress(host)
+}
+
+// rateLimitAddress is the part of an address that names one caller. An IPv6
+// connection is handed a whole /64, so single IPv6 addresses would let one
+// caller pick a fresh one for every upload. Same rule as deps.rate_limit_address.
+func rateLimitAddress(address string) string {
+	parsed, err := netip.ParseAddr(address)
+	if err != nil {
+		return address
+	}
+	parsed = parsed.Unmap().WithZone("")
+	if parsed.Is4() {
+		return parsed.String()
+	}
+	prefix, _ := parsed.Prefix(64)
+	return prefix.String()
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +193,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	limit := s.config.MaxUploadMB * 1024 * 1024
 	// The whole request may be a little larger than the file (form overhead).
 	r.Body = http.MaxBytesReader(w, r.Body, limit+1024*1024)
-	file, _, err := r.FormFile("file")
+	file, header, err := r.FormFile("file")
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -181,14 +206,46 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil || int64(len(data)) > limit {
+	if header.Size > limit {
 		outcome = "too_large"
 		fail(w, http.StatusRequestEntityTooLarge, "The file is larger than the upload limit.")
 		return
 	}
 
-	clean, _, err := CleanRun(data, s.config.MaxUnpackedMB*1024*1024)
+	// Wait for a free slot, so a burst of large uploads queues here instead
+	// of running the service out of memory.
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	case <-r.Context().Done():
+		return
+	}
+	// One buffer of the declared size (already capped above), not one that
+	// doubles as it grows.
+	data := make([]byte, header.Size)
+	if _, err := io.ReadFull(file, data); err != nil {
+		outcome = "rejected"
+		fail(w, http.StatusBadRequest, "The upload ended early.")
+		return
+	}
+
+	// The name is ours, never the uploader's. The cleaned zip goes straight to
+	// a hidden spool file and is hashed on the way, so it is never held in
+	// memory beside the upload.
+	id := randomToken(16)
+	name := id + ".zip"
+	temp, err := os.CreateTemp(s.config.SpoolDir, ".incoming-*")
+	if err != nil {
+		slog.Error("store upload", "error", err)
+		fail(w, http.StatusInternalServerError, "The upload could not be stored.")
+		return
+	}
+	defer os.Remove(temp.Name()) // a no-op once renamed
+	hasher := sha256.New()
+	counter := &countingWriter{}
+	_, err = CleanRunTo(io.MultiWriter(temp, hasher, counter), data, s.config.MaxUnpackedMB*1024*1024)
+	data = nil
+	closeErr := temp.Close()
 	var uploadError *UploadError
 	if errors.As(err, &uploadError) {
 		outcome = "rejected"
@@ -200,18 +257,19 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "The upload could not be processed.")
 		return
 	}
-
-	// The name is ours, never the uploader's.
-	id := randomToken(16)
-	name := id + ".zip"
-	if err := writeAtomically(filepath.Join(s.config.SpoolDir, name), clean); err != nil {
+	if closeErr != nil {
+		slog.Error("store upload", "error", closeErr)
+		fail(w, http.StatusInternalServerError, "The upload could not be stored.")
+		return
+	}
+	if err := os.Rename(temp.Name(), filepath.Join(s.config.SpoolDir, name)); err != nil {
 		slog.Error("store upload", "error", err)
 		fail(w, http.StatusInternalServerError, "The upload could not be stored.")
 		return
 	}
 	shareKey := randomToken(32)
 	shareHash := sha256.Sum256([]byte(shareKey))
-	fileHash := sha256.Sum256(clean)
+	fileHash := hasher.Sum(nil)
 	label := strings.TrimSpace(r.FormValue("label"))
 	if len(label) > 200 {
 		label = label[:200]
@@ -230,7 +288,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	outcome = "accepted"
-	s.metrics.bytes.Observe(float64(len(clean)))
+	s.metrics.bytes.Observe(float64(counter.n))
 	// The private key is returned once and only its hash is kept, as in the API.
 	writeJSON(w, http.StatusAccepted, map[string]string{
 		"job_id":     id,
@@ -239,19 +297,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// writeAtomically never leaves a half-written file where the worker can see it.
-func writeAtomically(path string, data []byte) error {
-	temp, err := os.CreateTemp(filepath.Dir(path), ".incoming-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.Write(data); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
+// countingWriter counts the bytes written through it.
+type countingWriter struct{ n int64 }
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	c.n += int64(len(p))
+	return len(p), nil
 }

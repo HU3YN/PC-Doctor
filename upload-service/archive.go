@@ -9,6 +9,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"sort"
@@ -28,6 +29,48 @@ var runFiles = map[string]bool{
 }
 
 const maxArchiveEntries = 200
+
+// A run's file index (the zip's central directory) is a few kilobytes.
+const maxDirectoryBytes = 1024 * 1024
+
+// directoryTooBig is true if the zip's own end record says its index is far
+// larger than a run's. archive/zip parses every index entry into memory before
+// anything can count them, so a small upload with millions of tiny entries
+// could use gigabytes. Every end record in the tail is checked, since readers
+// differ in which one they use, and zip64 is refused: a run is far below its
+// limits. Same rule as _directory_too_big in ingest.py.
+func directoryTooBig(data []byte) bool {
+	const endSize = 22
+	signature := []byte("PK\x05\x06")
+	tailStart := len(data) - (endSize + 0xFFFF)
+	if tailStart < 0 {
+		tailStart = 0
+	}
+	end := len(data)
+	for {
+		found := bytes.LastIndex(data[tailStart:end], signature)
+		if found < 0 {
+			return false
+		}
+		position := tailStart + found
+		if position+endSize <= len(data) {
+			record := data[position : position+endSize]
+			entries := int64(binary.LittleEndian.Uint16(record[10:12]))
+			size := int64(binary.LittleEndian.Uint32(record[12:16]))
+			offset := int64(binary.LittleEndian.Uint32(record[16:20]))
+			total := int64(len(data))
+			if entries > maxArchiveEntries ||
+				size > maxDirectoryBytes ||
+				// Readers that trust the offset parse from there to the end.
+				total-offset > maxDirectoryBytes+(total-int64(position)) ||
+				size == 0xFFFFFFFF || offset == 0xFFFFFFFF ||
+				(position >= 20 && bytes.HasPrefix(data[position-20:position], []byte("PK\x06\x07"))) {
+				return true
+			}
+		}
+		end = position
+	}
+}
 
 // UploadError is a problem with the upload that is safe to show to the user.
 type UploadError struct{ Message string }
@@ -75,40 +118,54 @@ func splitName(name string) (base string, depth int) {
 // CleanRun checks an upload and returns a new zip holding only the known
 // files, under their own names. A bare PresentMon CSV becomes a one-file run.
 func CleanRun(data []byte, maxUnpacked int64) ([]byte, []string, error) {
+	var out bytes.Buffer
+	names, err := CleanRunTo(&out, data, maxUnpacked)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out.Bytes(), names, nil
+}
+
+// CleanRunTo is CleanRun writing the cleaned zip to out, so the server can
+// stream it to the spool file instead of holding a second copy in memory.
+// On an error, out holds a partial zip that the caller must discard.
+func CleanRunTo(out io.Writer, data []byte, maxUnpacked int64) ([]string, error) {
 	if len(data) == 0 {
-		return nil, nil, reject("The uploaded file is empty.")
+		return nil, reject("The uploaded file is empty.")
 	}
 	// The cleaned run is written as we read. Each file goes straight from the
 	// upload into a new zip, compressed again, so a zip bomb never sits in
 	// memory unpacked: memory follows the compressed size, not the unpacked one.
-	var out bytes.Buffer
-	writer := zip.NewWriter(&out)
+	writer := zip.NewWriter(out)
 	if !isZip(data) {
 		if !looksLikePresentMonCSV(data) {
-			return nil, nil, reject("This is not a PC Doctor run. Upload the .zip the collector made, or a PresentMon .csv file.")
+			return nil, reject("This is not a PC Doctor run. Upload the .zip the collector made, or a PresentMon .csv file.")
 		}
 		if int64(len(data)) > maxUnpacked {
-			return nil, nil, reject("The run unpacks to more than %d MB, which is over the limit.", maxUnpacked/(1024*1024))
+			return nil, reject("The run unpacks to more than %d MB, which is over the limit.", maxUnpacked/(1024*1024))
 		}
 		entry, err := writer.Create("presentmon.csv")
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if _, err := entry.Write(data); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if err := writer.Close(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return out.Bytes(), []string{"presentmon.csv"}, nil
+		return []string{"presentmon.csv"}, nil
 	}
 
+	if directoryTooBig(data) {
+		return nil, reject("The zip has far more files than a PC Doctor run contains.")
+	}
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, nil, reject("The zip file is damaged and cannot be opened.")
+		return nil, reject("The zip file is damaged and cannot be opened.")
 	}
 	if len(archive.File) > maxArchiveEntries {
-		return nil, nil, reject("The zip has far more files than a PC Doctor run contains.")
+		return nil, reject("The zip has far more files than a PC Doctor run contains.")
 	}
 	// Files at the top level or inside one folder. The shallower copy wins.
 	type pick struct {
@@ -129,18 +186,18 @@ func CleanRun(data []byte, maxUnpacked int64) ([]byte, []string, error) {
 		}
 	}
 	if len(chosen) == 0 {
-		return nil, nil, reject("No PC Doctor files were found in this zip (expected manifest.json, specs.json, events.json, ...).")
+		return nil, reject("No PC Doctor files were found in this zip (expected manifest.json, specs.json, events.json, ...).")
 	}
 	tooBig := reject("The run unpacks to more than %d MB, which is over the limit.", maxUnpacked/(1024*1024))
 	var declared uint64
 	for _, p := range chosen {
 		if p.file.Flags&0x1 != 0 {
-			return nil, nil, reject("The zip is password-protected.")
+			return nil, reject("The zip is password-protected.")
 		}
 		declared += p.file.UncompressedSize64
 	}
 	if declared > uint64(maxUnpacked) {
-		return nil, nil, tooBig
+		return nil, tooBig
 	}
 	names := make([]string, 0, len(chosen))
 	for name := range chosen {
@@ -151,12 +208,12 @@ func CleanRun(data []byte, maxUnpacked int64) ([]byte, []string, error) {
 	for _, name := range names {
 		reader, err := chosen[name].file.Open()
 		if err != nil {
-			return nil, nil, reject("The zip file is damaged and cannot be opened.")
+			return nil, reject("The zip file is damaged and cannot be opened.")
 		}
 		entry, err := writer.Create(name)
 		if err != nil {
 			reader.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		// Copy one byte past what is left of the budget to notice an overrun:
 		// the size a zip declares can lie.
@@ -164,14 +221,14 @@ func CleanRun(data []byte, maxUnpacked int64) ([]byte, []string, error) {
 		reader.Close()
 		written += copied
 		if written > maxUnpacked {
-			return nil, nil, tooBig
+			return nil, tooBig
 		}
 		if err != nil {
-			return nil, nil, reject("The zip file is damaged and cannot be opened.")
+			return nil, reject("The zip file is damaged and cannot be opened.")
 		}
 	}
 	if err := writer.Close(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return out.Bytes(), names, nil
+	return names, nil
 }

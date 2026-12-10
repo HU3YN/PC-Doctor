@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -71,6 +73,12 @@ func TestUploadIsStoredAndQueued(t *testing.T) {
 	}
 	if got := names(t, stored); len(got) != 1 || got["manifest.json"] != "{}" {
 		t.Fatalf("stored %v", got)
+	}
+	if sum := sha256.Sum256(stored); hex.EncodeToString(sum[:]) != job.SHA256 {
+		t.Fatal("the queued hash is not the stored file's")
+	}
+	if leftovers, _ := filepath.Glob(filepath.Join(spool, ".incoming-*")); len(leftovers) != 0 {
+		t.Fatalf("temporary files left: %v", leftovers)
 	}
 
 	status := httptest.NewRecorder()
@@ -160,5 +168,21 @@ func TestRateLimitCounterAlwaysExpires(t *testing.T) {
 	mini.FastForward(time.Hour + time.Second)
 	if allowed, _ := queue.Allow(ctx, "pcdoctor:limit:test", 2, time.Hour); !allowed {
 		t.Fatal("still blocked after the window")
+	}
+}
+
+func TestRateLimitCountsAnIPv6CallerByIts64(t *testing.T) {
+	// Same cases as test_rate_limits_count_an_ipv6_caller_by_its_64 in the API.
+	for address, expected := range map[string]string{
+		"203.0.113.9":          "203.0.113.9",
+		"::ffff:203.0.113.9":   "203.0.113.9",
+		"2001:db8:1:2:aaaa::1": "2001:db8:1:2::/64",
+		"2001:db8:1:2:bbbb::7": "2001:db8:1:2::/64",
+		"fe80::1%eth0":         "fe80::/64",
+		"testclient":           "testclient",
+	} {
+		if got := rateLimitAddress(address); got != expected {
+			t.Errorf("%s: got %s, want %s", address, got, expected)
+		}
 	}
 }

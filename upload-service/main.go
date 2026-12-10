@@ -40,6 +40,7 @@ func main() {
 		MaxUnpackedMB:  envInt("PCDOCTOR_MAX_UNPACKED_MB", 1024),
 		UploadsPerHour: envInt("PCDOCTOR_UPLOADS_PER_HOUR", 30),
 		TrustProxy:     os.Getenv("PCDOCTOR_TRUST_PROXY") == "true",
+		MaxParallel:    envInt("PCDOCTOR_UPLOAD_PARALLEL", 2),
 	}
 	if err := os.MkdirAll(config.SpoolDir, 0o750); err != nil {
 		slog.Error("spool folder", "error", err)
