@@ -25,7 +25,8 @@ session', starting at Step 0."
   command line.
 - **Collector 1.0.6 is released** (the owner tagged 98446bf on 2026-12-10; the
   zip rebuilt from the tag is byte-identical, SHA-256 3fcb92da..., results.md;
-  next for the owner: `gh attestation verify` on their PC, then a test capture).
+  `gh attestation verify` passed on the owner's PC the same day; next for the
+  owner: a test capture with 1.0.6 after finals).
   Was: merged, not tagged (release notes
   `docs/release-notes/collector-v1.0.6.md`): elevated programs no longer search
   the user's PATH or start folder for DLLs, Windows folders come from Windows

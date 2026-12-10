@@ -389,10 +389,10 @@ the whole log scrubbed): tagged by the owner at 98446bf on 2026-12-10,
 released by the workflow. Rebuilt from the tag with `collector_build.py`, the
 zip is byte-identical to the published one (SHA-256
 `3fcb92dac166c1d039b7d852528714eb9e4b6bc6ceaa16045b93294e91ed0ff5`, 31 files,
-collector version 1.0.6). GitHub lists one attestation for that digest;
-`gh attestation verify` could not run in the cloud container (its network
-does not allow Sigstore's servers), so it is not yet verified on the owner's
-PC. Not yet run for a capture.
+collector version 1.0.6). `gh attestation verify` on the owner's PC, the same
+day (zip downloaded with `gh release download`): "Verification succeeded" for
+that digest, built by `release-collector.yml` at
+`refs/tags/collector-v1.0.6`. Not yet run for a capture.
 
 ### One burst, then smooth play (rules 2026.12.2, 2026-12-08)
 
