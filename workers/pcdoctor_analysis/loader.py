@@ -25,7 +25,11 @@ from .presentmon import FrameData, PresentMonError, parse_presentmon_csv
 from .sensors import SensorData, parse_sensors_csv
 
 SUPPORTED_SCHEMA_VERSIONS = (1,)
-MAX_JSON_BYTES = 20 * 1024 * 1024
+# Real files are a few KB; events.json at most about 2 MB (11 queries, 200
+# events each). JSON grows about 28 times in memory, so 20 MB each let four
+# small files fill the worker (security audit, 2026-12-10).
+MAX_JSON_BYTES = 1024 * 1024
+MAX_EVENTS_JSON_BYTES = 4 * 1024 * 1024
 
 
 @dataclass
@@ -82,10 +86,10 @@ def parse_time(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def _read_json(path: Path, notes: list[str]) -> Any:
+def _read_json(path: Path, notes: list[str], limit: int = MAX_JSON_BYTES) -> Any:
     if not path.is_file():
         return None
-    if path.stat().st_size > MAX_JSON_BYTES:
+    if path.stat().st_size > limit:
         notes.append(f"{path.name} is too large to read and was skipped.")
         return None
     try:
@@ -145,7 +149,7 @@ def load_run_dir(path: str | Path) -> RunData:
     specs = _read_json(root / "specs.json", notes)
     run.specs = normalize_specs(_as_dict(specs))
 
-    events_doc = _read_json(root / "events.json", notes)
+    events_doc = _read_json(root / "events.json", notes, MAX_EVENTS_JSON_BYTES)
     if isinstance(events_doc, dict):
         run.events_collected = True
         run.events = [

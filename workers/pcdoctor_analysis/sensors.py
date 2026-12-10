@@ -114,6 +114,12 @@ def _flag(text: str | None) -> bool | None:
     return None
 
 
+# One row a second; the longest capture is an hour (3,600 rows). Without a
+# limit a 39 KB zip of "1" lines unpacked to millions of rows and took about
+# 1 GB to read (security audit, 2026-12-10).
+MAX_SENSOR_ROWS = 20_000
+
+
 def _parse_sensors(path: str | Path) -> SensorData:
     elapsed: list[float] = []
     foreground: list[bool | None] = []
@@ -129,6 +135,8 @@ def _parse_sensors(path: str | Path) -> SensorData:
         for column in known:
             series[column] = []
         for row_number, row in enumerate(reader):
+            if row_number >= MAX_SENSOR_ROWS:
+                raise ValueError(f"the file has more than {MAX_SENSOR_ROWS:,} rows")
             row = {(k or "").strip(): v for k, v in row.items()}
             t = _number(row.get("elapsed_s"))
             elapsed.append(t if t is not None else float(row_number))

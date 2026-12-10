@@ -117,3 +117,40 @@ def test_absurd_frame_times_are_skipped(frame_time):
     data = parse_presentmon_csv(io.StringIO(text, newline=""))
     assert data.frame_times_ms == [16.6]
     json.dumps(compute_frame_stats(data).to_dict(), allow_nan=False)
+
+
+# Security audit, 2026-12-10: small uploads that unpacked into huge memory use.
+
+
+def test_sensors_with_too_many_rows_is_a_value_error(tmp_path):
+    from pcdoctor_analysis.sensors import MAX_SENSOR_ROWS
+
+    path = tmp_path / "sensors.csv"
+    path.write_text("elapsed_s\n" + "1\n" * (MAX_SENSOR_ROWS + 1))
+    with pytest.raises(ValueError, match="rows"):
+        parse_sensors_csv(path)
+    path.write_text("elapsed_s\n" + "1\n" * MAX_SENSOR_ROWS)
+    assert parse_sensors_csv(path).samples == MAX_SENSOR_ROWS
+
+
+def test_a_run_with_a_huge_sensor_file_still_loads_without_it(tmp_path):
+    from pcdoctor_analysis.sensors import MAX_SENSOR_ROWS
+
+    (tmp_path / "manifest.json").write_text('{"schema_version": 1}')
+    (tmp_path / "sensors.csv").write_text(
+        "elapsed_s,cpu_load_pct\n" + "1,5\n" * (MAX_SENSOR_ROWS + 10)
+    )
+    run = load_run_dir(tmp_path)
+    assert run.sensors is None
+
+
+def test_oversized_json_files_are_skipped(tmp_path):
+    from pcdoctor_analysis.loader import MAX_EVENTS_JSON_BYTES, MAX_JSON_BYTES
+
+    (tmp_path / "manifest.json").write_text('{"schema_version": 1}')
+    (tmp_path / "specs.json").write_text("[" + "{}," * (MAX_JSON_BYTES // 3) + "{}]")
+    (tmp_path / "events.json").write_text("[" + "{}," * (MAX_EVENTS_JSON_BYTES // 3) + "{}]")
+    run = load_run_dir(tmp_path)
+    assert any("specs.json is too large" in note for note in run.notes)
+    assert any("events.json is too large" in note for note in run.notes)
+    assert run.events == []
