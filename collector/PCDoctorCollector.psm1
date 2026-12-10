@@ -167,7 +167,7 @@ function ConvertTo-PCDoctorPrintable {
     # title), no right-to-left overrides, and a cap on its length.
     param([string]$Text, [int]$MaxLength = 300)
     if ([string]::IsNullOrEmpty($Text)) { return '' }
-    $clean = $Text -replace '[\p{Cc}‎‏‪-‮⁦-⁩]', ' '
+    $clean = $Text -replace '[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]', ' '
     $clean = ($clean -replace ' {2,}', ' ').Trim()
     if ($clean.Length -gt $MaxLength) { $clean = $clean.Substring(0, $MaxLength) }
     return $clean
