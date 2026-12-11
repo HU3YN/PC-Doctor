@@ -642,6 +642,20 @@ main {
   font-size: var(--text-base);
   padding: 10px 26px;
 }
+/* In a table a destructive button is red text, tinted only on hover: a
+   column of red pills shouted. */
+td .btn.danger {
+  background: transparent;
+  box-shadow: none;
+}
+td .btn.danger:hover {
+  background: rgba(255, 123, 107, 0.1);
+  box-shadow: none;
+}
+/* A status label among the actions gets room of its own. */
+.page-head > .row:last-child:not(:first-child) > .badge {
+  padding: 0 10px 0 12px;
+}
 /* A page's actions sit together in one smoked-glass bar (wide screens; on a
    phone they wrap as separate pills, see below). */
 .page-head > .row:last-child:not(:first-child) {
