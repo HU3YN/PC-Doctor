@@ -26,6 +26,32 @@ run page's key readings and the panels; the rest still holds - one accent,
 status always a word too, no gradients or glow, checked contrast, real
 limits only.
 
+**Owner's decision (2026-12-11, later the same day): "cabin".** The
+no-box version below looked boring to the owner. From three mockups (soft
+lifted panels with pill buttons; editorial serif and gold; graphite depth with a
+joined action bar and glowing meters) the owner chose a mix of the first and
+the third, in black, orange and beige or white, "like stepping into a luxury
+car". What `web/src/styles.css` does now:
+
+- Near-black page (`#0a0908`) with a faint warm light from above; cream text
+  (`#f3ece2`); one deep orange (`#ff6a1f`, text `#ff8d52`) for the main
+  button, links, focus, the brand's dot and the limit tick on each meter.
+- Parts of a page are soft panels: a faint gradient, an inner light on the
+  edge, rounded 20px; key readings are tiles; the verdict has a status light
+  down its left edge (amber, red or cream).
+- Buttons are pills: the main action lit orange, the rest smoked glass; a page
+  head's actions sit together in one bar (separate pills on a phone).
+- Status keeps its own colours, always with an icon and a word: warning
+  amber `#f7c548` (yellower than the orange), critical red, OK cream (like a
+  car's normal gauges), not judged grey.
+- Type: Manrope (400 to 700) with IBM Plex Mono for codes, both bundled.
+- Checked: every text colour 4.5:1 or more on page, surfaces and panels; field
+  edges 3:1 or more; dark text on the orange button 5.6:1; 43 links and 57
+  buttons on 20 pages, master and guest, desktop and phone, no error; the
+  print view stays black on white with plain frames.
+
+The no-box decision from earlier that day, kept for the record:
+
 **Owner's decision (2026-12-11):** "ditch the format and boxes, it looks very
 AI". The framed panels, small uppercase labels and pill badges of the
 2026-12-01 pass are gone; dark stays. What replaced them, in `web/src/styles.css`:

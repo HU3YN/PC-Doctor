@@ -29,6 +29,12 @@ interface SeriesSpec {
 // axis line's colour, which is too faint to read (1.9:1 on the panel).
 const AXIS_TICK = { fill: "var(--muted)" };
 
+/** An axis tick: a decimal only where the tick has one. formatNumber drops
+ * decimals from 100 up, so ticks at 109.5 and 110 both read "110". */
+export function axisNumber(value: number): string {
+  return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
 function clock(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
@@ -142,7 +148,8 @@ export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, l
               axisLine={false}
               tickLine={false}
               domain={zeroBased ? [0, "auto"] : ["auto", "auto"]}
-              tickFormatter={(value: number) => formatNumber(value)}
+              tickFormatter={axisNumber}
+              allowDecimals={false}
             />
             <Tooltip
               content={<ChartTip series={series} unit={unit} />}

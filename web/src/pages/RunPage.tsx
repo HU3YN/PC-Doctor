@@ -567,7 +567,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
 
       <ErrorNotice error={rename.error ?? reanalyze.error ?? remove.error} />
 
-      <div className="verdict">
+      <div className={`verdict ${data.verdict}`}>
         <div>
           <SeverityBadge level={data.verdict} />
           <p className="headline">{data.headline}</p>

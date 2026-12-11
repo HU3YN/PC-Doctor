@@ -34,3 +34,15 @@ describe("temperatureLimits", () => {
     expect(temperatureLimits({ cpu_temp_c: [null, null], gpu_temp_c: undefined }, LIMITS)).toEqual([]);
   });
 });
+
+describe("axis ticks", () => {
+  it("keep the decimal that tells two ticks apart", async () => {
+    // 109.5 and 110 both read "110" when formatNumber dropped the decimal
+    // from 100 up (CPU speed against its rated speed, 2026-12-11).
+    const { axisNumber } = await import("./Charts");
+    expect([108, 108.5, 109.5, 110, 6000].map(axisNumber)).toEqual(
+      [108, 108.5, 109.5, 110, 6000].map((n) => n.toLocaleString(undefined, { maximumFractionDigits: 1 })),
+    );
+    expect(new Set([109.5, 110].map(axisNumber)).size).toBe(2);
+  });
+});

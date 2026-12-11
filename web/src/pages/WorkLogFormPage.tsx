@@ -260,9 +260,11 @@ export function WorkLogFormPage() {
               <label className="field">
                 Status
                 <select value={form.status} onChange={set("status")}>
+                  {/* "Open - still working on it" did not fit the field; the
+                      short name shows, the whole one is its tooltip. */}
                   {Object.entries(meta.data?.statuses ?? {}).map(([key, name]) => (
-                    <option key={key} value={key}>
-                      {name}
+                    <option key={key} value={key} title={name}>
+                      {name.split(" - ")[0]}
                     </option>
                   ))}
                 </select>

@@ -41,16 +41,16 @@ export function WorkLogPage() {
           </p>
         </div>
         <div className="row">
-          <a className="btn" href="/api/worklog/export?format=md" download>
+          <a className="btn quiet" href="/api/worklog/export?format=md" download>
             Export notes (.md)
           </a>
-          <a className="btn" href="/api/worklog/export?format=csv" download>
+          <a className="btn quiet" href="/api/worklog/export?format=csv" download>
             Export CSV
           </a>
-          <a className="btn" href="/api/worklog/export?format=json" download="pcdoctor-worklog.json">
+          <a className="btn quiet" href="/api/worklog/export?format=json" download="pcdoctor-worklog.json">
             Back up (.json)
           </a>
-          <button className="btn" onClick={() => file.current?.click()} disabled={importer.isPending}>
+          <button className="btn quiet" onClick={() => file.current?.click()} disabled={importer.isPending}>
             {importer.isPending ? "Restoring..." : "Restore a backup"}
           </button>
           <input

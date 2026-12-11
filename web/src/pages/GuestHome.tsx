@@ -1,4 +1,7 @@
 // What someone without an account sees: check one PC, get its diagnosis.
+// Three steps, each with its one action; beside them, what the collector
+// reads and never reads (docs/privacy.md), since that is what someone asks
+// before running a script from a stranger.
 import { Link } from "react-router-dom";
 
 import { UploadZone } from "../components/UploadZone";
@@ -12,38 +15,51 @@ export function GuestHome() {
           <p className="sub">Find out what is wrong with a Windows PC. No account needed.</p>
         </div>
       </div>
-      <ol className="steps">
-        <li>
-          <div className="stack-8">
-            <span>
-              Download the collector and unpack it. It is a small read-only script: the one thing it
-              can install is a temporary temperature driver, and only if you say yes.
-            </span>
-            <span>
+      <div className="two-col">
+        <ol className="steps-big">
+          <li>
+            <h2>Download the collector</h2>
+            <p>
+              Unpack it anywhere, a USB stick is fine. It is a small read-only script: the one thing
+              it can install is a temporary temperature driver, and only if you say yes.
+            </p>
+            <p>
               <a className="btn primary big" href="/api/collector.zip" download>
                 Download the collector (.zip)
               </a>
-            </span>
-          </div>
-        </li>
-        <li>
-          Double-click <code>PCDoctor.cmd</code> and choose a quick check (about 20 seconds) or a
-          5-minute capture.
-        </li>
-        <li>
-          <div className="stack-8">
-            <span>
-              Drop the <code>.zip</code> it saves in its <code>runs</code> folder here. You get a
-              private link to your diagnosis.
-            </span>
+            </p>
+          </li>
+          <li>
+            <h2>Run it on the PC</h2>
+            <p>
+              Double-click <code>PCDoctor.cmd</code> and choose a quick check (about 20 seconds) or a{" "}
+              <span className="nowrap">5-minute</span> capture while a game runs.
+            </p>
+          </li>
+          <li>
+            <h2>Drop the result here</h2>
+            <p>
+              The <code>.zip</code> it saves in its <code>runs</code> folder. You get a private link
+              to your diagnosis.
+            </p>
             <UploadZone />
-          </div>
-        </li>
-      </ol>
-      <p className="muted small prose">
-        Only you can open your result, through its link. The collector never reads names, files or
-        serial numbers. PC will not start at all? See the <Link to="/wont-start">no-boot checklist</Link>.
-      </p>
+          </li>
+        </ol>
+        <aside className="facts">
+          <h2>What it reads</h2>
+          <p>
+            The parts and drivers, disk health, hardware errors from the last 30 days, and during a
+            capture the game&apos;s frame times and the temperatures.
+          </p>
+          <h2>What it never reads</h2>
+          <p>Names, serial numbers, files, network addresses or Wi-Fi names.</p>
+          <h2>Who sees the result</h2>
+          <p>Only you, through its link.</p>
+          <p className="muted small">
+            PC will not start at all? See the <Link to="/wont-start">no-boot checklist</Link>.
+          </p>
+        </aside>
+      </div>
     </div>
   );
 }
