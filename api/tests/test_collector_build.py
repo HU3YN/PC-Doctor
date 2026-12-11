@@ -485,3 +485,25 @@ def test_a_bad_certificate_is_not_tried_again(opener):
     with pytest.raises(collector_build.FetchError):
         collector_build._download(URL, 100)
     assert len(fake.asked) == 1 and fake.waits == []
+
+
+def test_the_download_is_built_once_and_again_when_a_file_changes(tmp_path, monkeypatch):
+    # Each build compressed about 5 MB and hashed every tool again: about
+    # 470 ms of CPU for a public download (2026-12-10).
+    folder = temperature_folder(tmp_path)
+    put_tools(folder)
+    builds = []
+    real = collector_build.collector_zip
+
+    def counted(path):
+        builds.append(path)
+        return real(path)
+
+    monkeypatch.setattr(collector_build, "collector_zip", counted)
+    first = collector_build.collector_zip_cached(folder)
+    assert collector_build.collector_zip_cached(folder) == first and len(builds) == 1
+    (folder / "README.md").write_text("changed", encoding="utf-8")
+    changed = collector_build.collector_zip_cached(folder)
+    assert len(builds) == 2 and changed != first
+    (folder / "tools" / PRESENTMON).write_bytes(PINNED)  # a tool added
+    assert collector_build.collector_zip_cached(folder) != changed and len(builds) == 3

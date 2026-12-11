@@ -104,7 +104,7 @@ def collector_zip(settings: Config) -> Response:
     folder = collector_dir(settings)
     if folder is None:
         raise HTTPException(status_code=404, detail="The collector is not on this server.")
-    return _zip_response(collector_build.collector_zip(folder), "PCDoctor-collector.zip")
+    return _zip_response(collector_build.collector_zip_cached(folder), "PCDoctor-collector.zip")
 
 
 @router.get("/noboot")

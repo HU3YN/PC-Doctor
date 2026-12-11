@@ -44,6 +44,7 @@ import json
 import re
 import ssl
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -141,6 +142,44 @@ def collector_zip(folder: Path) -> bytes:
         for tool in trusted_temperature_tools(folder):
             _add(archive, f"{FOLDER}/{tool.relative_to(folder).as_posix()}", tool.read_bytes())
     return buffer.getvalue()
+
+
+_built: dict[str, tuple[tuple[tuple[str, int, int], ...], bytes]] = {}
+_building = threading.Lock()
+
+
+def _folder_state(folder: Path) -> tuple[tuple[str, int, int], ...]:
+    """Every file under the folder with its size and modification time."""
+    state = []
+    for path in folder.rglob("*"):
+        try:
+            if path.is_file():
+                stat = path.stat()
+                state.append((path.relative_to(folder).as_posix(), stat.st_size, stat.st_mtime_ns))
+        except OSError:
+            continue
+    return tuple(sorted(state))
+
+
+def collector_zip_cached(folder: Path) -> bytes:
+    """collector_zip, built once and kept until a file in the folder changes.
+
+    The download is public, and each build compresses about 5 MB and hashes
+    every tool again: about 470 ms of CPU, so a few requests a second kept a
+    core busy (2026-12-10). The build is reproducible, so the kept bytes are
+    the bytes a new build would give. One build at a time: requests that
+    arrive during a build wait for it instead of starting their own.
+    """
+    key = str(folder.resolve())
+    with _building:
+        state = _folder_state(folder)
+        kept = _built.get(key)
+        if kept is not None and kept[0] == state:
+            return kept[1]
+        data = collector_zip(folder)
+        _built.clear()  # one collector folder per server; keep only the newest
+        _built[key] = (state, data)
+        return data
 
 
 def licence_files(folder: Path) -> list[Path]:
