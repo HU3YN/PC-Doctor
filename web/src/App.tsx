@@ -198,8 +198,8 @@ export function App() {
           )}
           {master ? (
             <span className="topbar-end">
-              <Link to="/worklog/new" className="btn primary small">
-                + Log a job
+              <Link to="/worklog/new" className="btn small">
+                Log a job
               </Link>
               <span className="who">{auth.data.username}</span>
               <button className="btn quiet small" onClick={() => logout.mutate()}>

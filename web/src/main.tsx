@@ -5,6 +5,12 @@ import { BrowserRouter } from "react-router-dom";
 
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+// IBM Plex, bundled with the dashboard: no font is fetched from anyone else.
+import "@fontsource/ibm-plex-sans/latin-400.css";
+import "@fontsource/ibm-plex-sans/latin-500.css";
+import "@fontsource/ibm-plex-sans/latin-600.css";
+import "@fontsource/ibm-plex-mono/latin-400.css";
+import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./styles.css";
 
 const queryClient = new QueryClient({

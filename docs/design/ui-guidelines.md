@@ -26,6 +26,38 @@ run page's key readings and the panels; the rest still holds - one accent,
 status always a word too, no gradients or glow, checked contrast, real
 limits only.
 
+**Owner's decision (2026-12-11):** "ditch the format and boxes, it looks very
+AI". The framed panels, small uppercase labels and pill badges of the
+2026-12-01 pass are gone; dark stays. What replaced them, in `web/src/styles.css`:
+
+- No boxes around parts of a page: a sentence-case heading under one hairline
+  rule, and space (32px between parts), the way a printed report is set.
+  Floating things (menus, tooltips) still have a shadow.
+- Status is the shape icon and the word in the status colour, no pill.
+- Key readings are big numbers in a row with a 3px meter, no tiles; rows line
+  up even where a reading has no limit.
+- Type: IBM Plex Sans and IBM Plex Mono, bundled with the dashboard through
+  `@fontsource` (no font request to Google or anyone; about 100 KB for five
+  weights). Weights 400 (text), 500 (buttons, big numbers) and 600
+  (headings). Mono only for codes, file names and commands; numbers use the
+  sans with tabular digits.
+- One filled button per screen (light on dark); the rest outlined or plain.
+  Accent `#7fb0f0` for links and focus only.
+- Colours checked with the WCAG 2.x formula: every text colour 4.5:1 or more
+  on page, surface and surface-2; control borders (`#676c74`) 3.2:1 or more,
+  on buttons and fields alike.
+- Checked by clicking: every link (44) and every button that does not delete
+  or sign out (57) on 20 pages as master and guest, at desktop and phone
+  width, with no error, failed request or sideways scroll; the print view of
+  the result page read in black and white.
+
+Research behind it (practitioner writing, not studies): consistency and
+restraint read as "expensive" more than effects; whitespace and type do the
+grouping, borders are a last resort; the AI tells are identical card grids,
+glass and glow, gradient accents, icons on every heading and default fonts.
+Sources: NN/g "Why does design look good"; Refactoring UI (borders, labels as
+a last resort); "Anti AI slop" lists (github.com/Laith0003/ux-skill).
+
 ---
 
 ## (a) Avoid

@@ -279,7 +279,7 @@ export function KeyReadings({ run, limits }: { run: RunDetail; limits: Record<st
               {row.value}
               <span className="unit">{row.unit}</span>
             </div>
-            {row.meter && <Meter meter={row.meter} />}
+            {row.meter ? <Meter meter={row.meter} /> : <div className="meter-space" aria-hidden="true" />}
             <div>
               <SeverityBadge level={row.status} word={row.word} />
             </div>
