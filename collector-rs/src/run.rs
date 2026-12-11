@@ -115,7 +115,10 @@ mod tests {
         assert_eq!(added, vec!["manifest.json", "sensors.csv"]);
 
         let mut archive = zip::ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
-        let names: Vec<String> = archive.file_names().map(String::from).collect();
+        let names: Vec<String> = archive
+            .file_names()
+            .map(|n| n.unwrap().to_string())
+            .collect();
         assert_eq!(names.len(), 2);
         assert!(!names.iter().any(|n| n.contains('/') || n.contains("raw")));
         let mut text = String::new();

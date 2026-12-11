@@ -66,6 +66,20 @@ jobs:
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
       - run: govulncheck ./...
 
+  rust-deps:
+    # Added 2026-12-11: nothing checked the Rust collector's crates, and
+    # cargo audit found 10 advisories (serde_json, url, zip) when first run.
+    name: rust collector dependencies (cargo audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: collector-rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      # Fails on a vulnerability; "unmaintained" and "yanked" are warnings only.
+      - run: cargo audit
+
   secrets:
     name: secret scan (gitleaks)
     runs-on: ubuntu-latest

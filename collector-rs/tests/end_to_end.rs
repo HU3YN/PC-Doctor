@@ -75,7 +75,7 @@ fn zip_entries(path: &Path) -> Vec<(String, String)> {
         let mut file = archive.by_index(i).unwrap();
         let mut text = String::new();
         file.read_to_string(&mut text).unwrap();
-        out.push((file.name().to_string(), text));
+        out.push((file.name().unwrap().to_string(), text));
     }
     out
 }
