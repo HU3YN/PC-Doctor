@@ -627,6 +627,44 @@ jobs:
           & "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1" -Check
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      # The way a user starts it: double-click "PC Doctor.cmd" (pythonw ->
+      # start.pyw -> the tray, no console). A second start must not start a
+      # second server.
+      - name: Double-click start, shortcuts, and a second start
+        shell: powershell
+        run: |
+          $bundle = "$env:RUNNER_TEMP\unzipped\PCDoctor"
+          $homeDir = Join-Path $env:LOCALAPPDATA 'PC Doctor'
+          $servers = { @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -match 'pcdoctor_api' }) }
+          try {
+            Start-Process -FilePath "$bundle\PC Doctor.cmd" -WorkingDirectory $bundle
+            $url = $null
+            foreach ($i in 1..90) {
+              if (Test-Path "$homeDir\server.url") {
+                $url = (Get-Content "$homeDir\server.url" -Raw).Trim() -replace 'localhost', '127.0.0.1'
+                try { if ((Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -eq 'ok') { break } } catch { }
+              }
+              Start-Sleep 1
+            }
+            if (-not $url -or (Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -ne 'ok') {
+              if (Test-Path "$homeDir\server.log") { Get-Content "$homeDir\server.log" -Tail 30 }
+              throw 'PC Doctor.cmd did not start the server'
+            }
+            "server answers at $url"
+            foreach ($link in @("$([Environment]::GetFolderPath('Desktop'))\PC Doctor.lnk", "$([Environment]::GetFolderPath('Programs'))\PC Doctor.lnk")) {
+              if (-not (Test-Path $link)) { throw "no shortcut at $link" }
+              "shortcut: $link"
+            }
+            if ((& $servers).Count -ne 1) { throw "expected 1 server, found $((& $servers).Count)" }
+            Start-Process -FilePath "$bundle\PC Doctor.cmd" -WorkingDirectory $bundle
+            Start-Sleep 15
+            if ((& $servers).Count -ne 1) { throw "a second start made $((& $servers).Count) servers" }
+            'a second start kept one server'
+          } finally {
+            Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|pcdoctor_api' } |
+              ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PCDoctor-dashboard-windows
