@@ -55,7 +55,25 @@ function Get-Pinned($Pin, [string]$File) {
     Write-Host "   $($Pin.url)"
     # curl.exe ships with Windows 10 and later; Windows PowerShell's
     # Invoke-WebRequest dropped the large GitHub release download in CI.
-    & curl.exe --fail --location --silent --show-error --retry 4 --retry-all-errors --output $File $Pin.url
+    & curl.exe --fail --location --silent --show-error --retry 2 --output $File $Pin.url
+    if ($LASTEXITCODE -ne 0 -and $Pin.url -match '^https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/') {
+        # A moved or renamed release file: show what that release does have,
+        # with the SHA-256 GitHub records for each, to fix the pin with.
+        try {
+            $release = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$($Matches[1])/$($Matches[2])/releases/tags/$($Matches[3])"
+            Write-Host "   The release $($Matches[3]) has:"
+            $release.assets | ForEach-Object { Write-Host "     $($_.name)  $($_.size) bytes  $($_.digest)" }
+        } catch {
+            Write-Host "   No release $($Matches[3]) was found. The newest releases:"
+            $owner = $Matches[1]; $name = $Matches[2]
+            try {
+                Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$owner/$name/releases?per_page=4" | ForEach-Object {
+                    Write-Host "     $($_.tag_name):"
+                    $_.assets | ForEach-Object { Write-Host "       $($_.name)  $($_.size) bytes  $($_.digest)" }
+                }
+            } catch { Write-Host "     (could not list them: $($_.Exception.Message))" }
+        }
+    }
     Invoke-Checked "Downloading $($Pin.url)"
     $actual = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
     if (-not $Pin.sha256) {
