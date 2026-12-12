@@ -11,7 +11,7 @@ const PATHS: Record<string, ReactNode> = {
   critical: <path d="M8 1.5 15 14H1L8 1.5Zm0 4.2v4.1m0 1.9v.4" />,
   warning: <path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Zm0 3.2v4m0 2v.4" />,
   info: <path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Zm0 5.6v4m0-6.4v.4" />,
-  ok: <path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Zm-3 6.6 2.1 2.1L11 6.4" />,
+  ok: <path pathLength={1} d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Zm-3 6.6 2.1 2.1L11 6.4" />,
   open: <path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Zm0 3V8l2.4 1.6" />,
   no: <path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Zm-2.4 4 4.8 4.8m0-4.8-4.8 4.8" />,
   dash: <path d="M4 8h8" />,
@@ -96,6 +96,25 @@ export function Gone({ title, text, back, backLabel }: { title: string; text: st
 
 /** "Loading the run" - shown only when the wait passes 300 ms, so quick
  *  loads do not flash a message. */
+/** The run page's shape while it loads: the header, the verdict panel and
+ *  four reading tiles as soft blocks, so the page does not jump when the
+ *  run arrives. Shown after a short pause, like Loading. */
+export function RunSkeleton() {
+  return (
+    <div className="skeleton" role="status" aria-label="Loading the run">
+      <div className="bone" style={{ width: 90, height: 14 }} />
+      <div className="bone" style={{ width: "min(420px, 80%)", height: 36 }} />
+      <div className="bone" style={{ width: "min(300px, 60%)", height: 14 }} />
+      <div className="bone panel" />
+      <div className="bones">
+        {[0, 1, 2, 3].map((n) => (
+          <div key={n} className="bone tile" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Loading({ what = "Loading" }: { what?: string }) {
   const [shown, setShown] = useState(false);
   useEffect(() => {

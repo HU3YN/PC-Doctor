@@ -87,7 +87,7 @@ export function LoginPage() {
         Password
         <input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
       </label>
-      <ErrorNotice error={login.error} />
+      <ErrorNotice key={login.submittedAt} error={login.error} />
       <button className="btn primary" disabled={login.isPending}>
         {login.isPending ? "Signing in..." : "Sign in"}
       </button>
@@ -133,7 +133,7 @@ export function SetupPage() {
         <span className="hint">At least 10 characters. A few random words work well.</span>
         <input required type="password" minLength={10} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
       </label>
-      <ErrorNotice error={setup.error} />
+      <ErrorNotice key={setup.submittedAt} error={setup.error} />
       <button className="btn primary" disabled={setup.isPending}>
         {setup.isPending ? "Creating the account..." : "Create the account"}
       </button>

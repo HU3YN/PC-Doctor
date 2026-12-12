@@ -169,6 +169,117 @@ html {
 main > * {
   animation: settle 350ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
+/* Motion: small, quick, and only where something changed or arrived. All
+   of it is switched off by the reduced-motion rule just below. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes shake {
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+/* A message slides in; a success draws its check; a refused form shakes once. */
+.notice {
+  animation: rise 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.notice.good > svg path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 560ms ease-out 140ms forwards;
+}
+form .notice.error {
+  animation: shake 380ms ease-out both;
+}
+/* The Tools menu opens out of its button. */
+.menu {
+  transform-origin: top left;
+  animation: menu-in 150ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* A run arriving: the headline, then the readings one after another, each
+   meter filling to its value. */
+.verdict .headline {
+  animation: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) 60ms both;
+}
+.readout .value {
+  animation: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.cluster > :nth-child(2) .value { animation-delay: 40ms; }
+.cluster > :nth-child(3) .value { animation-delay: 80ms; }
+.cluster > :nth-child(4) .value { animation-delay: 120ms; }
+.cluster > :nth-child(5) .value { animation-delay: 160ms; }
+.cluster > :nth-child(6) .value { animation-delay: 200ms; }
+.cluster > :nth-child(7) .value { animation-delay: 240ms; }
+.cluster > :nth-child(n + 8) .value { animation-delay: 280ms; }
+.meter .fill {
+  transform-origin: left;
+  animation: grow 700ms cubic-bezier(0.2, 0.7, 0.2, 1) 150ms both;
+}
+/* The run page's shape while it loads (RunSkeleton). It appears only after
+   a short pause, so a quick load shows nothing, and breathes gently. */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  animation: appear 200ms ease-out 300ms both;
+}
+.bone {
+  border-radius: 8px;
+  background: var(--surface-2);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.bone.panel {
+  height: 180px;
+  margin-top: var(--s-4);
+  border-radius: var(--radius-box);
+}
+.bones {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s-4);
+  margin-top: var(--s-4);
+}
+.bone.tile {
+  height: 150px;
+  border-radius: var(--radius-tile);
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -176,6 +287,12 @@ main > * {
     transition: none !important;
     animation: none !important;
     scroll-behavior: auto !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Without the drawing animation the check must simply be there. */
+  .notice.good > svg path {
+    stroke-dashoffset: 0;
   }
 }
 

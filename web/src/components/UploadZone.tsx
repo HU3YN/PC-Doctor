@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice } from "./Bits";
+import { ErrorNotice, Icon } from "./Bits";
 
 /** Drop a collector zip (or a PresentMon CSV) to upload and open its diagnosis. */
 export function UploadZone() {
@@ -76,7 +76,10 @@ export function UploadZone() {
       </div>
       <ErrorNotice error={upload.error} />
       {upload.isSuccess && upload.data.length > 1 && (
-        <div className="notice good" role="status">{upload.data.length} runs uploaded and analysed.</div>
+        <div className="notice good" role="status">
+          <Icon name="ok" />
+          <span className="grow">{upload.data.length} runs uploaded and analysed.</span>
+        </div>
       )}
     </div>
   );

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
-import { CaseCard, Chips, ErrorNotice, Gone, Icon, Loading, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
+import { CaseCard, Chips, ErrorNotice, Gone, Icon, Loading, RunSkeleton, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
 import { CaptureFacts } from "../components/CaptureFacts";
 import { CompareWith } from "../components/CompareWith";
 import { RunCharts } from "../components/Charts";
@@ -477,7 +477,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
     },
   });
 
-  if (run.isLoading) return <Loading what="Loading the run" />;
+  if (run.isLoading) return <RunSkeleton />;
   if (run.error || !run.data) {
     const message = run.error instanceof Error ? run.error.message : "";
     // The API's 404 text repeats the heading, so say what to do instead.
