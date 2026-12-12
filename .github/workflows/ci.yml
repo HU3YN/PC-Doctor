@@ -580,3 +580,57 @@ jobs:
             ${{ steps.capture.outputs.run_dir }}
           if-no-files-found: ignore
           retention-days: 7
+
+  # The portable dashboard (launcher/): builds the zip exactly as the release
+  # does, unzips it like a user would and starts it from that copy, which
+  # runs only the Python inside the zip. The zip is kept as an
+  # artifact for a week, so a branch build can be tried on a real PC.
+  portable-dashboard:
+    name: portable dashboard (real Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Launcher scripts are plain ASCII and the .cmd has CRLF line endings
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem launcher -File | Where-Object { $_.Extension -in '.ps1', '.cmd', '.pyw', '.txt', '.json' } | Where-Object {
+            [System.IO.File]::ReadAllBytes($_.FullName) | Where-Object { $_ -gt 127 } | Select-Object -First 1
+          }
+          if ($bad) { Write-Error "Non-ASCII characters in: $($bad.Name -join ', ')"; exit 1 }
+          $cmd = [System.IO.File]::ReadAllText('launcher/PC Doctor.cmd')
+          if ($cmd -notmatch "`r`n" -or $cmd -match "(?<!`r)`n") { Write-Error 'PC Doctor.cmd must use CRLF line endings'; exit 1 }
+          foreach ($script in 'launcher/Build-Portable.ps1', 'launcher/PCDoctor-Tray.ps1') {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Error "${script}: $($_.Message) (line $($_.Extent.StartLineNumber))" }; exit 1 }
+          }
+          'ok'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Build the portable zip
+        shell: powershell
+        run: ./launcher/Build-Portable.ps1 -Output "$env:RUNNER_TEMP\portable"
+
+      - name: Unzip it and start it from there (tray launcher check)
+        shell: powershell
+        run: |
+          $zip = "$env:RUNNER_TEMP\portable\PCDoctor-dashboard-windows.zip"
+          Expand-Archive $zip "$env:RUNNER_TEMP\unzipped"
+          $env:PCDOCTOR_HOME = "$env:RUNNER_TEMP\pcdoctor-home"
+          & "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1" -Check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PCDoctor-dashboard-windows
+          path: |
+            ${{ runner.temp }}/portable/PCDoctor-dashboard-windows.zip
+            ${{ runner.temp }}/portable/PCDoctor-dashboard-windows.zip.sha256
+          retention-days: 7
+          compression-level: 0

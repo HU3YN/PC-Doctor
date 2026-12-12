@@ -93,7 +93,23 @@ works unchanged.
 
 ## Run it
 
-### On the master computer: double-click
+### On the master computer: the ready-to-run download (nothing to install)
+
+1. Download `PCDoctor-dashboard-windows.zip` from the newest
+   [dashboard release](https://github.com/HU3YN/PC-Doctor/releases) and unzip it
+   somewhere it can stay.
+2. Double-click **`PC Doctor.cmd`**. Your browser opens PC Doctor; the first
+   time, type the setup code shown by the clock to create your master account.
+
+Python, the dashboard, the collector and photo reading are inside the zip. PC
+Doctor runs in the background with an icon by the clock: click it to open the
+dashboard, right-click to let other PCs and phones in, start with Windows, or
+quit. The first start puts a PC Doctor shortcut on the desktop and in the Start
+menu. Your data is kept in `%LOCALAPPDATA%\PC Doctor`, so a newer zip unzipped
+elsewhere picks up where the old one left off. `README.txt` in the zip has the
+details; [`launcher/`](launcher/) builds it.
+
+### On the master computer: from a git copy
 
 Get the code once ([Git](https://git-scm.com/download/win) needed):
 

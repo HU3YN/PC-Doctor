@@ -1,0 +1,15 @@
+{
+  "_comment": "Third-party files packed into the portable dashboard (Build-Portable.ps1). Each is downloaded from its publisher and must match the SHA-256 here, or the build stops.",
+  "python": {
+    "version": "3.13.17",
+    "url": "https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg",
+    "sha256": "dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5",
+    "about": "The Python Software Foundation's own Windows build, as published on nuget.org (package 'python'). Same interpreter as the python.org installer, no installer."
+  },
+  "tesseract": {
+    "version": "5.5.3.20260724",
+    "url": "https://github.com/UB-Mannheim/tesseract/releases/download/v5.5.3.20260724/tesseract-ocr-w64-setup-5.5.3.20260724.exe",
+    "sha256": "",
+    "about": "Tesseract OCR for Windows from UB Mannheim (the build Tesseract's own docs point to). Unpacked with 7-Zip, never run as an installer. Reads text off photos of error screens."
+  }
+}

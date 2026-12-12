@@ -1,0 +1,117 @@
+name: release dashboard
+
+# Builds the portable dashboard for Windows (launcher/Build-Portable.ps1),
+# checks it starts from an unzipped copy, attests where it came from and
+# publishes it as a GitHub release. Runs when a tag like dashboard-v0.1.0 is
+# pushed:
+#
+#   git tag dashboard-v0.1.0 && git push origin dashboard-v0.1.0
+#
+# The tag must match the version in api/pyproject.toml. Check a download with:
+#
+#   gh attestation verify PCDoctor-dashboard-windows.zip --repo HU3YN/PC-Doctor
+#
+# "Run workflow" (manual) only builds and checks the zip and keeps it as an
+# artifact: it is neither attested nor published. Every action is pinned to a
+# commit, as in release-collector.yml.
+
+on:
+  push:
+    tags: ["dashboard-v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write      # create the release
+      id-token: write      # a short-lived Sigstore certificate for the attestation
+      attestations: write  # store the attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag matches the dashboard's version
+        if: startsWith(github.ref, 'refs/tags/dashboard-v')
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = (Select-String -Path api/pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          "tag $($env:TAG), api $version"
+          if ($env:TAG -ne "dashboard-v$version") { exit 1 }
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Build the portable zip (every download checked by SHA-256)
+        shell: powershell
+        run: ./launcher/Build-Portable.ps1 -Output dist
+
+      - name: Unzip it and start it from there
+        shell: powershell
+        run: |
+          Expand-Archive dist/PCDoctor-dashboard-windows.zip "$env:RUNNER_TEMP\unzipped"
+          $env:PCDOCTOR_HOME = "$env:RUNNER_TEMP\pcdoctor-home"
+          & "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1" -Check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Attest where it came from (this repository, this workflow, this commit)
+        if: startsWith(github.ref, 'refs/tags/dashboard-v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/PCDoctor-dashboard-windows.zip
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/dashboard-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          $sum = (Get-Content dist/PCDoctor-dashboard-windows.zip.sha256).Split(' ')[0]
+          $versions = (Get-Content dist/portable-build/PCDoctor/VERSION.txt) -join "`n"
+          @"
+          The PC Doctor dashboard for Windows, ready to run: unzip, double-click
+          ``PC Doctor.cmd``. Nothing to install - Python, the dashboard, the
+          collector and photo reading are inside. README.txt in the zip says
+          the rest.
+
+          SHA-256 of PCDoctor-dashboard-windows.zip: ``$sum``
+
+          Check it:
+
+              gh attestation verify PCDoctor-dashboard-windows.zip --repo $($env:REPO)
+
+          It must say "Verification succeeded" and name refs/tags/$($env:TAG).
+          Or on Windows without gh, compare with the hash above:
+
+              Get-FileHash .\PCDoctor-dashboard-windows.zip -Algorithm SHA256
+
+          Inside:
+
+          $versions
+
+          Python is the Python Software Foundation's Windows build (nuget.org
+          package "python"), Tesseract is UB Mannheim's Windows build (unpacked,
+          not installed); both pinned by SHA-256 in launcher/portable.json and
+          checked by this build. The collector inside carries PresentMon and the
+          temperature tools, pinned and checked as in the collector release.
+          "@ | Set-Content notes.md
+          gh release create $env:TAG dist/PCDoctor-dashboard-windows.zip dist/PCDoctor-dashboard-windows.zip.sha256 `
+            --verify-tag --title "Dashboard $($env:TAG)" --notes-file notes.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !startsWith(github.ref, 'refs/tags/dashboard-v') }}
+        with:
+          name: PCDoctor-dashboard-windows
+          path: |
+            dist/PCDoctor-dashboard-windows.zip
+            dist/PCDoctor-dashboard-windows.zip.sha256
+          retention-days: 7
+          compression-level: 0
