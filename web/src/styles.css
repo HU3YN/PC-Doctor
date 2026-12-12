@@ -2,9 +2,10 @@
 
    The owner's brief (2026-12-11): sleek, clean, luxury, "like stepping into
    a luxury car"; a mix of two mockups (soft lifted panels and pill buttons,
-   with depth, a joined action bar and glowing status lights), in black,
-   orange and cream. So: near-black with a faint warm light from above, cream
-   text, one deep orange for the main action, links and focus. Status keeps
+   with depth, a joined action bar and status lights), in black, orange and
+   cream. Later the same brief: the orange glow was too much, so the orange
+   is matte: solid, flat, no halos anywhere. So: an even near-black, cream
+   text, one solid orange for the main action, links and focus. Status keeps
    its own colours, always with an icon and a word: warning amber (yellower
    than the orange, so the two never mix), critical red, and OK in cream, the
    way a car's normal gauges are white. Every text colour pair checked at
@@ -26,9 +27,9 @@
   --line: #24211e;
   --line-strong: #332f2b;
   --control-border: #6f675e;
-  --accent: #ff6a1f;
+  --accent: #f0661f;
   --accent-text: #ff8d52;
-  --accent-ink: #1a0e06;
+  --accent-ink: #140a04;
   --accent-wash: #2a160b;
   --focus: #ff8d52;
 
@@ -96,10 +97,7 @@
 
 body {
   margin: 0;
-  /* A faint warm light from above, like a car's ambient lighting. */
-  background:
-    radial-gradient(1100px 520px at 50% -180px, rgba(255, 120, 40, 0.09), transparent 70%) no-repeat,
-    var(--page);
+  background: var(--page);
   color: var(--ink);
   font-size: var(--text-base);
   line-height: var(--lh-base);
@@ -222,7 +220,6 @@ main > * {
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 14px rgba(255, 106, 31, 0.8);
 }
 .nav {
   display: flex;
@@ -595,17 +592,16 @@ main {
   transform: translateY(1px);
 }
 .btn.primary {
-  background: linear-gradient(180deg, #ff7a2e, #f05a14);
+  background: var(--accent);
   color: var(--accent-ink);
-  box-shadow:
-    0 6px 20px rgba(255, 106, 31, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
 }
 .btn.primary:hover {
-  background: linear-gradient(180deg, #ff8840, #f8631c);
-  box-shadow:
-    0 8px 26px rgba(255, 106, 31, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: #f8752f;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+}
+.btn.primary:active {
+  background: #e05a16;
 }
 .btn.danger {
   color: var(--critical);
@@ -668,9 +664,7 @@ td .btn.danger.small {
   padding: 4px;
   border-radius: var(--radius-control);
   background: rgba(243, 236, 226, 0.04);
-  box-shadow:
-    inset 0 0 0 1px rgba(243, 236, 226, 0.09),
-    0 10px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(243, 236, 226, 0.09);
 }
 .page-head > .row:last-child:not(:first-child) > .btn:not(.primary),
 .page-head > .row:last-child:not(:first-child) > select {
@@ -762,7 +756,7 @@ select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 4px rgba(255, 106, 31, 0.18);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 input::placeholder,
 textarea::placeholder {
@@ -833,10 +827,6 @@ textarea {
   height: 15px;
   flex: none;
   color: var(--muted);
-}
-.badge.warning svg,
-.badge.critical svg {
-  filter: drop-shadow(0 0 5px currentColor);
 }
 .badge.critical,
 .badge.not_fixed {
@@ -1092,19 +1082,15 @@ td .unit {
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--status, var(--line-strong));
-  box-shadow: 0 0 18px var(--status-glow, transparent);
 }
 .verdict.critical {
   --status: var(--critical);
-  --status-glow: rgba(255, 123, 107, 0.7);
 }
 .verdict.warning {
   --status: var(--warning);
-  --status-glow: rgba(247, 197, 72, 0.7);
 }
 .verdict.ok {
   --status: var(--good);
-  --status-glow: rgba(233, 223, 207, 0.45);
 }
 .verdict .kv {
   align-content: start;
@@ -1202,7 +1188,6 @@ td .unit {
   inset: 0 auto 0 0;
   border-radius: 3px;
   background: var(--tone, var(--muted));
-  box-shadow: 0 0 10px var(--tone-glow, transparent);
 }
 .meter .tick {
   position: absolute;
@@ -1211,19 +1196,15 @@ td .unit {
   width: 2px;
   border-radius: 1px;
   background: var(--accent);
-  box-shadow: 0 0 6px rgba(255, 106, 31, 0.8);
 }
 .readout.critical {
   --tone: var(--critical);
-  --tone-glow: rgba(255, 123, 107, 0.5);
 }
 .readout.warning {
   --tone: var(--warning);
-  --tone-glow: rgba(247, 197, 72, 0.5);
 }
 .readout.passed {
-  --tone: linear-gradient(90deg, #c9b79c, #f3ece2);
-  --tone-glow: rgba(243, 236, 226, 0.3);
+  --tone: #e2d6c4;
 }
 .readout.info {
   --tone: var(--info);
@@ -1557,7 +1538,6 @@ details[open] > summary {
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 10px rgba(255, 106, 31, 0.8);
   animation: breathe 1.4s ease-in-out infinite;
 }
 @keyframes breathe {
