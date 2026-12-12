@@ -7,9 +7,9 @@
     "about": "The Python Software Foundation's own Windows build, as published on nuget.org (package 'python'). Same interpreter as the python.org installer, no installer."
   },
   "tesseract": {
-    "version": "5.5.3.20260724",
-    "url": "https://github.com/UB-Mannheim/tesseract/releases/download/v5.5.3.20260724/tesseract-ocr-w64-setup-5.5.3.20260724.exe",
-    "sha256": "",
-    "about": "Tesseract OCR for Windows from UB Mannheim (the build Tesseract's own docs point to). Unpacked with 7-Zip, never run as an installer. Reads text off photos of error screens."
+    "version": "5.4.0.20240606",
+    "url": "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe",
+    "sha256": "c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9",
+    "about": "Tesseract OCR for Windows from UB Mannheim (the build Tesseract's own docs point to), the newest one attached to a GitHub release. SHA-256 as recorded in Microsoft's winget manifest UB-Mannheim.TesseractOCR 5.4.0.20240606. Unpacked with 7-Zip, never run as an installer. Reads text off photos of error screens."
   }
 }
