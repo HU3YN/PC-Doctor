@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { api } from "./api";
-import { ErrorNotice, Loading } from "./components/Bits";
+import { ErrorNotice, Gone, Loading } from "./components/Bits";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AccountPage } from "./pages/AccountPage";
 import { LoginPage, SetupPage } from "./pages/AuthPages";
@@ -109,12 +109,12 @@ function ToolsMenu() {
 
 function NotFound() {
   return (
-    <div className="empty">
-      <h2>Page not found</h2>
-      <p>
-        <Link to="/">Back to the start</Link>
-      </p>
-    </div>
+    <Gone
+      title="Page not found"
+      text="There is nothing at this address. It may have been typed wrong, or the page has moved."
+      back="/"
+      backLabel="Back to the start"
+    />
   );
 }
 

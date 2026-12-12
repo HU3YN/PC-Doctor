@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
-import { CaseCard, Chips, ErrorNotice, Icon, Loading, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
+import { CaseCard, Chips, ErrorNotice, Gone, Icon, Loading, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
 import { CaptureFacts } from "../components/CaptureFacts";
 import { CompareWith } from "../components/CompareWith";
 import { RunCharts } from "../components/Charts";
@@ -463,7 +463,16 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   });
 
   if (run.isLoading) return <Loading what="Loading the run" />;
-  if (run.error || !run.data) return <ErrorNotice error={run.error ?? "Run not found. It may have been deleted."} />;
+  if (run.error || !run.data) {
+    const message = run.error instanceof Error ? run.error.message : "";
+    // The API's 404 text repeats the heading, so say what to do instead.
+    const why = message && message !== "Run not found." ? message : "It may have been deleted, or the address is wrong.";
+    return shared ? (
+      <Gone title="This link does not open a result" text={why} back="/" backLabel="Check a PC" />
+    ) : (
+      <Gone title="Run not found" text={why} back="/" backLabel={mine ? "My runs" : "All runs"} />
+    );
+  }
   const data = run.data;
   const categories = meta.data?.categories ?? {};
   const limits = meta.data?.limits ?? {};

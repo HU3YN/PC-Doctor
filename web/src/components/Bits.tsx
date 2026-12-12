@@ -79,6 +79,21 @@ export function ErrorNotice({ error }: { error: unknown }) {
   );
 }
 
+/** Nothing to show here: a page that does not exist, a run that was
+ *  deleted, a private link that no longer works. One panel, centred, with
+ *  what happened and the one way back. */
+export function Gone({ title, text, back, backLabel }: { title: string; text: string; back: string; backLabel: string }) {
+  return (
+    <div className="gone" role="alert">
+      <h1>{title}</h1>
+      <p>{text}</p>
+      <Link className="btn primary" to={back}>
+        {backLabel}
+      </Link>
+    </div>
+  );
+}
+
 /** "Loading the run" - shown only when the wait passes 300 ms, so quick
  *  loads do not flash a message. */
 export function Loading({ what = "Loading" }: { what?: string }) {
@@ -88,7 +103,7 @@ export function Loading({ what = "Loading" }: { what?: string }) {
     return () => window.clearTimeout(timer);
   }, []);
   return (
-    <p className="muted" role="status" aria-live="polite">
+    <p className="loading" role="status" aria-live="polite">
       {shown ? `${what}...` : ""}
     </p>
   );

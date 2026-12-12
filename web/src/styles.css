@@ -1513,6 +1513,53 @@ details[open] > summary {
     grid-template-columns: 1fr;
   }
 }
+/* Nothing here (page not found, a deleted run, a dead link): one centred
+   panel with the reason and the way back. */
+.gone {
+  max-width: 520px;
+  margin: var(--s-12) auto 0;
+  padding: 40px 36px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-4);
+  background: var(--panel);
+  border-radius: var(--radius-box);
+  box-shadow: var(--panel-edge), var(--panel-shadow);
+}
+.gone h1 {
+  font-size: 26px;
+  line-height: 32px;
+}
+.gone p {
+  color: var(--muted);
+  max-width: 40ch;
+}
+.gone .btn {
+  margin-top: var(--s-2);
+}
+/* Loading: the words with a small orange light that breathes. */
+.loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+.loading:not(:empty)::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(255, 106, 31, 0.8);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
 .empty {
   padding: var(--s-4) 0;
   color: var(--ink-2);
