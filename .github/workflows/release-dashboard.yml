@@ -55,7 +55,8 @@ jobs:
       - name: Unzip it and start it from there
         shell: powershell
         run: |
-          Expand-Archive dist/PCDoctor-dashboard-windows.zip "$env:RUNNER_TEMP\unzipped"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path dist/PCDoctor-dashboard-windows.zip), "$env:RUNNER_TEMP\unzipped")
           $env:PCDOCTOR_HOME = "$env:RUNNER_TEMP\pcdoctor-home"
           & "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1" -Check
           if ($LASTEXITCODE -ne 0) { exit 1 }

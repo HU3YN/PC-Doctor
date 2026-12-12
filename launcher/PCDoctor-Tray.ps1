@@ -110,7 +110,10 @@ function Start-Server {
         if (Test-PortFree -Port ($script:settings.port + $try) -Address $bind) { $port = $script:settings.port + $try; break }
     }
     $script:port = $port
-    $script:url = "http://localhost:$port"
+    $script:url = "http://localhost:$port"   # what the browser opens
+    # What the launcher itself asks. Not "localhost": Windows tries ::1 first,
+    # where the server does not listen, and gives up only after ~2 s.
+    $script:direct = "http://127.0.0.1:$port"
     Set-Content -LiteralPath $urlFile -Value $script:url -Encoding ASCII
 
     if ((Test-Path -LiteralPath $logFile) -and (Get-Item -LiteralPath $logFile).Length -gt 5MB) {
@@ -146,15 +149,18 @@ function Stop-Server {
 
 function Test-Health {
     try {
-        return ((Invoke-RestMethod -Uri "$script:url/api/health" -TimeoutSec 2 -UseBasicParsing).status -eq 'ok')
-    } catch { return $false }
+        return ((Invoke-RestMethod -Uri "$script:direct/api/health" -TimeoutSec 3 -UseBasicParsing).status -eq 'ok')
+    } catch {
+        $script:healthError = $_.Exception.Message
+        return $false
+    }
 }
 
 function Get-SetupCode {
     # The one-time code that proves you are at this PC, until the master
     # account exists.
     try {
-        if ((Invoke-RestMethod -Uri "$script:url/api/auth/status" -TimeoutSec 3 -UseBasicParsing).setup_needed) {
+        if ((Invoke-RestMethod -Uri "$script:direct/api/auth/status" -TimeoutSec 3 -UseBasicParsing).setup_needed) {
             $codeFile = Join-Path $dataDir 'setup-code.txt'
             if (Test-Path -LiteralPath $codeFile) { return (Get-Content -LiteralPath $codeFile -Raw).Trim() }
         }
@@ -361,17 +367,18 @@ function Watch-Server {
 if ($Check) {
     $failures = New-Object System.Collections.Generic.List[string]
     Start-Server
-    $deadline = (Get-Date).AddSeconds(120)
+    $began = Get-Date
+    $deadline = $began.AddSeconds(180)
     while (-not (Test-Health) -and (Get-Date) -lt $deadline -and -not $script:server.HasExited) { Start-Sleep -Seconds 1 }
     try {
         if (-not (Test-Health)) {
-            $failures.Add('the server did not answer')
+            $failures.Add("the server did not answer after $([int]((Get-Date) - $began).TotalSeconds) s (exited: $($script:server.HasExited); last error: $script:healthError)")
             if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Tail 40 | Write-Host }
         } else {
-            Write-Host "server answers at $script:url"
-            if ((Invoke-WebRequest -Uri "$script:url/get" -UseBasicParsing).Content -notmatch '<title>PC Doctor</title>') { $failures.Add('the dashboard is not served') }
+            Write-Host "server answers at $script:direct after $([int]((Get-Date) - $began).TotalSeconds) s"
+            if ((Invoke-WebRequest -Uri "$script:direct/get" -UseBasicParsing).Content -notmatch '<title>PC Doctor</title>') { $failures.Add('the dashboard is not served') }
             $zipOut = Join-Path $homeDir 'collector-check.zip'
-            Invoke-WebRequest -Uri "$script:url/api/collector.zip" -OutFile $zipOut -UseBasicParsing
+            Invoke-WebRequest -Uri "$script:direct/api/collector.zip" -OutFile $zipOut -UseBasicParsing
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $names = [System.IO.Compression.ZipFile]::OpenRead($zipOut).Entries | ForEach-Object { $_.FullName }
             if (-not ($names -match 'PCDoctor\.cmd$')) { $failures.Add('the collector download has no PCDoctor.cmd') }
