@@ -189,20 +189,33 @@ export function SimilarCases({ cases, empty }: { cases: SimilarCase[]; empty?: s
 export function TableWrap({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
+  // Which sides still hide columns, for the faded edges.
+  const [more, setMore] = useState({ left: false, right: false });
   useEffect(() => {
     const element = box.current;
     if (!element || typeof ResizeObserver === "undefined") return;
-    const check = () => setScrolls(element.scrollWidth > element.clientWidth + 1);
+    const check = () => {
+      const wide = element.scrollWidth > element.clientWidth + 1;
+      setScrolls(wide);
+      const left = wide && element.scrollLeft > 1;
+      const right = wide && element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+      setMore((now) => (now.left === left && now.right === right ? now : { left, right }));
+    };
     const observer = new ResizeObserver(check);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
+    element.addEventListener("scroll", check, { passive: true });
     check();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", check);
+    };
   }, []);
+  const classes = ["table-wrap", className, more.left && "more-left", more.right && "more-right"].filter(Boolean).join(" ");
   return (
     <div
       ref={box}
-      className={className ? `table-wrap ${className}` : "table-wrap"}
+      className={classes}
       {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": label } : {})}
     >
       {children}

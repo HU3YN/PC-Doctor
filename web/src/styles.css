@@ -24,8 +24,11 @@
   --ink: #f3ece2;
   --ink-2: #d2c9bc;
   --muted: #9b9187;
-  --line: #24211e;
-  --line-strong: #332f2b;
+  /* Lines are the ink at low alpha, not fixed greys, so a rule keeps the
+     same contrast on the page, a panel or a card. (#24211e and #332f2b on
+     the page, as before.) */
+  --line: rgba(243, 236, 226, 0.11);
+  --line-strong: rgba(243, 236, 226, 0.17);
   --control-border: #6f675e;
   --accent: #f0661f;
   --accent-text: #ff8d52;
@@ -390,7 +393,9 @@ form .notice.error {
   top: 100%;
   left: 0;
   min-width: 220px;
-  background: var(--surface);
+  /* Floats above the panels, so one step lighter than them: in the dark,
+     height shows as light, not only as shadow. */
+  background: var(--surface-3);
   border-radius: 14px;
   box-shadow: var(--float-shadow);
   padding: var(--s-1);
@@ -407,7 +412,7 @@ form .notice.error {
 }
 .menu a:hover,
 .menu a.active {
-  background: var(--surface-2);
+  background: rgba(243, 236, 226, 0.07);
 }
 .menu a.active {
   color: var(--ink);
@@ -1033,6 +1038,17 @@ textarea {
 
 .table-wrap {
   overflow-x: auto;
+}
+/* A table wider than its box fades out at the side where more columns
+   are hidden (TableWrap sets the classes as it scrolls). */
+.table-wrap.more-right {
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+.table-wrap.more-left {
+  mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+}
+.table-wrap.more-left.more-right {
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
 table {
   width: 100%;
