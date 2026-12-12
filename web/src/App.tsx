@@ -5,6 +5,7 @@ import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-ro
 import { api } from "./api";
 import { ErrorNotice, Gone, Loading } from "./components/Bits";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { useNavIndicator } from "./components/Motion";
 import { AccountPage } from "./pages/AccountPage";
 import { LoginPage, SetupPage } from "./pages/AuthPages";
 import { DeadPcPage } from "./pages/DeadPcPage";
@@ -122,6 +123,11 @@ export function App() {
   const client = useQueryClient();
   const location = useLocation();
   const auth = useQuery({ queryKey: ["auth"], queryFn: api.authStatus });
+  const navRef = useRef<HTMLElement>(null);
+  const line = useNavIndicator(navRef, `${location.pathname} ${auth.data?.role ?? ""}`);
+  const navLine = line && (
+    <span className="nav-line" aria-hidden="true" style={{ width: line.width, transform: `translateX(${line.left}px)` }} />
+  );
   const inbox = useQuery({
     queryKey: ["inbox"],
     queryFn: api.inbox,
@@ -178,7 +184,8 @@ export function App() {
             PC Doctor
           </Link>
           {master ? (
-            <nav className="nav" aria-label="Main">
+            <nav ref={navRef} className={line ? "nav slides" : "nav"} aria-label="Main">
+              {navLine}
               <NavLink to="/" end>
                 Runs
               </NavLink>
@@ -188,7 +195,8 @@ export function App() {
               <NavLink to="/account">Account</NavLink>
             </nav>
           ) : (
-            <nav className="nav" aria-label="Main">
+            <nav ref={navRef} className={line ? "nav slides" : "nav"} aria-label="Main">
+              {navLine}
               <NavLink to="/" end>
                 {member ? "My runs" : "Check a PC"}
               </NavLink>

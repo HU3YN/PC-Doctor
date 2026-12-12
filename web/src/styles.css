@@ -343,6 +343,25 @@ form .notice.error {
   gap: var(--s-1);
   flex: 1;
   align-self: stretch;
+  position: relative;
+}
+/* One line under the active page that slides to the next one (App.tsx,
+   useNavIndicator). Until it has measured, each link keeps its own. */
+.nav-line {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    width 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  pointer-events: none;
+}
+.nav.slides > a.active,
+.nav.slides details.active > summary {
+  border-bottom-color: transparent;
 }
 .nav > a,
 .nav summary {
@@ -387,6 +406,10 @@ form .notice.error {
   border-bottom: 1.5px solid currentColor;
   transform: translateY(-2px) rotate(45deg);
   margin-left: var(--s-1);
+  transition: transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.nav details[open] > summary::after {
+  transform: translateY(1px) rotate(225deg);
 }
 .menu {
   position: absolute;
@@ -707,7 +730,7 @@ main {
   box-shadow: inset 0 0 0 1px rgba(243, 236, 226, 0.24);
 }
 .btn:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.97);
 }
 .btn.primary {
   background: var(--accent);
@@ -1181,6 +1204,16 @@ td .unit {
   border-style: solid;
   background: var(--accent-wash);
 }
+/* A file held over it: the box rises to meet it. */
+.dropzone {
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    background-color var(--ease),
+    border-color var(--ease);
+}
+.dropzone.over {
+  transform: scale(1.015);
+}
 .dropzone strong {
   font-size: var(--text-base);
   font-weight: 500;
@@ -1422,6 +1455,45 @@ summary {
   font-size: var(--text-md);
   line-height: var(--lh-md);
   width: fit-content;
+}
+/* "The numbers behind this" and the like: an arrow that turns as the part
+   opens, and the part opening and closing smoothly where the browser can
+   animate to its natural height (Chromium); elsewhere it simply opens. */
+details:not(.nav details) > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+details:not(.nav details) > summary::-webkit-details-marker {
+  display: none;
+}
+details:not(.nav details) > summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 6px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+details:not(.nav details)[open] > summary::before {
+  transform: rotate(90deg);
+}
+@supports (interpolate-size: allow-keywords) {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+  details:not(.nav details)::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 280ms cubic-bezier(0.2, 0.7, 0.2, 1),
+      content-visibility 280ms allow-discrete;
+  }
+  details:not(.nav details)[open]::details-content {
+    height: auto;
+  }
 }
 details[open] > summary {
   margin-bottom: var(--s-2);

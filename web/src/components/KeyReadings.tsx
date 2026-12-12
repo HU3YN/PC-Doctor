@@ -5,6 +5,7 @@
 import type { Check, Finding, FrameStats, RunDetail } from "../api";
 import { formatNumber, hzText } from "../format";
 import { SeverityBadge } from "./Bits";
+import { CountUp } from "./Motion";
 
 export interface Reading {
   label: string;
@@ -276,7 +277,7 @@ export function KeyReadings({ run, limits }: { run: RunDetail; limits: Record<st
           <div key={row.label} className={`readout ${row.status}`}>
             <div className="label">{row.label}</div>
             <div className="value">
-              {row.value}
+              <CountUp value={row.value} />
               <span className="unit">{row.unit}</span>
             </div>
             {row.meter ? <Meter meter={row.meter} /> : <div className="meter-space" aria-hidden="true" />}
