@@ -655,10 +655,10 @@ jobs:
               if (-not (Test-Path $link)) { throw "no shortcut at $link" }
               "shortcut: $link"
             }
-            if ((& $servers).Count -ne 1) { throw "expected 1 server, found $((& $servers).Count)" }
+            if (@(& $servers).Count -ne 1) { throw "expected 1 server, found $(@(& $servers).Count)" }
             Start-Process -FilePath "$bundle\PC Doctor.cmd" -WorkingDirectory $bundle
             Start-Sleep 15
-            if ((& $servers).Count -ne 1) { throw "a second start made $((& $servers).Count) servers" }
+            if (@(& $servers).Count -ne 1) { throw "a second start made $(@(& $servers).Count) servers" }
             'a second start kept one server'
           } finally {
             Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|pcdoctor_api' } |
