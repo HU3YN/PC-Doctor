@@ -520,7 +520,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
               </button>
             </form>
           ) : (
-            <div className="row">
+            <div className="row title-row">
               <h1>{data.label || "Unlabelled run"}</h1>
               <button
                 className="btn quiet small"

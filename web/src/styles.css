@@ -1927,3 +1927,15 @@ kbd {
     padding-right: var(--s-2);
   }
 }
+/* On a phone the title takes the line and its quiet "Rename" sits under it,
+   its words flush with the title's left edge. */
+@media (max-width: 760px) {
+  .title-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-1);
+  }
+  .title-row > .btn.quiet {
+    margin-left: -14px;
+  }
+}
