@@ -26,6 +26,13 @@ run page's key readings and the panels; the rest still holds - one accent,
 status always a word too, no gradients or glow, checked contrast, real
 limits only.
 
+**Owner's decision (2026-12-12, later): the gauge mark.** The orange dot is
+replaced by a logo: a cream dial with an orange needle (`web/public/logo.svg`
+in the top bar; on a near-black tile in `favicon.svg` and the Windows icon
+`launcher/pcdoctor.ico`). Chosen from four (pulse line, chip with a cross,
+gauge, screen with a pulse) as the one that says "diagnostics", fits the
+car-cabin look and stays clear at 16 px.
+
 **Owner's decision (2026-12-12): matte orange.** The orange gradient and
 glows were "too glowing". Of four options (satin, matte, copper, cream main
 button) the owner chose matte: the main button is one solid orange
@@ -43,7 +50,7 @@ car". What `web/src/styles.css` does now:
 
 - Near-black page (`#0a0908`); cream text
   (`#f3ece2`); one orange (`#f0661f`, text `#ff8d52`) for the main
-  button, links, focus, the brand's dot and the limit tick on each meter.
+  button, links, focus, the logo's needle and the limit tick on each meter.
 - Parts of a page are soft panels: a faint gradient, an inner light on the
   edge, rounded 20px; key readings are tiles; the verdict has a status light
   down its left edge (amber, red or cream).

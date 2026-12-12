@@ -174,7 +174,7 @@ export function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <Link to="/" className="brand">
-            <img src="/favicon.svg" alt="" />
+            <img src="/logo.svg" alt="" width="24" height="24" />
             PC Doctor
           </Link>
           {master ? (
