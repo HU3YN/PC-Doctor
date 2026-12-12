@@ -53,7 +53,10 @@ function Write-Step([string]$Text) { Write-Host "== $Text" -ForegroundColor Cyan
 
 function Get-Pinned($Pin, [string]$File) {
     Write-Host "   $($Pin.url)"
-    Invoke-WebRequest -Uri $Pin.url -OutFile $File -UseBasicParsing
+    # curl.exe ships with Windows 10 and later; Windows PowerShell's
+    # Invoke-WebRequest dropped the large GitHub release download in CI.
+    & curl.exe --fail --location --silent --show-error --retry 4 --retry-all-errors --output $File $Pin.url
+    Invoke-Checked "Downloading $($Pin.url)"
     $actual = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
     if (-not $Pin.sha256) {
         throw "No SHA-256 is pinned for $($Pin.url). It downloaded as $actual. Check it with the publisher, then put it in launcher\portable.json."
