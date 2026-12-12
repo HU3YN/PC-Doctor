@@ -652,6 +652,11 @@ td .btn.danger:hover {
   background: rgba(255, 123, 107, 0.1);
   box-shadow: none;
 }
+/* Pull the button out by its own padding so its words line up with the
+   row's text and the column's right edge. */
+td .btn.danger.small {
+  margin: -6px -14px -6px 0;
+}
 /* A status label among the actions gets room of its own. */
 .page-head > .row:last-child:not(:first-child) > .badge {
   padding: 0 10px 0 12px;

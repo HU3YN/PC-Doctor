@@ -35,7 +35,7 @@ function QrPanel() {
   }, [path, base]);
 
   return (
-    <div className="card stack-12">
+    <section className="section">
       <h2>Get photos from a phone</h2>
       <p className="prose">
         Show a QR code, scan it with the phone&apos;s camera, and take the photo. It lands here, already
@@ -80,7 +80,7 @@ function QrPanel() {
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 

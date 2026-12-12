@@ -102,7 +102,7 @@ export function RunsPage() {
                   </td>
                   <td className="desk-only">
                     {run.cpu ? shortCpu(run.cpu) : <span className="muted">Unknown CPU</span>}
-                    <div className="cell-sub">{[run.gpu, run.ram_gb ? `${run.ram_gb}\u00a0GB` : null].filter(Boolean).join(" · ")}</div>
+                    <div className="cell-sub">{[run.gpu, run.ram_gb ? `${run.ram_gb}\u00a0GB` : null].filter(Boolean).join("\u00a0· ")}</div>
                   </td>
                   <td className="num desk-only">{formatNumber(run.avg_fps)}</td>
                   <td className="num desk-only">{formatNumber(run.fps_1pct_low)}</td>
