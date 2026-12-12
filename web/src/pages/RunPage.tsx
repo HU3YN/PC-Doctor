@@ -81,6 +81,11 @@ function Findings({
   );
 }
 
+/** Runs deleted in this tab. Their page is still on screen for a moment
+ *  after the delete; a query that is cleared while it is mounted would fetch
+ *  again and get a 404, so these ids never fetch. */
+const deletedRuns = new Set<string>();
+
 const CHECK_ICON: Record<Check["status"], string> = { passed: "ok", found: "warning", no_data: "dash", error: "no" };
 
 function Checks({ checks }: { checks: Check[] }) {
@@ -235,7 +240,11 @@ function Troubleshooter({ runId, categories }: { runId: string; categories: Reco
 
 /** Where this run sits among runs of the same graphics card and game (master only). */
 function Comparison({ runId }: { runId: string }) {
-  const answer = useQuery({ queryKey: ["compare", runId], queryFn: () => api.compare(runId) });
+  const answer = useQuery({
+    queryKey: ["compare", runId],
+    queryFn: () => api.compare(runId),
+    enabled: !deletedRuns.has(runId),
+  });
   if (answer.isLoading) return null;
   if (answer.error) return <ErrorNotice error={answer.error} />;
   const data = answer.data;
@@ -303,7 +312,11 @@ function Comparison({ runId }: { runId: string }) {
  *  to revoke a single link without deleting the run. */
 function PrivateLinks({ runId }: { runId: string }) {
   const client = useQueryClient();
-  const links = useQuery({ queryKey: ["run-links", runId], queryFn: () => api.runLinks(runId) });
+  const links = useQuery({
+    queryKey: ["run-links", runId],
+    queryFn: () => api.runLinks(runId),
+    enabled: !deletedRuns.has(runId),
+  });
   const revoke = useMutation({
     mutationFn: (linkId: number) => api.revokeRunLink(runId, linkId),
     onSuccess: () => client.invalidateQueries({ queryKey: ["run-links", runId] }),
@@ -420,13 +433,14 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   const run = useQuery({
     queryKey: shared ? ["shared", key] : mine ? ["my-run", id] : ["run", id],
     queryFn: () => (shared ? api.sharedRun(key) : mine ? api.myRun(id) : api.run(id)),
+    enabled: shared || !deletedRuns.has(id),
   });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const hasCharts = Boolean(run.data?.has_frames || run.data?.has_sensors);
   const series = useQuery({
     queryKey: shared ? ["shared-series", key] : mine ? ["my-series", id] : ["series", id],
     queryFn: () => (shared ? api.sharedSeries(key) : mine ? api.mySeries(id) : api.series(id)),
-    enabled: hasCharts,
+    enabled: hasCharts && (shared || !deletedRuns.has(id)),
   });
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState("");
@@ -456,6 +470,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       // are still on screen for a moment and would each fetch a 404.
       const gone = (key: readonly unknown[]) =>
         key[1] === id && ["run", "series", "compare", "run-links"].includes(String(key[0]));
+      deletedRuns.add(id);
       navigate("/");
       client.removeQueries({ predicate: (query) => gone(query.queryKey) });
       void client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
