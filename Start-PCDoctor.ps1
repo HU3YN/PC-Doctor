@@ -203,7 +203,10 @@ if ($Check) {
     exit 0
 }
 
-if (-not $NoBrowser) { Start-Process $url }
+if (-not $NoBrowser) {
+    # First start: the setup page fills in the code from after the "#" (never sent to a server).
+    if ($setupCode -match '^[0-9a-f]+$') { Start-Process "$url/#setup-code=$setupCode" } else { Start-Process $url }
+}
 if ($server) {
     Write-Host ''
     Write-Host '  Leave this window open while you use PC Doctor. Close it (or press Ctrl+C) to stop.'

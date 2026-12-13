@@ -11,12 +11,14 @@ import { formatDateTime, formatDuration, formatNumber } from "../format";
 
 function EmptyCompare({ title }: { title: string }) {
   return (
-    <div className="empty">
-      <h2>{title}</h2>
-      <p className="prose">
-        Pick two runs to compare: open a run from the <Link to="/">runs list</Link> and use Compare with... at the
-        top of the page.
-      </p>
+    <div className="page-head">
+      <div>
+        <h1>{title}</h1>
+        <p className="sub">
+          Pick two runs to compare: open a run from the <Link to="/">runs list</Link> and use Compare with... at the
+          top of the page.
+        </p>
+      </div>
     </div>
   );
 }

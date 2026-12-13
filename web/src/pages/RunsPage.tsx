@@ -17,7 +17,8 @@ function GettingStarted() {
       <p className="prose">A run is one PC&apos;s event log, specs and (for a capture) frame times and sensors, packed by the collector.</p>
       <ol className="steps">
         <li>
-          Copy the <code>collector</code> folder to the PC you want to check (a USB stick works).
+          <a href="/api/collector.zip">Download the collector</a> and unzip it on the PC you want to check (a USB stick
+          works).
         </li>
         <li>
           Double-click <code>PCDoctor.cmd</code> and pick a quick health check or a 5-minute capture.

@@ -1,6 +1,6 @@
 // Signing in, and creating the master account the first time.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
@@ -100,7 +100,13 @@ export function SetupPage() {
   const client = useQueryClient();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  // The launcher opens this page with the code after the "#" (never sent to
+  // any server) so it is filled in; it is wiped from the address at once.
+  const [given] = useState(() => /^#setup-code=([0-9a-f]{8,64})$/i.exec(window.location.hash)?.[1] ?? "");
+  const [code, setCode] = useState(given);
+  useEffect(() => {
+    if (given) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, [given]);
   const setup = useMutation({
     mutationFn: () => api.setup({ username, password, setup_code: code }),
     onSuccess: () => client.invalidateQueries(),
@@ -120,14 +126,16 @@ export function SetupPage() {
       <label className="field">
         Setup code
         <span className="hint">
-          Shown in the window that started PC Doctor, and saved in <code>data/setup-code.txt</code>. It
-          proves you are at the master computer.
+          {given
+            ? "Filled in by PC Doctor on this computer. "
+            : "Shown when PC Doctor started: in the message by the clock (right-click its icon for it again) or in the window that started it. It is also in setup-code.txt in PC Doctor's data folder. "}
+          It proves you are at the master computer.
         </span>
-        <input required autoFocus value={code} onChange={(event) => setCode(event.target.value)} />
+        <input required autoFocus={!given} value={code} onChange={(event) => setCode(event.target.value)} />
       </label>
       <label className="field">
         Username
-        <input required autoComplete="username" maxLength={64} value={username} onChange={(event) => setUsername(event.target.value)} />
+        <input required autoFocus={Boolean(given)} autoComplete="username" maxLength={64} value={username} onChange={(event) => setUsername(event.target.value)} />
       </label>
       <label className="field">
         Password

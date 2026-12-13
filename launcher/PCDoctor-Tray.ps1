@@ -214,7 +214,14 @@ function Update-Shortcuts([string]$Root) {
 
 # ---------------------------------------------------------------- tray
 
-function Open-Dashboard { Start-Process $script:url }
+function Open-Dashboard {
+    # Until the master account exists, open the setup page with the code
+    # after the "#": the browser never sends that part anywhere, the page
+    # fills it in and wipes it from the address, and the code is useless
+    # once the account is made.
+    $code = Get-SetupCode
+    if ($code) { Start-Process "$script:url/#setup-code=$code" } else { Start-Process $script:url }
+}
 
 function Show-Balloon([string]$Text, [string]$Kind = 'Info') {
     if ($script:icon -and $script:icon.Visible) {
