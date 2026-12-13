@@ -519,7 +519,7 @@ function Update-Menu {
         $addresses = @()
         if ($lan -and $running) { $addresses = @(Get-LanAddresses) }
         $script:ui.address.Visible = $lan -and $running
-        $script:ui.address.Text = if ($addresses) { "On the other PC or phone, open:  $($addresses -join '   ')" } else { 'No network address found. Is this PC connected?' }
+        $script:ui.address.Text = if ($addresses) { "On the other PC, open  $($addresses -join '   ')  in its browser, download the collector there and run it. Say yes when it asks to send the result: it comes back here and opens on that PC." } else { 'No network address found. Is this PC connected?' }
         $script:ui.copy.Visible = $lan -and $running -and [bool]$addresses
         $public = @()
         if ($lan -and $running) { $public = @(Get-PublicNetworks) }
