@@ -102,9 +102,10 @@ works unchanged.
    time, type the setup code shown by the clock to create your master account.
 
 Python, the dashboard, the collector and photo reading are inside the zip. PC
-Doctor runs in the background with an icon by the clock: click it to open the
-dashboard, right-click to let other PCs and phones in, start with Windows, or
-quit. The first start puts a PC Doctor shortcut on the desktop and in the Start
+Doctor runs in the background; its small PC Doctor window opens the dashboard,
+lets other PCs and phones in (and shows the address to use), starts it with
+Windows, or quits. Closing the window keeps it running; starting PC Doctor
+again brings the window back. The first start puts a PC Doctor shortcut on the desktop and in the Start
 menu. Your data is kept in `%LOCALAPPDATA%\PC Doctor`, so a newer zip unzipped
 elsewhere picks up where the old one left off. `README.txt` in the zip has the
 details; [`launcher/`](launcher/) builds it.

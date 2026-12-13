@@ -656,10 +656,27 @@ jobs:
               "shortcut: $link"
             }
             if (@(& $servers).Count -ne 1) { throw "expected 1 server, found $(@(& $servers).Count)" }
+            # The PC Doctor window: shown on start, hidden (not closed) by its
+            # X button, brought back by starting PC Doctor again.
+            $window = { @(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'PC Doctor' }) }
+            foreach ($i in 1..20) { if ((& $window).Count) { break }; Start-Sleep 1 }
+            if (-not (& $window).Count) { throw 'the PC Doctor window did not appear' }
+            'window shown'
+            Add-Type -Namespace Win -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);'
+            [void][Win.User]::PostMessage((& $window)[0].MainWindowHandle, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero)   # WM_SYSCOMMAND SC_CLOSE, the X button
+            Start-Sleep 3
+            if ((& $window).Count) { throw 'the X button did not hide the window' }
+            if ((Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -ne 'ok') { throw 'closing the window stopped the server' }
+            'X hides the window, the server keeps running'
             Start-Process -FilePath "$bundle\PC Doctor.cmd" -WorkingDirectory $bundle
-            Start-Sleep 15
+            foreach ($i in 1..20) { if ((& $window).Count) { break }; Start-Sleep 1 }
+            if (-not (& $window).Count) { throw 'starting PC Doctor again did not bring the window back' }
+            Start-Sleep 5
             if (@(& $servers).Count -ne 1) { throw "a second start made $(@(& $servers).Count) servers" }
-            'a second start kept one server'
+            'a second start brought the window back and kept one server'
+            $log = Join-Path $homeDir 'launcher.log'
+            if (Test-Path $log) { Get-Content $log }
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'error:' -Quiet)) { throw 'the launcher logged an error' }
           } finally {
             Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|pcdoctor_api' } |
               ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

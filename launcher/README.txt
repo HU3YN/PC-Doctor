@@ -9,28 +9,33 @@ START
   2. Double-click "PC Doctor.cmd".
      Windows may warn that the file came from the internet. Choose Run
      (or More info > Run anyway). The files are not code-signed.
-  3. Your browser opens PC Doctor. The first time, it asks for a setup code:
-     it is shown in a message by the clock (and under the icon's menu).
-     Type it in to create your master account.
+  3. Your browser opens PC Doctor. The first time, the setup code is
+     already filled in: choose a username and password for your account.
+     (If it is not, the PC Doctor window has "Show the setup code".)
 
   After the first start there is a "PC Doctor" shortcut on the desktop and
   in the Start menu.
 
-THE ICON BY THE CLOCK
-  PC Doctor keeps running in the background while the icon is there (it may
-  be under the ^ arrow). Click it to open the dashboard. Right-click for:
+THE PC DOCTOR WINDOW
+  Starting PC Doctor opens a small PC Doctor window with everything in it:
+    - Open PC Doctor                 the dashboard in your browser
+    - Show the setup code            until your account exists
     - Let other PCs and phones in    so other PCs on your network can
                                      download the collector and phones can
                                      send photos. Trusted networks only.
-    - Address for other PCs          the address to type on them
-    - Start with Windows             start in the background at sign-in
-    - Open the data folder / log
+                                     The address to type on them is shown.
+    - Start PC Doctor when I sign in to Windows
+    - Open the data folder / Open the log
     - Quit PC Doctor
+  Closing the window keeps PC Doctor running in the background. Start PC
+  Doctor again (the desktop shortcut) to bring the window back. There is
+  also a PC Doctor icon by the clock with the same menu, but Windows 11
+  often hides new icons (under the ^ arrow, if it shows one).
 
 YOUR DATA
   Runs, photos, the work log and settings are kept in
       %LOCALAPPDATA%\PC Doctor
-  not in this folder. To update: Quit from the icon, unzip the new version,
+  not in this folder. To update: Quit from the PC Doctor window, unzip the new version,
   start it (the shortcuts move to the new copy), then delete the old folder.
   Back up the work log from the dashboard (Work log > Back up) now and then.
 
@@ -39,7 +44,7 @@ YOUR DATA
   for the AI helper. Quit and start PC Doctor again after changing it.
 
 REMOVE
-  Quit from the icon, then delete this folder and the PC Doctor shortcuts
+  Quit from the PC Doctor window, then delete this folder and the PC Doctor shortcuts
   (desktop, Start menu, and shell:startup if you used Start with Windows).
   Delete %LOCALAPPDATA%\PC Doctor too to remove your data.
 

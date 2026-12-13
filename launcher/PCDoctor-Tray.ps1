@@ -1,13 +1,15 @@
 <#
 .SYNOPSIS
-    PC Doctor in the notification area: starts the dashboard server in the
-    background and puts an icon by the clock to open it, let other PCs in,
+    Starts the PC Doctor dashboard server in the background, with a small
+    PC Doctor window (and an icon by the clock) to open it, let other PCs in,
     start with Windows, or quit.
 
 .DESCRIPTION
     Part of the portable dashboard (Build-Portable.ps1). Started by
     "PC Doctor.cmd" or a PC Doctor shortcut through start.pyw, so no console
-    window shows. Expects the bundle layout:
+    window shows. Starting it again while it runs brings its window back.
+    Windows 11 often hides new icons by the clock, so the window, not the
+    icon, is the main way in. Expects the bundle layout:
 
       <bundle>\python\python.exe, pythonw.exe
       <bundle>\tesseract\tesseract.exe        (optional)
@@ -21,8 +23,9 @@
     Started with Windows: do not open the browser.
 
 .PARAMETER Check
-    Start the server, check that it answers, build (but do not show) the tray
-    icon and menu, make the shortcuts in a test folder, stop again. Used by CI.
+    Start the server, check that it answers, build (but do not show) the
+    window, the icon and its menu, make the shortcuts in a test folder, stop
+    again. Used by CI.
 #>
 [CmdletBinding()]
 param(
@@ -46,6 +49,20 @@ $logFile = Join-Path $homeDir 'server.log'
 $pidFile = Join-Path $homeDir 'server.pid'
 $urlFile = Join-Path $homeDir 'server.url'   # where it really runs (the port can move)
 New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+$launcherLog = Join-Path $homeDir 'launcher.log'
+
+# Every request this script makes goes to the server on this PC. Without this,
+# Windows PowerShell can spend seconds looking for a proxy before each one.
+[System.Net.WebRequest]::DefaultWebProxy = $null
+
+function Write-LauncherLog([string]$Text) {
+    try {
+        if ((Test-Path -LiteralPath $launcherLog) -and (Get-Item -LiteralPath $launcherLog).Length -gt 1MB) {
+            Move-Item -LiteralPath $launcherLog -Destination "$launcherLog.old" -Force
+        }
+        Add-Content -LiteralPath $launcherLog -Encoding ASCII -Value "$(Get-Date -Format 's')  $Text"
+    } catch { }
+}
 
 # ---------------------------------------------------------------- settings
 
@@ -169,11 +186,25 @@ function Get-SetupCode {
 }
 
 function Get-LanAddresses {
+    # The address other PCs can reach: the adapter with a default gateway
+    # (the real network) first. Virtual adapters (WSL, Docker, Hyper-V) come
+    # last or not at all: their 172.x addresses are not reachable from a
+    # laptop on the same Wi-Fi.
+    $found = New-Object System.Collections.Generic.List[string]
     try {
-        return @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
-                Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
-                ForEach-Object { "http://$($_.IPAddress):$script:port" })
-    } catch { return @() }
+        Get-NetIPConfiguration -ErrorAction Stop |
+            Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+            ForEach-Object { $_.IPv4Address } |
+            ForEach-Object { if ($_.IPAddress -and -not $found.Contains($_.IPAddress)) { $found.Add($_.IPAddress) } }
+    } catch { }
+    if ($found.Count -eq 0) {
+        try {
+            Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+                Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.InterfaceAlias -notmatch 'vEthernet|WSL|Docker|VirtualBox|VMware|Loopback' } |
+                ForEach-Object { if (-not $found.Contains($_.IPAddress)) { $found.Add($_.IPAddress) } }
+        } catch { }
+    }
+    return @($found | ForEach-Object { "http://${_}:$script:port" })
 }
 
 # ---------------------------------------------------------------- shortcuts
@@ -212,7 +243,16 @@ function Update-Shortcuts([string]$Root) {
     if ($first -and -not $Root) { $script:settings.shortcutsMade = $true; Save-Settings }
 }
 
-# ---------------------------------------------------------------- tray
+# ---------------------------------------------------------------- window and icon
+
+$script:setupNeeded = $false
+$script:quitting = $false
+
+function Invoke-Safely([scriptblock]$Action) {
+    # Every click and tick goes through here: an error is written to
+    # launcher.log instead of vanishing (or stopping the launcher).
+    try { & $Action } catch { Write-LauncherLog "error: $($_.Exception.Message) at $($_.InvocationInfo.PositionMessage)" }
+}
 
 function Open-Dashboard {
     # Until the master account exists, open the setup page with the code
@@ -248,7 +288,7 @@ function Show-SetupCode {
 function Switch-Lan {
     if (-not $script:settings.lan) {
         $answer = [System.Windows.Forms.MessageBox]::Show(
-            "Other PCs and phones on this network will be able to open PC Doctor, download the collector and send photos. Stored runs and the work log still need your sign-in.`n`nIt uses plain HTTP: do this only on a network you trust (home, the shop), never on public Wi-Fi. Windows may ask to allow it through the firewall.`n`nLet them in?",
+            "Other PCs and phones on this network will be able to open PC Doctor, download the collector and send photos. Stored runs and the work log still need your sign-in.`n`nIt uses plain HTTP: do this only on a network you trust (home, the shop), never on public Wi-Fi. If Windows asks, allow it on private networks.`n`nLet them in?",
             'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
         if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
     }
@@ -256,8 +296,8 @@ function Switch-Lan {
     Save-Settings
     Stop-Server
     Start-Server
-    Update-Menu
     Set-Tip 'PC Doctor - restarting'
+    Update-Menu
 }
 
 function Switch-Startup {
@@ -270,27 +310,197 @@ function Switch-Startup {
 function Copy-LanAddress {
     $addresses = Get-LanAddresses
     if (-not $addresses) {
-        [System.Windows.Forms.MessageBox]::Show('No network address was found. Is this PC connected?', 'PC Doctor') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show('No network address was found. Is this PC connected to a network?', 'PC Doctor') | Out-Null
         return
     }
     [System.Windows.Forms.Clipboard]::SetText($addresses[0])
-    [System.Windows.Forms.MessageBox]::Show("Open this on the other PC or phone (copied):`n`n$($addresses -join "`n")", 'PC Doctor') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show("Open this on the other PC or phone (it is copied):`n`n$($addresses -join "`n")`n`nBoth must be on the same network. If it does not open, set this PC's network to Private in Windows Settings > Network.", 'PC Doctor') | Out-Null
+}
+
+function Show-Window {
+    if (-not $script:window) { return }
+    $script:window.Show()
+    $script:window.WindowState = [System.Windows.Forms.FormWindowState]::Normal
+    # Bring it in front even when another program has the focus.
+    $script:window.TopMost = $true
+    $script:window.Activate()
+    $script:window.TopMost = $false
 }
 
 function Exit-Tray {
+    $script:quitting = $true
     $script:timer.Stop()
     Stop-Server
     $script:icon.Visible = $false
     $script:icon.Dispose()
+    if ($script:window) { $script:window.Close(); $script:window.Dispose() }
     [System.Windows.Forms.Application]::Exit()
 }
 
 function Update-Menu {
-    $script:items.lan.Checked = [bool]$script:settings.lan
-    $script:items.address.Visible = [bool]$script:settings.lan
-    $script:items.startup.Checked = Test-Path -LiteralPath (Get-ShortcutPaths).startup
-    $script:items.restart.Visible = ($script:state -eq 'stopped' -or $script:state -eq 'failed')
-    $script:items.open.Enabled = ($script:state -eq 'running')
+    $running = $script:state -eq 'running'
+    $down = $script:state -eq 'stopped' -or $script:state -eq 'failed'
+    $lan = [bool]$script:settings.lan
+    $startup = Test-Path -LiteralPath (Get-ShortcutPaths).startup
+    $script:items.lan.Checked = $lan
+    $script:items.address.Visible = $lan
+    $script:items.startup.Checked = $startup
+    $script:items.restart.Visible = $down
+    $script:items.open.Enabled = $running
+    $script:items.code.Visible = $running -and $script:setupNeeded
+    if ($script:ui) {
+        $script:ui.status.Text = switch ($script:state) {
+            'starting' { 'Starting...' }
+            'running' { "Running at $script:url" }
+            'failed' { 'It did not start. Open the log to see why, then start it again.' }
+            default { 'Stopped. Start it again, or open the log to see why.' }
+        }
+        $script:ui.open.Enabled = $running
+        $script:ui.restart.Visible = $down
+        $script:ui.code.Visible = $running -and $script:setupNeeded
+        $script:ui.lan.Checked = $lan
+        $addresses = @()
+        if ($lan -and $running) { $addresses = @(Get-LanAddresses) }
+        $script:ui.address.Visible = $lan -and $running
+        $script:ui.address.Text = if ($addresses) { "On the other PC or phone, open:  $($addresses -join '   ')" } else { 'No network address found. Is this PC connected?' }
+        $script:ui.copy.Visible = $lan -and $running -and [bool]$addresses
+        $script:ui.startup.Checked = $startup
+    }
+}
+
+function New-Colour([int]$R, [int]$G, [int]$B) { [System.Drawing.Color]::FromArgb($R, $G, $B) }
+
+function New-Button([string]$Text, [bool]$Primary) {
+    $button = New-Object System.Windows.Forms.Button
+    $button.Text = $Text
+    $button.Width = 380
+    $button.Height = 40
+    $button.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+    $button.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $button.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 8)
+    if ($Primary) {
+        $button.BackColor = New-Colour 240 102 31
+        $button.ForeColor = New-Colour 20 10 4
+        $button.FlatAppearance.BorderColor = New-Colour 240 102 31
+        $button.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10.5)
+    } else {
+        $button.BackColor = New-Colour 42 39 35
+        $button.ForeColor = New-Colour 243 236 226
+        $button.FlatAppearance.BorderColor = New-Colour 70 65 59
+    }
+    return $button
+}
+
+function New-Text([string]$Text, [int]$Size, [bool]$Muted) {
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = $Text
+    $label.AutoSize = $true
+    $label.MaximumSize = New-Object System.Drawing.Size(380, 0)
+    $label.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 10)
+    if ($Size) { $label.Font = New-Object System.Drawing.Font('Segoe UI', $Size) }
+    if ($Muted) { $label.ForeColor = New-Colour 155 145 135 }
+    return $label
+}
+
+function New-Check([string]$Text) {
+    $box = New-Object System.Windows.Forms.CheckBox
+    $box.Text = $Text
+    $box.AutoSize = $true
+    $box.MaximumSize = New-Object System.Drawing.Size(380, 0)
+    # The launcher sets the tick itself, after asking or failing.
+    $box.AutoCheck = $false
+    $box.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 6)
+    $box.Cursor = [System.Windows.Forms.Cursors]::Hand
+    return $box
+}
+
+function New-Link([string]$Text) {
+    $link = New-Object System.Windows.Forms.LinkLabel
+    $link.Text = $Text
+    $link.AutoSize = $true
+    $link.LinkColor = New-Colour 255 141 82
+    $link.ActiveLinkColor = New-Colour 255 141 82
+    $link.Margin = New-Object System.Windows.Forms.Padding(0, 0, 18, 0)
+    return $link
+}
+
+function Open-Logs {
+    foreach ($file in @($logFile, $launcherLog)) {
+        if (Test-Path -LiteralPath $file) { Start-Process notepad.exe -ArgumentList "`"$file`"" }
+    }
+}
+
+function New-Window {
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'PC Doctor'
+    $form.Icon = New-Object System.Drawing.Icon $iconFile
+    $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedSingle
+    $form.MaximizeBox = $false
+    $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $form.AutoSize = $true
+    $form.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $form.BackColor = New-Colour 21 19 17
+    $form.ForeColor = New-Colour 243 236 226
+
+    $panel = New-Object System.Windows.Forms.FlowLayoutPanel
+    $panel.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown
+    $panel.WrapContents = $false
+    $panel.AutoSize = $true
+    $panel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $panel.Padding = New-Object System.Windows.Forms.Padding(24, 20, 24, 16)
+
+    $ui = @{}
+    $title = New-Text 'PC Doctor' 15 $false
+    $title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 15)
+    $title.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 2)
+    $ui.status = New-Text 'Starting...' 0 $true
+    $ui.status.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 16)
+    $ui.open = New-Button 'Open PC Doctor' $true
+    $ui.open.add_Click({ Invoke-Safely { Open-Dashboard } })
+    $ui.code = New-Button 'Show the setup code' $false
+    $ui.code.add_Click({ Invoke-Safely { Show-SetupCode } })
+    $ui.restart = New-Button 'Start it again' $false
+    $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
+    $ui.lan = New-Check 'Let other PCs and phones on this network in'
+    $ui.lan.add_Click({ Invoke-Safely { Switch-Lan } })
+    $ui.address = New-Text '' 0 $false
+    $ui.address.Margin = New-Object System.Windows.Forms.Padding(22, 0, 0, 4)
+    $ui.copy = New-Button 'Copy the address' $false
+    $ui.copy.Width = 358
+    $ui.copy.Margin = New-Object System.Windows.Forms.Padding(22, 0, 0, 8)
+    $ui.copy.add_Click({ Invoke-Safely { Copy-LanAddress } })
+    $ui.startup = New-Check 'Start PC Doctor when I sign in to Windows'
+    $ui.startup.add_Click({ Invoke-Safely { Switch-Startup } })
+
+    $links = New-Object System.Windows.Forms.FlowLayoutPanel
+    $links.AutoSize = $true
+    $links.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 10)
+    $folderLink = New-Link 'Open the data folder'
+    $folderLink.add_LinkClicked({ Invoke-Safely { Start-Process explorer.exe -ArgumentList "`"$homeDir`"" } })
+    $logLink = New-Link 'Open the log'
+    $logLink.add_LinkClicked({ Invoke-Safely { Open-Logs } })
+    $links.Controls.Add($folderLink)
+    $links.Controls.Add($logLink)
+    $ui.quit = New-Button 'Quit PC Doctor' $false
+    $ui.quit.add_Click({ Invoke-Safely { Exit-Tray } })
+    $hint = New-Text 'Closing this window keeps PC Doctor running. Start PC Doctor again (the desktop shortcut) to bring it back, or Quit to stop it.' 9 $true
+    $hint.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
+
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.code, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint)) {
+        $panel.Controls.Add($control)
+    }
+    $form.Controls.Add($panel)
+    # Closing the window hides it; only Quit (or Windows shutting down)
+    # stops PC Doctor.
+    $form.add_FormClosing({
+            if (-not $script:quitting -and $_.CloseReason -ne [System.Windows.Forms.CloseReason]::WindowsShutDown) {
+                $_.Cancel = $true
+                $script:window.Hide()
+            }
+        })
+    $script:ui = $ui
+    $script:window = $form
 }
 
 function New-Tray {
@@ -306,66 +516,80 @@ function New-Tray {
     $script:items = @{}
     $script:items.open = $menu.Items.Add('Open PC Doctor')
     $script:items.open.Font = New-Object System.Drawing.Font ($script:items.open.Font, [System.Drawing.FontStyle]::Bold)
-    $script:items.open.add_Click({ Open-Dashboard })
+    $script:items.open.add_Click({ Invoke-Safely { Open-Dashboard } })
+    $script:items.window = $menu.Items.Add('PC Doctor window')
+    $script:items.window.add_Click({ Invoke-Safely { Show-Window } })
     $script:items.code = $menu.Items.Add('Show the setup code')
-    $script:items.code.Visible = $false
-    $script:items.code.add_Click({ Show-SetupCode })
+    $script:items.code.add_Click({ Invoke-Safely { Show-SetupCode } })
     $script:items.restart = $menu.Items.Add('Start the server again')
-    $script:items.restart.add_Click({ Start-Server; Update-Menu; Set-Tip 'PC Doctor - starting' })
+    $script:items.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
     [void]$menu.Items.Add('-')
     $script:items.lan = $menu.Items.Add('Let other PCs and phones in')
-    $script:items.lan.add_Click({ Switch-Lan })
+    $script:items.lan.add_Click({ Invoke-Safely { Switch-Lan } })
     $script:items.address = $menu.Items.Add('Address for other PCs...')
-    $script:items.address.add_Click({ Copy-LanAddress })
+    $script:items.address.add_Click({ Invoke-Safely { Copy-LanAddress } })
     $script:items.startup = $menu.Items.Add('Start with Windows')
-    $script:items.startup.add_Click({ Switch-Startup })
+    $script:items.startup.add_Click({ Invoke-Safely { Switch-Startup } })
     [void]$menu.Items.Add('-')
     $folder = $menu.Items.Add('Open the data folder')
-    $folder.add_Click({ Start-Process explorer.exe -ArgumentList "`"$homeDir`"" })
-    $log = $menu.Items.Add('Open the log')
-    $log.add_Click({ if (Test-Path -LiteralPath $logFile) { Start-Process notepad.exe -ArgumentList "`"$logFile`"" } })
+    $folder.add_Click({ Invoke-Safely { Start-Process explorer.exe -ArgumentList "`"$homeDir`"" } })
     [void]$menu.Items.Add('-')
     $quit = $menu.Items.Add('Quit PC Doctor')
-    $quit.add_Click({ Exit-Tray })
+    $quit.add_Click({ Invoke-Safely { Exit-Tray } })
     $script:icon.ContextMenuStrip = $menu
+    # A click on the icon shows the window.
     $script:icon.add_MouseClick({
-            if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left -and $script:state -eq 'running') { Open-Dashboard }
+            if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Invoke-Safely { Show-Window } }
         })
 
-    # Watch the server once a second without blocking the menu.
+    New-Window
+
+    # Watch the server (and a second start asking for the window) once a
+    # second, without blocking the window.
     $script:timer = New-Object System.Windows.Forms.Timer
     $script:timer.Interval = 1000
-    $script:timer.add_Tick({ Watch-Server })
+    $script:timer.add_Tick({ Invoke-Safely { Watch-Server } })
     Update-Menu
 }
 
 function Watch-Server {
+    $script:ticks++
+    if ($script:showEvent -and $script:showEvent.WaitOne(0)) {
+        # PC Doctor was started again: bring the window back and open it.
+        Show-Window
+        if ($script:state -eq 'running') { Open-Dashboard }
+    }
     if ($script:state -eq 'starting') {
         if (Test-Health) {
             $script:state = 'running'
+            Write-LauncherLog "server running at $script:url"
             Set-Tip "PC Doctor - $script:url"
             $code = Get-SetupCode
-            $script:items.code.Visible = [bool]$code
-            if ($code) { Show-Balloon "First start: your setup code is $code. Right-click this icon for it again." }
-            elseif ($script:settings.lan) { Show-Balloon "Running. Other PCs on this network can open it (right-click for the address)." }
+            $script:setupNeeded = [bool]$code
+            if ($code) { Show-Balloon 'First start: the browser opens with your setup code filled in.' }
             if (-not $Background -and -not $script:openedOnce) { Open-Dashboard }
             $script:openedOnce = $true
             Update-Menu
         } elseif ($script:server.HasExited -or ((Get-Date) - $script:startedAt).TotalSeconds -gt 120) {
+            Write-LauncherLog "server did not start (exited: $($script:server.HasExited)); last check: $script:healthError"
             Stop-Server
             $script:state = 'failed'
             Set-Tip 'PC Doctor - did not start'
-            Show-Balloon 'PC Doctor did not start. Right-click > Open the log to see why.' 'Error'
+            Show-Balloon 'PC Doctor did not start. Open the PC Doctor window > Open the log to see why.' 'Error'
             Update-Menu
+            Show-Window
         }
     } elseif ($script:state -eq 'running' -and $script:server.HasExited) {
+        Write-LauncherLog 'server stopped by itself'
         $script:state = 'stopped'
         Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
         Set-Tip 'PC Doctor - stopped'
-        Show-Balloon 'The PC Doctor server stopped. Right-click > Start the server again, or Open the log.' 'Warning'
+        Show-Balloon 'The PC Doctor server stopped. Open the PC Doctor window to start it again.' 'Warning'
         Update-Menu
-    } elseif ($script:state -eq 'running' -and $script:items.code.Visible -and -not (Get-SetupCode)) {
-        $script:items.code.Visible = $false   # the master account was just created
+        Show-Window
+    } elseif ($script:state -eq 'running' -and $script:setupNeeded -and ($script:ticks % 3 -eq 0) -and -not (Get-SetupCode)) {
+        $script:setupNeeded = $false   # the master account was just created
+        Update-Menu
     }
 }
 
@@ -401,7 +625,10 @@ if ($Check) {
         New-Tray
         $script:state = 'running'
         Update-Menu
-        if ($script:items.Count -lt 6) { $failures.Add('the tray menu was not built') }
+        if ($script:items.Count -lt 7) { $failures.Add('the tray menu was not built') }
+        if (-not $script:window -or $script:ui.Count -lt 8) { $failures.Add('the PC Doctor window was not built') }
+        if (-not $script:ui.open.Enabled -or $script:ui.status.Text -notmatch '^Running at http://localhost:\d+$') { $failures.Add("the window says '$($script:ui.status.Text)'") }
+        Write-Host "window: $($script:ui.status.Text); LAN addresses: $((Get-LanAddresses) -join ', ')"
         $linkRoot = Join-Path $homeDir 'shortcut-check'
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null
         Update-Shortcuts $linkRoot
@@ -409,6 +636,8 @@ if ($Check) {
         if ($link.TargetPath -ne $pythonw -or -not $link.Arguments.Contains('start.pyw')) { $failures.Add("the desktop shortcut points at '$($link.TargetPath) $($link.Arguments)'") }
         $script:timer.Dispose()
         $script:icon.Dispose()
+        $script:quitting = $true
+        $script:window.Dispose()
     } finally {
         $serverId = $script:server.Id
         Stop-Server
@@ -421,25 +650,28 @@ if ($Check) {
 
 # ---------------------------------------------------------------- run
 
-# One launcher per user. A second start just opens the dashboard.
+# One launcher per user. Starting PC Doctor again while it runs brings its
+# window back (and opens the dashboard) instead of starting a second one.
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\PCDoctorTray', [ref]$created)
+$script:showEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\PCDoctorShow')
 if (-not $created) {
-    $running = "http://localhost:$($script:settings.port)"
-    if (Test-Path -LiteralPath $urlFile) { $running = (Get-Content -LiteralPath $urlFile -Raw).Trim() }
-    if (-not $Background -and $running -match '^http://localhost:\d+$') { Start-Process $running }
+    if (-not $Background) { [void]$script:showEvent.Set() }
     exit 0
 }
+Write-LauncherLog "launcher started from $bundle"
 try {
     New-Tray
-    try { Update-Shortcuts '' } catch { }
+    try { Update-Shortcuts '' } catch { Write-LauncherLog "shortcuts: $($_.Exception.Message)" }
     Start-Server
     $script:icon.Visible = $true
+    if (-not $Background) { Show-Window }
     $script:timer.Start()
     [System.Windows.Forms.Application]::Run()
 } catch {
+    Write-LauncherLog "could not start: $($_.Exception.Message) at $($_.InvocationInfo.PositionMessage)"
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show("PC Doctor could not start:`n`n$($_.Exception.Message)", 'PC Doctor') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show("PC Doctor could not start:`n`n$($_.Exception.Message)`n`nDetails are in $launcherLog", 'PC Doctor') | Out-Null
 } finally {
     Stop-Server
     $mutex.ReleaseMutex()
