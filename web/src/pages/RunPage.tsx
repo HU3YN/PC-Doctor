@@ -14,6 +14,7 @@ import { deleteLater } from "../components/Undo";
 import { StartHere } from "../components/StartHere";
 import { stepsPerFinding, type StepsToShow } from "../steps";
 import { earlierCheck, rememberCheck } from "../myChecks";
+import { termsIn } from "../glossary";
 import { UploadZone } from "../components/UploadZone";
 
 function FindingRow({
@@ -450,6 +451,37 @@ function usePrintOpensDetails() {
   }, []);
 }
 
+/** The technical words this result uses, each with a plain meaning. */
+function WordsOnThisPage({ run }: { run: RunDetail }) {
+  const texts = run.findings.flatMap((finding) => [finding.title, finding.summary, ...finding.next_checks]);
+  // The key readings show these labels without a finding behind them.
+  if (run.frame_stats) texts.push("1% low FPS, frame-time spikes, hitches");
+  if (run.sensor_stats.gpu_vram_used_pct) texts.push("video memory");
+  if (run.sensor_stats.gpu_hotspot_c) texts.push("hot spot");
+  const terms = termsIn(texts);
+  if (terms.length === 0) return null;
+  return (
+    <section className="section" aria-labelledby="words">
+      <details>
+        <summary>
+          <h2 id="words" className="inline-h2">
+            Words on this page
+          </h2>{" "}
+          <span className="muted">({terms.length})</span>
+        </summary>
+        <dl className="words">
+          {terms.map((entry) => (
+            <div key={entry.term}>
+              <dt>{entry.term}</dt>
+              <dd>{entry.meaning}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+    </section>
+  );
+}
+
 /** For a guest's private link: run the check again after a fix, and compare
  *  with the check made before it in this browser. */
 function CheckAgain({ shareKey, at }: { shareKey: string; at: string }) {
@@ -719,6 +751,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       )}
 
       <Findings id="notes" title="Worth knowing" aside="not faults" findings={notes} categories={categories} />
+
+      <WordsOnThisPage run={data} />
 
       {shared && <CheckAgain shareKey={key} at={data.captured_at ?? data.created_at} />}
 
