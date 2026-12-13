@@ -54,7 +54,7 @@ export function GuestHome() {
           <h2>What it never reads</h2>
           <p>Names, serial numbers, files, network addresses or Wi-Fi names.</p>
           <h2>Who sees the result</h2>
-          <p>Only you, through its link.</p>
+          <p>You, through its private link, and the person who runs this PC Doctor. Nobody else.</p>
           <p className="muted small">
             PC will not start at all? See the <Link to="/wont-start">no-boot checklist</Link>.
           </p>

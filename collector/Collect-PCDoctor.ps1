@@ -115,6 +115,8 @@ function Add-Warning {
 $interactive = (-not $NonInteractive) -and [Environment]::UserInteractive
 $version = Get-PCDoctorCollectorVersion
 $isAdmin = Test-PCDoctorAdmin
+# Windows on ARM: the bundled temperature driver and PresentMon are x64 builds.
+$onArm = ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') -or ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64')
 # As administrator, the programs this starts search only Windows' own and
 # Program Files folders for missing DLLs, never the user's PATH folders.
 # Restored before the script ends, for a window it was typed in.
@@ -280,8 +282,9 @@ if ($Mode -eq 'Capture') {
         $noTemperatureReason = $null
         if ($NoTemperatureDriver) { $noTemperatureReason = 'it was switched off (-NoTemperatureDriver)' }
         elseif (-not ($tempTools -or $canFetch)) { $noTemperatureReason = 'the temperature driver files are not in this folder (use the collector download from a release or a PC Doctor server)' }
+        elseif ($onArm) { $noTemperatureReason = 'the temperature driver is for x64 PCs; this PC has an ARM processor' }
         elseif (-not $isAdmin) { $noTemperatureReason = 'reading it needs administrator rights: start PCDoctor.cmd and allow them' }
-        if (($tempTools -or $canFetch) -and $isAdmin) {
+        if (($tempTools -or $canFetch) -and $isAdmin -and -not $onArm) {
             $already = Test-PCDoctorPawnIOInstalled
             $temperatureDriver = [ordered]@{
                 name = 'PawnIO'; version = $(if ($tempTools) { $tempTools.Version }); already_installed = $already
@@ -299,7 +302,7 @@ if ($Mode -eq 'Capture') {
                     Write-Host '  hardware-monitoring driver (PawnIO, signed through Microsoft) for this capture' -ForegroundColor Cyan
                     Write-Host '  and remove it when the capture ends. Close games with anti-cheat first.' -ForegroundColor Cyan
                     $answer = Read-PCDoctorAnswer -Prompt '  Install it for this capture? [y/N]'
-                    $useDriver = ([string]$answer).Trim() -match '^(y|yes)$'
+                    $useDriver = ([string]$answer).Trim() -match '^(y|yes|j|ja|o|oui|s|si|sim)$'
                     $log.Add('Temperature driver question: answered ' + $(if ($useDriver) { 'yes' } elseif (([string]$answer).Trim()) { 'no' } else { 'with Enter only (no)' }))
                     if (-not $useDriver) { $noTemperatureReason = 'the temperature driver was not allowed' }
                 } else {
@@ -315,7 +318,7 @@ if ($Mode -eq 'Capture') {
                 } elseif ($interactive) {
                     $temperatureDriver.asked = $true
                     $answer = Read-PCDoctorAnswer -Prompt '  PawnIO is already installed. Download the files PC Doctor needs to read CPU temperature through it (about 5 MB, every file checked)? [y/N]'
-                    $useDriver = ([string]$answer).Trim() -match '^(y|yes)$'
+                    $useDriver = ([string]$answer).Trim() -match '^(y|yes|j|ja|o|oui|s|si|sim)$'
                     if (-not $useDriver) { $noTemperatureReason = 'the reader files were not downloaded' }
                 } else {
                     $useDriver = $false

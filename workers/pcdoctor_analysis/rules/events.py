@@ -511,7 +511,9 @@ def gpu_driver_timeout(run: RunData, t: Thresholds) -> list[Finding] | None:
     ]
 
 
-_DISK_NUMBER = re.compile(r"\bDisk (\d+)\b")
+# "Disk 1" in English messages (id 153); the device path "\Device\Harddisk1\DR1"
+# (ids 7, 51 and others) is the same in every Windows language.
+_DISK_NUMBER = re.compile(r"\bDisk (\d+)\b|\\Harddisk(\d+)\\", re.IGNORECASE)
 INCIDENT_MINUTES = 30
 
 
@@ -592,7 +594,13 @@ def _disk_bus_kinds(run: RunData) -> dict[int, tuple[str, str]]:
 
 
 def _disk_numbers(events: list[dict[str, Any]]) -> list[int]:
-    return sorted({int(n) for e in events for n in _DISK_NUMBER.findall(str(e.get("message", "")))})
+    return sorted(
+        {
+            int(english or path)
+            for e in events
+            for english, path in _DISK_NUMBER.findall(str(e.get("message", "")))
+        }
+    )
 
 
 def _usb_disk_events(run: RunData, events: list[dict[str, Any]]) -> list[dict[str, Any]]:

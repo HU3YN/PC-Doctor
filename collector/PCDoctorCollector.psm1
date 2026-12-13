@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.6'
+$script:CollectorVersion = '1.0.7'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -804,7 +804,7 @@ function Get-PCDoctorDisks {
     $disks = @()
     try { $disks = @(Get-PhysicalDisk -ErrorAction Stop) }
     catch { $warnings.Add("Could not list physical disks: $($_.Exception.Message)") }
-    $reliabilityFailed = $false
+    $reliabilityFailed = New-Object System.Collections.Generic.List[string]
     foreach ($disk in $disks) {
         $reliability = $null
         try {
@@ -822,11 +822,17 @@ function Get-PCDoctorDisks {
                     start_stop_cycles        = Get-PCDoctorNumberOrNull $counter.StartStopCycleCount
                 }
             }
-        } catch { $reliabilityFailed = $true }
+        } catch { $reliabilityFailed.Add([string]$disk.FriendlyName) }
         $physical += ConvertTo-PCDoctorPhysicalDisk -Disk $disk -Reliability $reliability
     }
-    if ($reliabilityFailed) {
-        $warnings.Add('Disk wear, temperature and error counters could not be read (this needs administrator rights).')
+    if ($reliabilityFailed.Count -gt 0) {
+        if (-not (Test-PCDoctorAdmin)) {
+            $warnings.Add('Disk wear, temperature and error counters could not be read (this needs administrator rights).')
+        } else {
+            # As administrator, a drive behind a USB adapter, a RAID or Intel RST
+            # (VMD) controller often does not pass these counters on.
+            $warnings.Add("Disk wear, temperature and error counters could not be read for $($reliabilityFailed.Count) of $($disks.Count) drive(s) (common for USB drives and drives behind RAID or Intel RST controllers).")
+        }
     }
 
     $volumes = @()
@@ -1786,6 +1792,10 @@ function Copy-PCDoctorVerified {
         Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue
         throw "$Name does not carry a valid signature from $Publisher"
     }
+    # A zip unzipped by Explorer marks every file as downloaded, and the copy
+    # keeps that mark; .NET can then refuse to load the DLLs. The copy has
+    # just been checked against its pin, so the mark can go.
+    Unblock-File -LiteralPath $copy -ErrorAction SilentlyContinue
     return $copy
 }
 

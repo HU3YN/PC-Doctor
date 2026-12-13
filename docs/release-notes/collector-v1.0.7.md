@@ -1,0 +1,26 @@
+# Collector v1.0.7 - release notes
+
+The release workflow appends this file, below the line, to the notes it
+writes (SHA-256, verify command, bundled tools).
+
+---
+
+## What changed since 1.0.6
+
+Fixes from a review of how the collector behaves on PCs other than the
+owner's (2026-12-13). Nothing new is collected.
+
+- CPU temperature from the release zip: unzipping with Explorer marks every
+  file as downloaded, and the copies the collector makes for the temperature
+  driver kept that mark, so Windows could refuse to load the
+  LibreHardwareMonitor libraries. The marks are now removed from those copies
+  after their SHA-256 has been checked against the pins.
+- The note "disk counters need administrator rights" was shown even to an
+  administrator when one drive (a USB drive, or one behind RAID or Intel RST)
+  did not pass its counters on. It now says that only when the collector is
+  not an administrator; otherwise it says how many drives could not be read
+  and why that is common.
+- Windows on ARM: the temperature driver is an x64 driver, so it is no longer
+  offered there (the run says why).
+- The temperature-driver question also takes "j", "ja", "o", "oui", "s", "si"
+  and "sim" as yes.

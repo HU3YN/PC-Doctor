@@ -1217,3 +1217,18 @@ def test_windows_10_past_end_of_support():
         system.windows_10_end_of_support(run_with("Microsoft Windows 10 Enterprise LTSC"), T) == []
     )
     assert system.windows_10_end_of_support(make_run(specs={}), T) is None
+
+
+def test_disk_numbers_come_from_english_text_and_from_the_device_path():
+    from pcdoctor_analysis.rules.events import _DISK_NUMBER
+
+    def numbers(message):
+        return [int(a or b) for a, b in _DISK_NUMBER.findall(message)]
+
+    assert numbers(
+        "The IO operation at logical block address 0x1 for Disk 2 (PDO name: x) was retried."
+    ) == [2]
+    # Ids 7 and 51 name the drive by its device path, in every Windows language.
+    assert numbers("The device, \\Device\\Harddisk1\\DR1, has a bad block.") == [1]
+    assert numbers("Das Gerät \\Device\\Harddisk3\\DR3 hat einen fehlerhaften Block.") == [3]
+    assert numbers("no drive named here") == []
