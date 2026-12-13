@@ -210,6 +210,17 @@ function Get-LanAddresses {
     return @($found | ForEach-Object { "http://${_}:$script:port" })
 }
 
+function Get-PublicNetworks {
+    # Names of the connected networks Windows treats as public. On those,
+    # Windows Firewall keeps other PCs out even after "allow on private
+    # networks", so letting them in silently does nothing.
+    try {
+        return @(Get-NetConnectionProfile -ErrorAction Stop |
+            Where-Object { "$($_.NetworkCategory)" -eq 'Public' -and "$($_.IPv4Connectivity)" -in @('Subnet', 'LocalNetwork', 'Internet') } |
+            ForEach-Object { [string]$_.Name })
+    } catch { return @() }
+}
+
 # ---------------------------------------------------------------- shortcuts
 
 function Set-Shortcut([string]$Path, [string]$Arguments) {
@@ -510,6 +521,12 @@ function Update-Menu {
         $script:ui.address.Visible = $lan -and $running
         $script:ui.address.Text = if ($addresses) { "On the other PC or phone, open:  $($addresses -join '   ')" } else { 'No network address found. Is this PC connected?' }
         $script:ui.copy.Visible = $lan -and $running -and [bool]$addresses
+        $public = @()
+        if ($lan -and $running) { $public = @(Get-PublicNetworks) }
+        $script:ui.lanWarn.Visible = [bool]$public
+        if ($public) {
+            $script:ui.lanWarn.Text = "Windows treats the network `"$($public[0])`" as public, so it keeps other PCs out. If it is your home or shop network: open Settings > Network & internet, then Wi-Fi or Ethernet, then this network's properties, and set Network profile type to Private network."
+        }
         $script:ui.startup.Checked = $startup
     }
 }
@@ -646,6 +663,11 @@ function New-Window {
     $ui.copy.Width = Px 358
     $ui.copy.Margin = (New-Pad 22 0 0 8)
     $ui.copy.add_Click({ Invoke-Safely { Copy-LanAddress } })
+    $ui.lanWarn = New-Text '' 9 $false
+    $ui.lanWarn.ForeColor = New-Colour 255 196 92
+    $ui.lanWarn.MaximumSize = New-Object System.Drawing.Size((Px 358), 0)
+    $ui.lanWarn.Margin = (New-Pad 22 0 0 8)
+    $ui.lanWarn.Visible = $false
     $ui.startup = New-Check 'Start PC Doctor when I sign in to Windows'
     $ui.startup.add_Click({ Invoke-Safely { Switch-Startup } })
 
@@ -668,7 +690,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.checkNote, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.checkNote, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -808,7 +830,13 @@ if ($Check) {
         if ($script:items.Count -lt 6) { $failures.Add('the tray menu was not built') }
         if (-not $script:window -or $script:ui.Count -lt 7) { $failures.Add('the PC Doctor window was not built') }
         if (-not $script:ui.open.Enabled -or $script:ui.status.Text -notmatch '^Running at http://localhost:\d+$') { $failures.Add("the window says '$($script:ui.status.Text)'") }
-        Write-Host "window: $($script:ui.status.Text); LAN addresses: $((Get-LanAddresses) -join ', ')"
+        Write-Host "window: $($script:ui.status.Text); LAN addresses: $((Get-LanAddresses) -join ', '); public networks: $((Get-PublicNetworks) -join ', ')"
+        # The "let other PCs in" lines, without saving the setting.
+        $script:settings.lan = $true
+        Update-Menu
+        Write-Host "with other PCs let in: '$($script:ui.address.Text)'; warning: '$($script:ui.lanWarn.Text)'"
+        $script:settings.lan = $false
+        Update-Menu
         # "Check this PC", end to end: the bundled collector runs (no
         # elevation prompt in CI), its zip is picked up and uploaded, and a
         # diagnosis comes back.
