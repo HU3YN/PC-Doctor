@@ -316,10 +316,11 @@ modes are gone on this capture, nothing more.
   generator, but they were in view, the 180 FPS one among them, when the
   one-burst rule (part of the model's whole-run call) was chosen. The 165 FPS
   one is the smooth capped capture the capped-blip change needed.
-- **GPU not tested.** The build machine has no GPU. The CUDA paths in
-  `benchmark.py` (PyTorch `cuda`, ONNX Runtime `CUDAExecutionProvider`) have
-  never run. `Run-Benchmark.ps1` installs PyTorch from the CUDA 12.8 index,
-  assumed to be what an RTX 50-series card needs; not yet tried on one.
+- **GPU tested on one card.** On the owner's RTX 5080 (2026-12-13,
+  docs/results.md) both CUDA paths ran with `Run-Benchmark.ps1`: PyTorch
+  2.11.0+cu128 and ONNX Runtime 1.32.0 with `onnxruntime-gpu[cuda,cudnn]`.
+  The first run, without those libraries, showed ONNX Runtime falling back
+  to the CPU, which the benchmark caught. No other GPU tried.
 - Timings on a real desktop or laptop have not been measured.
 - Windows and macOS: `benchmark.py` has code to read CPU and RAM details there,
   but it has only run on Linux.

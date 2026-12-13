@@ -601,6 +601,34 @@ faster (0.419 against 1.802 ms). The ONNX CUDA row needs a second run with
 the CUDA libraries loaded (`onnxruntime-gpu[cuda,cudnn]`, benchmark.py
 since 2026-12-13).
 
+**Second run, all six engines (2026-12-13, 13:12).** Same PC and software,
+after the harness installed `onnxruntime-gpu[cuda,cudnn]` and benchmark.py
+loaded the CUDA libraries with `preload_dlls(directory="")` (recorded in the
+report). ONNX Runtime ran on the GPU. Median ms per call, p95 in brackets:
+
+| Engine | Device | Threads | Batch 1 | Batch 8 | Batch 64 | Batch 256 |
+|---|---|---|---|---|---|---|
+| PyTorch | CPU | 1 | 0.176 (0.238) | 0.876 (1.024) | 6.040 (6.427) | 23.3 (24.2) |
+| PyTorch | CPU | 16 | 0.192 (0.473) | 0.745 (1.040) | 3.184 (3.728) | 5.317 (6.441) |
+| PyTorch | CUDA (RTX 5080) | 1 | 0.346 (0.482) | 0.345 (0.503) | 0.406 (0.514) | 0.415 (0.587) |
+| ONNX Runtime | CPU | 1 | 0.058 (0.060) | 0.371 (0.479) | 3.600 (3.757) | 14.3 (14.7) |
+| ONNX Runtime | CPU | 16 | 0.048 (0.091) | 0.135 (0.302) | 0.512 (1.158) | 1.972 (5.987) |
+| ONNX Runtime | CUDA (RTX 5080) | 1 | 0.244 (0.417) | 0.246 (0.382) | 0.334 (0.524) | 0.404 (0.506) |
+
+- **One window at a time (batch 1), the way PC Doctor would use it:** ONNX
+  Runtime on the CPU is fastest, 0.048 ms; on the GPU it takes 0.244 ms
+  (about 5 times longer) and PyTorch on the GPU 0.346 ms. The GPU's fixed
+  cost per call outweighs the work for an 8,049-parameter model.
+- **On the GPU,** ONNX Runtime beats PyTorch up to batch 64 (0.244 against
+  0.346 ms at batch 1, 0.334 against 0.406 at 64); at 256 they are level
+  (0.404 and 0.415).
+- **Big batches:** at 256 the GPU (about 0.41 ms either engine) is about 5
+  times faster than ONNX Runtime on 16 CPU threads (1.972 ms).
+- **Repeatability:** the rows timed in both runs agree within about 10%
+  (e.g. PyTorch CUDA batch 256 0.419 and 0.415 ms; ONNX Runtime CPU 16
+  threads batch 256 1.802 and 1.972 ms, whose p95 of 5.99 ms shows it is the
+  noisiest cell).
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this
@@ -612,7 +640,7 @@ project's code, not real-world accuracy.
 | Upload service memory for a zip bomb | Checking a 298 KB zip that unpacks to 300 MB allocated 775 MB before the fix and 1 MB after | `TestZipBombIsNotHeldInMemoryUnpacked`, cloud build container, 2026-11-14 |
 | Photo reading time on a busy machine | About 40 s per photo before running Tesseract single-threaded, about 0.2 s after (one 1280x720 test image, 3 tries each) | Cloud build container, 4 CPUs at load ~13 from other jobs, 2026-11-14. Not a benchmark: it shows the thread setting mattered |
 | Fault types detected | 37 (was 32 at rules 2026.11.7) | rules version 2026.12.10, `pcdoctor-analyze rules`, 2026-12-13 |
-| Frame-time model, time per call on the owner's PC | Batch 1: ONNX Runtime CPU 0.048 ms (16 threads), PyTorch RTX 5080 0.356 ms; batch 256: PyTorch RTX 5080 0.419 ms, ONNX Runtime CPU 1.802 ms | Ryzen 7 9800X3D + RTX 5080, 200 calls per cell, 2026-12-13; table under "Model speed on the owner's PC" |
+| Frame-time model, time per call on the owner's PC | Batch 1: ONNX Runtime CPU 0.048 ms (16 threads), ONNX Runtime RTX 5080 0.244 ms, PyTorch RTX 5080 0.346 ms; batch 256: ONNX Runtime RTX 5080 0.404 ms, PyTorch RTX 5080 0.415 ms, ONNX Runtime CPU 1.972 ms (second run) | Ryzen 7 9800X3D + RTX 5080, 200 calls per cell, 2026-12-13; table under "Model speed on the owner's PC" |
 
 ## Plumbing checks - not results
 
