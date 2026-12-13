@@ -4,11 +4,15 @@
 // before running a script from a stranger.
 import { Link } from "react-router-dom";
 
+import { Icon } from "../components/Bits";
+import { CopyLink } from "../components/CopyLink";
 import { UploadZone } from "../components/UploadZone";
+import { onWindows } from "../platform";
 import { sendsBack } from "../sendsBack";
 
 export function GuestHome() {
   const automatic = sendsBack(window.location.hostname);
+  const windows = onWindows();
   return (
     <div className="stack-24">
       <div className="page-head">
@@ -17,6 +21,23 @@ export function GuestHome() {
           <p className="sub">Find out what is wrong with a Windows PC. No account needed.</p>
         </div>
       </div>
+      {!windows && (
+        <div className="notice">
+          <Icon name="info" />
+          <span className="grow">
+            The collector runs on Windows, so open this page on the PC you want to check
+            {automatic ? (
+              <>
+                : <code>{window.location.origin}</code>
+              </>
+            ) : null}
+            . If that PC will not start, <Link to="/wont-start">Won&apos;t start</Link> works from this device: pick what you
+            see and get a checklist. A code from a blue screen can go into{" "}
+            <Link to="/lookup">Look up a stop code</Link>.
+          </span>
+          {automatic && <CopyLink url={`${window.location.origin}/`} />}
+        </div>
+      )}
       <div className="two-col">
         <ol className="steps-big">
           <li>
