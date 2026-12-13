@@ -28,9 +28,21 @@ set "PCDOCTOR_PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if %errorlevel%==0 goto run
 if "%PCDOCTOR_NO_ELEVATE%"=="1" goto run
 
+rem The administrator window cannot see a mapped network drive (Windows keeps
+rem those per sign-in), so from one it would not find its own files.
+set "PCDOCTOR_SELF=%~f0"
+"%PCDOCTOR_PS%" -NoProfile -Command "$p = [string]$env:PCDOCTOR_SELF; if ($p.StartsWith('\\')) { exit 3 }; try { if ([System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($p)).DriveType -eq 'Network') { exit 3 } } catch { }; exit 0"
+if %errorlevel%==3 (
+  echo PC Doctor is on a network drive, which the administrator window cannot see.
+  echo It runs without administrator rights, so disk health counters and frame
+  echo times are skipped. For the full check, copy the PC Doctor folder to this
+  echo PC ^(for example the Desktop^) and run it from there.
+  echo.
+  goto run
+)
+
 echo PC Doctor needs administrator rights to read disk health and frame times.
 echo Windows will ask you to allow it.
-set "PCDOCTOR_SELF=%~f0"
 set "PCDOCTOR_ARGS=%*"
 "%PCDOCTOR_PS%" -NoProfile -Command "try { $p = @{ FilePath = $env:PCDOCTOR_SELF; Verb = 'RunAs' }; if ($env:PCDOCTOR_ARGS.Trim()) { $p.ArgumentList = $env:PCDOCTOR_ARGS }; Start-Process @p; exit 0 } catch { exit 1 }"
 if %errorlevel%==0 exit /b 0

@@ -29,6 +29,10 @@ owner's (2026-12-13). Three new things are collected:
   did not pass its counters on. It now says that only when the collector is
   not an administrator; otherwise it says how many drives could not be read
   and why that is common.
+- Started from a mapped network drive, the administrator window could not
+  see that drive and wrongly said the collector had been opened from inside
+  the zip. It now says it is on a network drive and runs without
+  administrator rights (suggesting a copy on this PC for the full check).
 - Windows on ARM: the temperature driver is an x64 driver, so it is no longer
   offered there (the run says why).
 - The temperature-driver question also takes "j", "ja", "o", "oui", "s", "si"

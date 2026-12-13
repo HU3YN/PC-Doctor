@@ -23,6 +23,25 @@ Describe 'PCDoctor.cmd opened on its own' {
         $output | Should -Match 'Extract All'
         $output | Should -Not -Match 'administrator rights'
     }
+
+    It 'tells a network path from a local one before asking for administrator rights' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        # The administrator window cannot see a mapped drive, so from one the
+        # collector runs without elevating. The check is the PowerShell line in
+        # PCDoctor.cmd, run here as cmd.exe runs it.
+        $line = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\PCDoctor.cmd') |
+            Where-Object { $_ -match "DriveType -eq 'Network'" } | Select-Object -First 1
+        $line | Should -Not -BeNullOrEmpty
+        $command = [regex]::Match($line, '-Command "(.*)"\s*$').Groups[1].Value
+        $command | Should -Not -BeNullOrEmpty
+        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $results = foreach ($path in @('C:\PC Doctor\PCDoctor.cmd', '\\server\share\PC Doctor\PCDoctor.cmd')) {
+            $env:PCDOCTOR_SELF = $path
+            & $powershell -NoProfile -Command $command
+            $LASTEXITCODE
+        }
+        Remove-Item Env:\PCDOCTOR_SELF
+        ($results -join ',') | Should -Be '0,3'
+    }
 }
 
 Describe 'Get-PCDoctorRevealArguments' {
