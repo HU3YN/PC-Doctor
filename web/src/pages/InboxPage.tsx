@@ -298,8 +298,7 @@ export function InboxPage() {
         ))}
         {assist.data && !assist.data.available && items.length > 0 && (
           <p className="muted small">
-            The AI helper is off (no API key on this server), so photos are read by OCR only: stop codes on
-            screens, not LEDs or damage.
+            Photos are read for text: stop codes on screens, not LEDs or damage.
           </p>
         )}
       </section>

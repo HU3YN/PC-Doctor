@@ -96,27 +96,31 @@ export function AccountPage() {
   });
   const configured = (oauth.data?.providers.length ?? 0) > 0;
   const members = (accounts.data ?? []).filter((account) => account.role !== "master");
+  // Shown only when Discord or Google sign-in is set up, or something made
+  // with it is still there to manage.
+  const extras = configured || members.length > 0 || (identities.data ?? []).length > 0;
 
   return (
     <div className="stack-24">
       <div className="page-head">
         <div>
           <h1>Account</h1>
-          <p className="sub">Your password, sign-in with Discord or Google, and the members who have their own account.</p>
+          <p className="sub">
+            {extras
+              ? "Your password, sign-in with Discord or Google, and the members who have their own account."
+              : "Your password."}
+          </p>
         </div>
       </div>
       <ErrorNotice error={identities.error ?? accounts.error ?? unlink.error ?? remove.error} />
 
       <Security />
 
+      {/* Discord and Google sign-in are optional and off unless set up
+          (docs/oauth.md). Without them, these sections stay out of the way. */}
+      {extras && (
       <section className="section">
         <h2>Discord and Google sign-in</h2>
-        {!configured && (
-          <p className="muted small prose">
-            Sign-in with Discord or Google is not set up on this server. It needs <code>PCDOCTOR_PUBLIC_URL</code> and
-            a client id and secret in <code>.env</code> - see <code>docs/oauth.md</code>. Your password keeps working.
-          </p>
-        )}
         {(identities.data ?? []).map((identity) => (
           <div key={identity.id} className="row">
             <span className="grow">
@@ -134,7 +138,9 @@ export function AccountPage() {
           </p>
         )}
       </section>
+      )}
 
+      {extras && (
       <section className="section">
         <h2>Members</h2>
         <p className="muted small prose">
@@ -188,6 +194,7 @@ export function AccountPage() {
           </TableWrap>
         )}
       </section>
+      )}
     </div>
   );
 }
