@@ -1261,3 +1261,35 @@ def test_windows_on_hdd_without_the_disk_number():
     # An SSD and a hard disk, and no way to tell which holds Windows: not checked.
     assert storage.windows_on_hdd(make_run(disks=disks(disk(), hdd, volumes=[c_drive])), T) is None
     assert storage.windows_on_hdd(make_run(), T) is None
+
+
+def test_device_problems():
+    def specs(*devices):
+        return make_run(specs={"device_problems": list(devices)})
+
+    assert system.device_problem(make_run(), T) is None
+    assert system.device_problem(specs(), T) == []
+    # Disabled by the user and unplugged are not faults.
+    off = {"name": None, "class": "Bluetooth", "problem_code": 22}
+    gone = {"name": None, "class": "USB", "problem_code": 45}
+    assert system.device_problem(specs(off, gone), T) == []
+    gpu = {"name": "NVIDIA GeForce RTX 3070", "class": "Display", "problem_code": 43}
+    nameless = {"name": None, "class": None, "problem_code": 28}
+    sound = {"name": None, "class": "MEDIA", "problem_code": 10}
+    found = one(system.device_problem(specs(gpu, nameless, sound, off), T))
+    assert found.severity is Severity.WARNING
+    assert found.title == "3 device(s) with a problem in Device Manager"
+    assert "NVIDIA GeForce RTX 3070 was stopped by Windows" in found.summary
+    assert "one device with no name has no driver installed (code 28)" in found.summary
+    assert "one sound device cannot start (code 10)" in found.summary
+    assert found.error_codes == ["Code 10", "Code 28", "Code 43"]
+    assert any("code 43" in step for step in found.next_checks)
+    assert any("Hardware Ids" in step for step in found.next_checks)
+    # Only a missing driver for a non-core device: a note.
+    assert one(system.device_problem(specs(nameless), T)).severity is Severity.INFO
+    restart = one(system.device_problem(specs({"class": "USB", "problem_code": 14}), T))
+    assert restart.next_checks[0].startswith("Restart the PC")
+    assert (
+        "has a problem (code 99)"
+        in one(system.device_problem(specs({"class": "System", "problem_code": 99}), T)).summary
+    )

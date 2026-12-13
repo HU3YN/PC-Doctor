@@ -548,6 +548,39 @@ function Get-PCDoctorDisplays {
     return (ConvertTo-PCDoctorDisplays -Screens $screens -Monitors (Get-PCDoctorMonitors))
 }
 
+# Device classes whose names come from the hardware or its driver. Other
+# classes (Bluetooth, audio endpoints, phones, printers, input devices) can
+# carry a name a person gave them ("Sam's headphones"), so for those only
+# the class and the problem code are kept.
+$script:DeviceNameClasses = @(
+    'Display', 'System', 'USB', 'SCSIAdapter', 'HDC', 'DiskDrive', 'Processor',
+    'Net', 'Firmware', 'SecurityDevices', 'Monitor', 'Ports', 'Battery', 'SmartCardReader'
+)
+
+function Get-PCDoctorDeviceProblems {
+    # Devices Device Manager shows with a problem (a yellow or grey mark), as
+    # name, class and Windows' problem code. $null when the list could not be
+    # read, so the analysis says "not checked" rather than "no problems".
+    try {
+        $devices = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' -ErrorAction Stop)
+    } catch { return $null }
+    $found = @()
+    foreach ($device in $devices) {
+        $class = Get-PCDoctorTrimmed $device.PNPClass
+        $name = $null
+        if ($class -and ($script:DeviceNameClasses -contains $class)) {
+            $name = Protect-PCDoctorText -Text ([string]$device.Name) -MaxLength 120
+        }
+        $found += [ordered]@{
+            name         = $name
+            class        = $class
+            problem_code = [int]$device.ConfigManagerErrorCode
+        }
+        if ($found.Count -ge 50) { break }
+    }
+    return , @($found)
+}
+
 function Get-PCDoctorSpecs {
     # The parts in the PC and the Windows version. Deliberately NOT collected:
     # computer name, user names, serial numbers, MAC or IP addresses.
@@ -650,6 +683,7 @@ function Get-PCDoctorSpecs {
         power_plan      = $plan.name
         power_plan_guid = $plan.guid
         battery         = Get-PCDoctorBattery
+        device_problems = Get-PCDoctorDeviceProblems
     }
 }
 

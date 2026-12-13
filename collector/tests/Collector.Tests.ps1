@@ -1077,6 +1077,35 @@ Describe 'GPU temperature from Windows (D3DKMT)' {
     }
 }
 
+Describe 'Get-PCDoctorDeviceProblems' {
+    It 'keeps names only for hardware classes' {
+        Mock -ModuleName PCDoctorCollector Get-CimInstance {
+            @(
+                [pscustomobject]@{ Name = 'NVIDIA GeForce RTX 3070'; PNPClass = 'Display'; ConfigManagerErrorCode = 43 },
+                [pscustomobject]@{ Name = "Sam's headphones"; PNPClass = 'Bluetooth'; ConfigManagerErrorCode = 10 },
+                [pscustomobject]@{ Name = 'Unknown device'; PNPClass = $null; ConfigManagerErrorCode = 28 }
+            )
+        }
+        $found = Get-PCDoctorDeviceProblems
+        @($found).Count | Should -Be 3
+        $found[0].name | Should -Be 'NVIDIA GeForce RTX 3070'
+        $found[0].problem_code | Should -Be 43
+        $found[1].name | Should -BeNullOrEmpty
+        $found[1].class | Should -Be 'Bluetooth'
+        $found[2].name | Should -BeNullOrEmpty
+        (ConvertTo-Json -InputObject $found -Depth 4) | Should -Not -Match 'Sam'
+    }
+
+    It 'is an empty list with no problems and $null when it cannot read' {
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { }
+        $none = Get-PCDoctorDeviceProblems
+        , $none | Should -BeOfType [array]
+        @($none).Count | Should -Be 0
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'WMI is broken' }
+        Get-PCDoctorDeviceProblems | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Reading this PC' {
     It 'reads specs without names or serial numbers' {
         $specs = Get-PCDoctorSpecs
@@ -1085,6 +1114,8 @@ Describe 'Reading this PC' {
         $specs.memory.total_bytes | Should -BeGreaterThan 0
         foreach ($module in @($specs.memory.modules)) { $module.Contains('bank') | Should -BeTrue }
         $specs.system.type | Should -BeIn @('desktop', 'laptop', 'server')
+        , $specs.device_problems | Should -BeOfType [array]
+        foreach ($device in @($specs.device_problems)) { $device.problem_code | Should -Not -Be 0 }
         $json = ConvertTo-Json -InputObject $specs -Depth 8
         $json | Should -Not -Match ([regex]::Escape($env:COMPUTERNAME))
         $json | Should -Not -Match '(?i)serial'

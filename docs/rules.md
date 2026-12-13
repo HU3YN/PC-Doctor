@@ -40,6 +40,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `gpu.vram_exhausted` | Graphics card | The graphics card ran out of video memory during the run. | VRAM usage from sensors |
 | `driver.gpu_missing` | Driver | No real graphics driver is installed (Microsoft Basic Display Adapter). | graphics adapters from the collector |
 | `driver.gpu_old` | Driver | The graphics driver is old. | graphics driver dates from the collector |
+| `driver.device_problem` | Driver | Device Manager shows a device with a problem: a missing or damaged driver, or a device Windows stopped (code 43). Disabled and unplugged devices are left out. A warning for graphics, disk, storage controller or processor; a note otherwise. | Device Manager's list (collector 1.0.7) |
 | `os.power_saver_plan` | Windows / software | Windows is set to the Power saver plan, which caps CPU speed. | the active power plan from the collector |
 | `os.windows_10_end_of_support` | Windows / software | The PC runs Windows 10, which no longer gets regular security updates. | Windows edition from the collector |
 | `display.refresh_below_max` | Peripheral / display | A screen runs at a much lower refresh rate than it can do. | the screens and their refresh rates from the collector |

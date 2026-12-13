@@ -760,3 +760,130 @@ def windows_10_end_of_support(run: RunData, t: Thresholds) -> list[Finding] | No
             evidence={"windows": caption},
         )
     ]
+
+
+# Device Manager problem codes (Win32_PnPEntity.ConfigManagerErrorCode), in
+# plain words. Codes not listed here are shown by number only.
+_DEVICE_PROBLEMS: dict[int, str] = {
+    1: "is not set up correctly",
+    3: "has a damaged driver, or Windows was low on memory",
+    10: "cannot start",
+    12: "cannot get the resources it needs",
+    14: "needs a restart to work",
+    18: "needs its driver reinstalled",
+    19: "has damaged settings in the registry",
+    24: "is not present, not working, or has no driver",
+    28: "has no driver installed",
+    31: "is not working: Windows cannot load its driver",
+    37: "has a driver Windows could not start",
+    38: "needs a restart: an old copy of its driver is still loaded",
+    39: "has a damaged or missing driver",
+    40: "has a damaged driver entry in the registry",
+    41: "has a driver loaded, but Windows cannot find the hardware",
+    43: "was stopped by Windows because it reported problems",
+    48: "has a driver Windows blocked because of known problems",
+    52: "has a driver whose signature Windows cannot check",
+}
+# Not faults: disabled by the user (22) or in the BIOS (29), being removed
+# (21), unplugged (45), or ready for safe removal (47).
+_DEVICE_NOT_FAULTS = frozenset({21, 22, 29, 45, 47})
+_DEVICE_RESTART = frozenset({14, 38})
+# Device Manager's class names, as a person would say them.
+_DEVICE_CLASS_WORDS = {
+    "audioendpoint": "audio",
+    "media": "sound",
+    "net": "network",
+    "display": "graphics",
+    "hidclass": "input",
+    "wpd": "phone or media player",
+    "image": "camera or scanner",
+    "camera": "camera",
+    "printqueue": "printer",
+    "printer": "printer",
+    "ports": "serial port",
+    "biometric": "fingerprint reader",
+    "bluetooth": "Bluetooth",
+    "usb": "USB",
+    "diskdrive": "disk",
+    "scsiadapter": "storage controller",
+    "hdc": "storage controller",
+    "system": "system",
+    "keyboard": "keyboard",
+    "mouse": "mouse",
+}
+# A problem on one of these is worth a warning: the PC depends on them.
+_DEVICE_CORE_CLASSES = frozenset({"display", "diskdrive", "scsiadapter", "hdc", "processor"})
+
+
+@rule(
+    "driver.device_problem",
+    "driver",
+    "Devices in Device Manager",
+    "Device Manager shows a device with a problem (a missing driver, or a device Windows stopped).",
+    "Device Manager's list from collector 1.0.7",
+)
+def device_problem(run: RunData, t: Thresholds) -> list[Finding] | None:
+    listed = run.specs.get("device_problems") if run.specs else None
+    if listed is None:
+        return None
+    devices = [d for d in (listed if isinstance(listed, list) else [listed]) if isinstance(d, dict)]
+    problems: list[tuple[str, str, int]] = []
+    for device in devices:
+        code = _number(device.get("problem_code"))
+        if code is None or code <= 0 or int(code) in _DEVICE_NOT_FAULTS:
+            continue
+        name = str(device.get("name") or "").strip()
+        kind = str(device.get("class") or "").strip()
+        problems.append((name, kind, int(code)))
+    if not problems:
+        return []
+    lines = []
+    for name, kind, code in problems[:6]:
+        word = _DEVICE_CLASS_WORDS.get(kind.lower(), kind)
+        who = name or (f"one {word} device" if word else "one device with no name")
+        what = _DEVICE_PROBLEMS.get(code, "has a problem")
+        lines.append(f"{who} {what} (code {code})")
+    more = f"; and {len(problems) - 6} more" if len(problems) > 6 else ""
+    codes = sorted({code for _, _, code in problems})
+    core = any(kind.lower() in _DEVICE_CORE_CLASSES for _, kind, _ in problems)
+    checks: list[str] = []
+    if any(code in _DEVICE_RESTART for code in codes):
+        checks.append("Restart the PC, then run the check again.")
+    if any(code == 43 and kind.lower() == "display" for _, kind, code in problems):
+        checks.append(
+            "Graphics card stopped by Windows (code 43): clean-install the graphics driver, "
+            "then reseat the card and its power cables. If it stays, test the card in "
+            "another PC."
+        )
+    if any(code not in _DEVICE_RESTART for code in codes):
+        checks.append(
+            "Install the driver from the PC or motherboard maker's support page, or run "
+            "Windows Update including its optional driver updates."
+        )
+    if any(not name for name, _, _ in problems):
+        checks.append(
+            "For a device with no name: in Device Manager open it, then Properties > Details > "
+            "Hardware Ids. The part after VEN_ names the maker, which tells you whose driver "
+            "it needs."
+        )
+    if any(kind.lower() == "usb" for _, kind, _ in problems):
+        checks.append("For a USB device: try another port and another cable.")
+    return [
+        Finding(
+            code="driver.device_problem",
+            category="driver",
+            severity=Severity.WARNING if core else Severity.INFO,
+            title=f"{len(problems)} device(s) with a problem in Device Manager",
+            summary="Device Manager shows: " + "; ".join(lines) + more + ".",
+            next_checks=checks,
+            evidence={
+                # One line per device: the page shows a list of objects as one
+                # run of "key: value" pairs, which mixes the devices up.
+                "devices": [
+                    f"{name or 'no name'} ({kind or 'no class'}): code {code}"
+                    for name, kind, code in problems[:20]
+                ]
+            },
+            error_codes=[f"Code {code}" for code in codes],
+        )
+    ]

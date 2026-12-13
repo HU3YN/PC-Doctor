@@ -8,9 +8,14 @@ writes (SHA-256, verify command, bundled tools).
 ## What changed since 1.0.6
 
 Fixes from a review of how the collector behaves on PCs other than the
-owner's (2026-12-13). One new field is collected: which disk holds each
-drive letter (`disk_number` in `disks.json`), so the diagnosis can say when
-Windows runs from a slow hard disk.
+owner's (2026-12-13). Two new things are collected:
+- which disk holds each drive letter (`disk_number` in `disks.json`), so the
+  diagnosis can say when Windows runs from a slow hard disk;
+- the devices Device Manager shows with a problem (`device_problems` in
+  `specs.json`): the problem code, the device class, and the name only for
+  hardware classes such as graphics, disks and network. Bluetooth, audio,
+  phone, printer and input devices can carry a name a person gave them, so
+  their names are not kept.
 
 - CPU temperature from the release zip: unzipping with Explorer marks every
   file as downloaded, and the copies the collector makes for the temperature
