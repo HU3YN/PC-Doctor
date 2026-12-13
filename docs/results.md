@@ -569,7 +569,10 @@ tagged by the owner at 448df44 on 2026-12-13, released by the workflow.
 Rebuilt from the tag with `collector_build.py`, the zip is byte-identical to
 the published one (SHA-256
 `669c0ab6294b0d9f105ff04ac60b89a8cdfdbd15948dd9d4fd836505e7b45eb6`, 31
-files). `gh attestation verify` on the owner's PC: not reported yet. Run 12
+files). `gh attestation verify` on the owner's PC, the same day (zip
+downloaded with `gh release download`): "Verification succeeded" for that
+digest, built and signed by `release-collector.yml` at
+`refs/tags/collector-v1.0.7`. Run 12
 used the same collector code from the dashboard build, not this zip.
 
 ### Model speed on the owner's PC (2026-12-13, 12:58)
