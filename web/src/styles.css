@@ -377,6 +377,24 @@ form .notice.error {
   }
 }
 
+/* Won't start checklist: steps that need the case open are tagged, with a
+   safety note before the first (noboot.py "technician"). */
+.step-tag {
+  display: inline-block;
+  font-size: var(--text-xs);
+  line-height: 18px;
+  font-weight: 600;
+  padding: 0 7px;
+  margin-right: 4px;
+  border-radius: 999px;
+  color: var(--warning);
+  box-shadow: inset 0 0 0 1px rgba(247, 197, 72, 0.4);
+  vertical-align: 1px;
+}
+.notice.safety {
+  margin: 4px 0 10px;
+}
+
 /* "Start here" (components/StartHere.tsx): the one finding to deal with
    first, on its own panel with the status light down its edge. */
 .start-here {

@@ -269,6 +269,8 @@ export interface NoBootSymptom {
   category: string;
   causes: string[];
   checks: string[];
+  /** Positions of the checks that need the case open, parts handled or repair commands. */
+  technician?: number[];
 }
 
 export interface PhotoReading {

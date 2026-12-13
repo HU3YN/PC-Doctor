@@ -105,11 +105,38 @@ function SymptomSection({
         </div>
         <div>
           <b className="small">What to try, in order</b>
-          <ol className="list">
-            {symptom.checks.map((check) => (
-              <li key={check}>{check}</li>
-            ))}
-          </ol>
+          {(() => {
+            // Steps up to the first technician one, the safety note, then the
+            // rest numbered on (noboot.py "technician").
+            const marked = new Set(symptom.technician ?? []);
+            const split = marked.size ? Math.min(...marked) : symptom.checks.length;
+            const step = (check: string, index: number) => (
+              <li key={check}>
+                {marked.has(index) && <span className="step-tag">Technician</span>} {check}
+              </li>
+            );
+            return (
+              <>
+                {split > 0 && <ol className="list">{symptom.checks.slice(0, split).map((check, index) => step(check, index))}</ol>}
+                {split < symptom.checks.length && (
+                  <>
+                    <div className="notice warn safety">
+                      <Icon name="warning" />
+                      <span className="grow">
+                        Steps marked <b>Technician</b> mean opening the case, handling parts or typing repair commands.
+                        Not comfortable with that? Stop here and take it to a repair shop. Before opening the case:
+                        switch off at the wall, unplug it, hold the power button for 10 seconds, and touch bare metal
+                        on the case before touching any part.
+                      </span>
+                    </div>
+                    <ol className="list" start={split + 1}>
+                      {symptom.checks.slice(split).map((check, index) => step(check, split + index))}
+                    </ol>
+                  </>
+                )}
+              </>
+            );
+          })()}
         </div>
       </div>
       <p hidden={guest}>
