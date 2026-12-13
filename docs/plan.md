@@ -4,7 +4,50 @@ This file is the handoff between work sessions. To continue, start a session
 on this repository and say: "Read docs/plan.md and carry out 'Plan for the next
 session', starting at Step 0."
 
-## Start here (2026-12-10)
+## Start here (2026-12-13)
+
+- **Branches and CI:** unchanged (see "Earlier state (2026-12-09)"): work on
+  a `claude/...` branch, fast-forward `claude/festive-cray-nw5hzp` once both
+  workflows are green. There are now 23 checks (a Windows job runs
+  `ml/frames/Run-Benchmark.ps1 -CpuOnly`). Force-pushes are refused here:
+  fix a commit before pushing, or push a new branch.
+- **Released:** collector 1.0.7, tagged by the owner at 448df44; the zip
+  rebuilt from the tag is byte-identical (SHA-256 669c0ab6..., 31 files) and
+  `gh attestation verify` passed on the owner's PC (results.md). New in it:
+  the result is sent back to the dashboard it came from and opens by itself
+  (send-to.txt, asked first; opened from the non-elevated window), Device
+  Manager problems, the page file, which disk holds each drive letter, the
+  network-drive message, one question fewer.
+- **Measured on the owner's PC 2026-12-13:** run 12 (Game capture from the
+  PC Doctor window, 1.0.7): the new checks read real data; 7 hitches at a
+  cutscene with the 180 cap on, labelled stutter by the owner (ninth real
+  case; rules and model 9 of 9, the first case neither was tuned with in
+  view). Model speed, two runs, all six engines (phase 8 done): batch 1 is
+  fastest on the CPU with ONNX Runtime (0.048 ms), batch 256 on the GPU
+  (about 0.41 ms). PyTorch's GPU rows in those runs left out the copies that
+  ONNX Runtime's include; benchmark.py times both the same way since, so a
+  third run gives comparable PyTorch GPU figures.
+- **Owner's choices (2026-12-13):** PC Doctor stands on its own: no API key
+  (the AI helper stays off) and no Discord or Google sign-in (both hidden
+  unless set up; the code stays, off). Waiting on decisions: an offline
+  report or a hosted site for normal users; a new name; code signing
+  (SignPath); an update check that contacts GitHub.
+- **Waiting on the owner (a reminder fires 2026-12-13 19:00 Pacific):** the
+  Rust vs PowerShell overhead test, `collector-rs\scripts\Compare-Overhead.ps1
+  -Process GTA5.exe` as administrator with GTA V in front (about 35 min; the
+  exe from the `pcdoctor-capture-windows` CI artifact, run 49151131452,
+  expires 2026-12-27). Later: the laptop test of send-back (does the
+  diagnosis open by itself after the admin prompt?), a capture of another
+  game, a third benchmark run.
+- **Not done, needs real data:** WHEA reading on a non-English Windows
+  (needs one WHEA-Logger event 17 as XML; the field names could not be
+  checked from here, so nothing was guessed); photo-reader accuracy (needs
+  real photos).
+- **The owner's own learning changes** (roadmap.md, "A change to make
+  yourself"): leave those to the owner, e.g. the Rust collector picking the
+  game by GPU time.
+
+## Earlier state (2026-12-10)
 
 - **Security audit, 2026-12-10 (details in threat-model.md, all merged after a
   green CI run):** web lockfile (cross-spawn, minimatch); analysis input
