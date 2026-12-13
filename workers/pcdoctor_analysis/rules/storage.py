@@ -248,3 +248,69 @@ def low_space(run: RunData, t: Thresholds) -> list[Finding] | None:
             )
         )
     return findings
+
+
+def _media(disk: dict[str, Any]) -> str:
+    return str(disk.get("media_type") or "").strip().upper()
+
+
+@rule(
+    "storage.windows_on_hdd",
+    "storage",
+    "Windows drive type",
+    "Windows runs from a hard disk, not an SSD.",
+    "disk types from the collector",
+)
+def windows_on_hdd(run: RunData, t: Thresholds) -> list[Finding] | None:
+    disks = _disks(run)
+    if not disks:
+        return None
+    volumes = run.disks.get("volumes", []) if run.disks else []
+    system = next((v for v in volumes if v.get("is_system")), None)
+    number = _number(system.get("disk_number")) if system else None
+    disk: dict[str, Any] | None = None
+    if number is not None:
+        # Collector 1.0.7 and later: the disk that holds the Windows drive.
+        disk = next((d for d in disks if _number(d.get("number")) == number), None)
+        if disk is None or _media(disk) not in ("HDD", "SSD", "SCM"):
+            return None
+        if _media(disk) != "HDD":
+            return []
+    else:
+        # Older collectors do not say which disk holds C:. Only certain when
+        # every internal disk is the same kind.
+        internal = [d for d in disks if str(d.get("bus_type") or "").strip().upper() != "USB"]
+        kinds = {_media(d) for d in internal}
+        if not internal or not kinds <= {"HDD", "SSD", "SCM"}:
+            return None
+        if kinds != {"HDD"}:
+            return [] if "HDD" not in kinds else None
+        disk = internal[0] if len(internal) == 1 else None
+    name = str(disk.get("name") or "").strip() if disk else ""
+    return [
+        Finding(
+            code="storage.windows_on_hdd",
+            category="storage",
+            severity=Severity.INFO,
+            title="Windows runs from a hard disk, not an SSD",
+            summary=(
+                "Windows is on a spinning hard disk"
+                + (f" ({name})" if name else "")
+                + ". A hard disk is many times slower than an SSD at the small reads Windows "
+                "does all the time, so starting up, updates and opening programs are slow, "
+                "and games can stutter while they load. Nothing is broken: it is the single "
+                "biggest speed-up for this PC."
+            ),
+            next_checks=[
+                "Move Windows to an SSD. Check for a free M.2 slot first; otherwise a 2.5-inch "
+                "SATA SSD fits where the hard disk is.",
+                "Copy the hard disk to the SSD with the SSD maker's free cloning tool, or "
+                "install Windows fresh on the SSD.",
+                "Keep the hard disk as a second drive for files and photos.",
+            ],
+            evidence={
+                "disk": name or None,
+                "disk_number": int(number) if number is not None else None,
+            },
+        )
+    ]

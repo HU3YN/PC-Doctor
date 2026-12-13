@@ -23,7 +23,7 @@ the sensor node have only run in CI - [what is verified](docs/results.md) and
 |  collector           | --------> |  dashboard (React + TypeScript)       |
 |  read-only PowerShell|  USB or   |     |                                 |
 |  (or the Rust        |  upload   |  API (FastAPI) -> rules engine        |
-|  capture collector)  |           |     |              (32 fault types)   |
+|  capture collector)  |           |     |              (35 fault types)   |
 |  specs, events,      |  live     |  PostgreSQL: runs, findings, work log |
 |  disks, frame times, | --------> |  optional: Go upload service, Redis   |
 |  sensors             |  NDJSON   |  queue + worker, Prometheus, Grafana  |
@@ -193,18 +193,21 @@ with `docker volume rm <project>_pgdata` (`docker volume ls` shows the name).
 
 ## What it can find
 
-32 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
+35 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
 
 - **Performance:** stutter and hitches, long freezes (alt-tabs told apart),
   GPU-limited and CPU-limited games, frames going through the desktop compositor
 - **Heat:** hot CPU or GPU, thermal throttling, thermal shutdowns, hot drives
 - **Stability:** blue screens (with the stop code explained), hardware errors
   (WHEA), unexpected shutdowns, graphics driver resets
-- **Storage:** failing disks, worn SSDs, disk and file-system errors, full drives
+- **Storage:** failing disks, worn SSDs, disk and file-system errors, full drives,
+  Windows running from a slow hard disk
 - **Memory:** failed memory tests, single-channel RAM, XMP off, mixed kits,
   RAM or video memory running out
 - **Set-up:** missing or old graphics driver, Power saver plan, worn laptop
-  battery, a screen running below its refresh rate, firmware limiting the CPU
+  battery, a screen running below its refresh rate, firmware limiting the CPU,
+  an Intel 13th/14th Gen CPU on a BIOS without Intel's fix, Windows 10 out of
+  support
 
 The thresholds are sensible starting values, not measured optimums. Tuning
 them needs real, labeled faults ([fault-testing.md](docs/fault-testing.md)).

@@ -843,6 +843,13 @@ function Get-PCDoctorDisks {
             if (-not $volume.DriveLetter) { continue }
             if ([string]$volume.DriveType -ne 'Fixed') { continue }
             $letter = ([string]$volume.DriveLetter).ToUpperInvariant()
+            # Which disk holds it, so the analysis can tell whether Windows is
+            # on a hard disk or an SSD. $null for Storage Spaces and the like.
+            $diskNumber = $null
+            try {
+                $partition = @(Get-Partition -DriveLetter $letter[0] -ErrorAction Stop) | Select-Object -First 1
+                if ($partition) { $diskNumber = ConvertTo-PCDoctorDiskNumber $partition.DiskNumber }
+            } catch { }
             $volumes += [ordered]@{
                 drive_letter  = $letter
                 file_system   = Get-PCDoctorTrimmed $volume.FileSystem
@@ -850,6 +857,7 @@ function Get-PCDoctorDisks {
                 free_bytes    = Get-PCDoctorNumberOrNull $volume.SizeRemaining
                 health_status = [string]$volume.HealthStatus
                 is_system     = ($letter -eq $systemLetter)
+                disk_number   = $diskNumber
             }
         }
     } catch { $warnings.Add("Could not list volumes: $($_.Exception.Message)") }

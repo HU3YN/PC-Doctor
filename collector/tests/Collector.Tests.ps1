@@ -1098,6 +1098,10 @@ Describe 'Reading this PC' {
         @($disks.physical_disks).Count | Should -BeGreaterThan 0
         foreach ($disk in @($disks.physical_disks)) { $disk.Contains('number') | Should -BeTrue }
         @($disks.volumes | Where-Object { $_.is_system }).Count | Should -Be 1
+        # The Windows drive names the disk that holds it, and that disk is listed.
+        $system = @($disks.volumes | Where-Object { $_.is_system })[0]
+        ($null -ne $system.disk_number) | Should -BeTrue -Because 'C: is on a plain partition here'
+        @($disks.physical_disks | ForEach-Object { $_.number }) | Should -Contain $system.disk_number
         (ConvertTo-Json -InputObject $disks -Depth 8) | Should -Not -Match '(?i)serial'
     }
 

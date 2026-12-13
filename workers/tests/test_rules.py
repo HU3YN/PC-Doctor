@@ -1232,3 +1232,32 @@ def test_disk_numbers_come_from_english_text_and_from_the_device_path():
     assert numbers("The device, \\Device\\Harddisk1\\DR1, has a bad block.") == [1]
     assert numbers("Das Gerät \\Device\\Harddisk3\\DR3 hat einen fehlerhaften Block.") == [3]
     assert numbers("no drive named here") == []
+
+
+def test_windows_on_hdd_with_the_disk_number():
+    c_on = {**volume("C", 930, 400, True), "disk_number": 1}
+    ssd, hdd = disk(name="Fast SSD", number=0), disk(name="Old HDD", media_type="HDD", number=1)
+    found = one(storage.windows_on_hdd(make_run(disks=disks(ssd, hdd, volumes=[c_on])), T))
+    assert found.severity is Severity.INFO
+    assert "(Old HDD)" in found.summary
+    assert found.evidence == {"disk": "Old HDD", "disk_number": 1}
+    c_on_ssd = {**c_on, "disk_number": 0}
+    assert storage.windows_on_hdd(make_run(disks=disks(ssd, hdd, volumes=[c_on_ssd])), T) == []
+    # A disk number with no such disk, or a type Windows did not know: not checked.
+    c_gone = {**c_on, "disk_number": 7}
+    assert storage.windows_on_hdd(make_run(disks=disks(ssd, hdd, volumes=[c_gone])), T) is None
+    odd = disk(media_type="Unspecified", number=1)
+    assert storage.windows_on_hdd(make_run(disks=disks(ssd, odd, volumes=[c_on])), T) is None
+
+
+def test_windows_on_hdd_without_the_disk_number():
+    c_drive = volume("C", 930, 400, True)
+    hdd = disk(name="Old HDD", media_type="HDD")
+    usb_ssd = disk(name="Stick", bus_type="USB")
+    # Every internal disk is a hard disk: certain, even with a USB SSD plugged in.
+    found = one(storage.windows_on_hdd(make_run(disks=disks(hdd, usb_ssd, volumes=[c_drive])), T))
+    assert "(Old HDD)" in found.summary
+    assert storage.windows_on_hdd(make_run(disks=disks(disk(), volumes=[c_drive])), T) == []
+    # An SSD and a hard disk, and no way to tell which holds Windows: not checked.
+    assert storage.windows_on_hdd(make_run(disks=disks(disk(), hdd, volumes=[c_drive])), T) is None
+    assert storage.windows_on_hdd(make_run(), T) is None
