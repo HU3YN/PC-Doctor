@@ -377,6 +377,54 @@ form .notice.error {
   }
 }
 
+/* "Start here" (components/StartHere.tsx): the one finding to deal with
+   first, on its own panel with the status light down its edge. */
+.start-here {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: 24px 28px 22px 32px;
+  border-radius: var(--radius-box);
+  background: var(--panel);
+  box-shadow: var(--panel-edge), var(--panel-shadow);
+}
+.start-here::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 20px;
+  bottom: 20px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--warning);
+}
+.start-here.critical::before {
+  background: var(--critical);
+}
+.start-here .start-title {
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  font-weight: 600;
+  color: var(--ink);
+}
+.start-here p {
+  max-width: 72ch;
+}
+.start-backup {
+  display: flex;
+  gap: var(--s-2);
+  align-items: flex-start;
+  color: var(--ink);
+}
+.start-backup svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 3px;
+  color: var(--critical);
+}
+
 /* Words that change in place rise in (Swap in components/Motion.tsx). */
 @keyframes swap-in {
   from {
