@@ -330,10 +330,10 @@ function Exit-Tray {
 # hold spaces): it writes to its own "runs" folder, which is watched here.
 $collectorDir = Join-Path $bundle 'app\collector'
 $collectorRuns = Join-Path $collectorDir 'runs'
-$script:check = $null
+$script:checkRun = $null
 
 function Start-Check([string]$Mode) {
-    if ($script:check) {
+    if ($script:checkRun) {
         [System.Windows.Forms.MessageBox]::Show('A check is already running. Its window shows how far it is.', 'PC Doctor') | Out-Null
         return
     }
@@ -354,20 +354,20 @@ function Start-Check([string]$Mode) {
     $before = @()
     if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
     Start-Process -FilePath (Join-Path $collectorDir 'PCDoctor.cmd') -ArgumentList $arguments -WorkingDirectory $collectorDir
-    $script:check = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null }
+    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null }
     Write-LauncherLog "check started: $arguments"
     Update-Menu
 }
 
 function Watch-Check {
-    $check = $script:check
-    if (-not $check) { return }
-    if ($check.upload) {
-        if (-not $check.upload.task.IsCompleted) { return }
-        $task = $check.upload.task
-        $check.upload.stream.Dispose()
-        $check.upload.client.Dispose()
-        $script:check = $null
+    $job = $script:checkRun
+    if (-not $job) { return }
+    if ($job.upload) {
+        if (-not $job.upload.task.IsCompleted) { return }
+        $task = $job.upload.task
+        $job.upload.stream.Dispose()
+        $job.upload.client.Dispose()
+        $script:checkRun = $null
         $answer = $null
         if ($task.Status -eq 'RanToCompletion' -and $task.Result.IsSuccessStatusCode) {
             try { $answer = $task.Result.Content.ReadAsStringAsync().Result | ConvertFrom-Json } catch { }
@@ -380,38 +380,38 @@ function Watch-Check {
             $why = if ($task.Status -eq 'RanToCompletion') { "the server answered $([int]$task.Result.StatusCode)" } else { "$($task.Exception.InnerException.Message)" }
             Write-LauncherLog "check upload failed: $why"
             $script:lastCheck = 'The check ran, but sending it to PC Doctor failed. Drop its zip on the Runs page instead.'
-            Start-Process explorer.exe -ArgumentList "/select,`"$($check.zip)`""
+            Start-Process explorer.exe -ArgumentList "/select,`"$($job.zip)`""
         }
         Update-Menu
         return
     }
-    if (((Get-Date) - $check.started).TotalMinutes -gt $check.limit) {
+    if (((Get-Date) - $job.started).TotalMinutes -gt $job.limit) {
         Write-LauncherLog 'check gave up: no result zip appeared'
-        $script:check = $null
+        $script:checkRun = $null
         $script:lastCheck = 'The check did not finish (no result appeared). Its window may say why.'
         Update-Menu
         return
     }
-    if (-not $check.zip) {
+    if (-not $job.zip) {
         if (-not (Test-Path -LiteralPath $collectorRuns)) { return }
         $new = Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' |
-            Where-Object { $check.before -notcontains $_.FullName -and $_.LastWriteTime -ge $check.started.AddSeconds(-5) } |
+            Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $job.started.AddSeconds(-5) } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($new) { $check.zip = $new.FullName }
+        if ($new) { $job.zip = $new.FullName }
         return
     }
     # Wait until the zip is finished: the same size twice and readable.
-    $size = (Get-Item -LiteralPath $check.zip).Length
-    if ($size -ne $check.size) { $check.size = $size; return }
-    try { $stream = [System.IO.File]::Open($check.zip, 'Open', 'Read', 'None') } catch { return }
+    $size = (Get-Item -LiteralPath $job.zip).Length
+    if ($size -ne $job.size) { $job.size = $size; return }
+    try { $stream = [System.IO.File]::Open($job.zip, 'Open', 'Read', 'None') } catch { return }
     Add-Type -AssemblyName System.Net.Http
     $client = New-Object System.Net.Http.HttpClient
     $client.Timeout = [TimeSpan]::FromMinutes(5)
     $content = New-Object System.Net.Http.MultipartFormDataContent
     $file = New-Object System.Net.Http.StreamContent($stream)
     $file.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/zip')
-    $content.Add($file, 'file', [System.IO.Path]::GetFileName($check.zip))
-    $check.upload = @{ client = $client; stream = $stream; task = $client.PostAsync("$script:direct/api/runs", $content) }
+    $content.Add($file, 'file', [System.IO.Path]::GetFileName($job.zip))
+    $job.upload = @{ client = $client; stream = $stream; task = $client.PostAsync("$script:direct/api/runs", $content) }
     Update-Menu
 }
 
@@ -496,10 +496,10 @@ function Update-Menu {
             default { 'Stopped. Start it again, or open the log to see why.' }
         }
         $script:ui.open.Enabled = $running
-        $checking = [bool]$script:check
+        $checking = [bool]$script:checkRun
         $script:ui.quick.Enabled = $running -and -not $checking
         $script:ui.capture.Enabled = $running -and -not $checking
-        $script:ui.checkNote.Text = if ($checking -and $script:check.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
+        $script:ui.checkNote.Text = if ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
             elseif ($checking) { 'Checking this PC. Its window shows how far it is (Windows asks to allow it first). The diagnosis opens here when it is done.' }
             elseif ($script:lastCheck) { "Last check: $script:lastCheck" }
             else { 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' }
@@ -797,9 +797,9 @@ if ($Check) {
         Write-Host 'check this PC: starting the bundled collector'
         Start-Check 'Quick'
         $checkDeadline = (Get-Date).AddMinutes(6)
-        while ($script:check -and (Get-Date) -lt $checkDeadline) {
+        while ($script:checkRun -and (Get-Date) -lt $checkDeadline) {
             Watch-Check
-            if ($script:check -and $script:check.zip -and -not $script:check.announced) { Write-Host "check this PC: result $($script:check.zip)"; $script:check.announced = $true }
+            if ($script:checkRun -and $script:checkRun.zip -and -not $script:checkRun.announced) { Write-Host "check this PC: result $($script:checkRun.zip)"; $script:checkRun.announced = $true }
             Start-Sleep -Seconds 1
         }
         # The collector's window ends with "press any key"; close it here, or
