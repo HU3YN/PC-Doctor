@@ -27,6 +27,7 @@ THE PC DOCTOR WINDOW
     - Start PC Doctor when I sign in to Windows
     - Open the data folder / Open the log
     - Quit PC Doctor
+    - Remove PC Doctor from this PC...
   Closing the window keeps PC Doctor running in the background. Start PC
   Doctor again (the desktop shortcut) to bring the window back. There is
   also a PC Doctor icon by the clock with the same menu, but Windows 11
@@ -44,9 +45,11 @@ YOUR DATA
   for the AI helper. Quit and start PC Doctor again after changing it.
 
 REMOVE
-  Quit from the PC Doctor window, then delete this folder and the PC Doctor shortcuts
-  (desktop, Start menu, and shell:startup if you used Start with Windows).
-  Delete %LOCALAPPDATA%\PC Doctor too to remove your data.
+  In the PC Doctor window, click "Remove PC Doctor from this PC...". It
+  asks twice, can save everything as one zip in your Documents folder
+  first, then stops PC Doctor and deletes your account, runs, photos, work
+  log, settings and the shortcuts. Then delete this folder yourself (it
+  cannot delete itself while it runs; the window opens it for you).
 
 INSIDE
   python\      Python (the Python Software Foundation's Windows build)

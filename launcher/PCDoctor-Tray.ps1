@@ -337,6 +337,69 @@ function Exit-Tray {
     [System.Windows.Forms.Application]::Exit()
 }
 
+function Remove-Data([bool]$Backup, [string]$ShortcutRoot, [string]$BackupDir) {
+    # Deletes everything PC Doctor keeps on this PC: the data folder (account,
+    # runs, photos, work log, settings, logs) and its shortcuts. The server
+    # must be stopped first. With $Backup, the data folder is zipped into
+    # $BackupDir (Documents) first, and nothing is deleted if that fails.
+    # Returns the backup's path, or $null.
+    $leaf = Split-Path -Leaf $homeDir
+    if (-not $env:PCDOCTOR_HOME -and $leaf -ne 'PC Doctor') { throw "Refusing to delete '$homeDir': not the PC Doctor folder." }
+    $saved = $null
+    if ($Backup -and (Test-Path -LiteralPath $dataDir)) {
+        if (-not $BackupDir) { $BackupDir = [Environment]::GetFolderPath('MyDocuments') }
+        $saved = Join-Path $BackupDir ("PC Doctor backup {0}.zip" -f (Get-Date -Format 'yyyy-MM-dd HHmm'))
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($dataDir, $saved)
+    }
+    $paths = Get-ShortcutPaths $ShortcutRoot
+    foreach ($kind in @('desktop', 'menu', 'startup')) {
+        $path = $paths[$kind]
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        # Only our own shortcuts: they start this bundle's pythonw.
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut($path).TargetPath
+        if ($target -like '*\python\pythonw.exe') { Remove-Item -LiteralPath $path -Force }
+    }
+    # The server can take a moment to let go of its files.
+    foreach ($try in 1..10) {
+        try {
+            if (Test-Path -LiteralPath $homeDir) { Remove-Item -LiteralPath $homeDir -Recurse -Force -ErrorAction Stop }
+            break
+        } catch {
+            if ($try -eq 10) { throw "Could not delete '$homeDir': $($_.Exception.Message)" }
+            Start-Sleep -Seconds 1
+        }
+    }
+    return $saved
+}
+
+function Remove-PCDoctor {
+    $warning = [System.Windows.Forms.MessageBoxIcon]::Warning
+    $sure = [System.Windows.Forms.MessageBox]::Show(
+        "Remove PC Doctor from this PC?`n`nThis deletes your master account, every run, photo and work-log entry, and the settings (all of $homeDir), and the PC Doctor shortcuts. It cannot be undone.",
+        'Remove PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, $warning, [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+    if ($sure -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+    $copy = [System.Windows.Forms.MessageBox]::Show(
+        "Keep a copy first?`n`nYes: everything is saved as one zip in your Documents folder before it is deleted (unzip it into $dataDir to get it back).`nNo: delete without a copy.",
+        'Remove PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNoCancel, [System.Windows.Forms.MessageBoxIcon]::Question)
+    if ($copy -eq [System.Windows.Forms.DialogResult]::Cancel) { return }
+    $script:timer.Stop()
+    Stop-Server
+    try {
+        $saved = Remove-Data -Backup ($copy -eq [System.Windows.Forms.DialogResult]::Yes) -ShortcutRoot '' -BackupDir ''
+    } catch {
+        [System.Windows.Forms.MessageBox]::Show("PC Doctor was not removed:`n`n$($_.Exception.Message)`n`nNothing was deleted that could not be deleted; start PC Doctor again to keep using it.", 'Remove PC Doctor') | Out-Null
+        Exit-Tray
+        return
+    }
+    $done = 'PC Doctor is removed from this PC.'
+    if ($saved) { $done += "`n`nYour copy: $saved" }
+    $done += "`n`nLast step: delete the PCDoctor folder you unzipped (it opens now). It cannot delete itself while it is running."
+    [System.Windows.Forms.MessageBox]::Show($done, 'Remove PC Doctor') | Out-Null
+    Start-Process explorer.exe -ArgumentList "/select,`"$bundle`""
+    Exit-Tray
+}
+
 function Update-Menu {
     $running = $script:state -eq 'running'
     $down = $script:state -eq 'stopped' -or $script:state -eq 'failed'
@@ -482,12 +545,17 @@ function New-Window {
     $logLink.add_LinkClicked({ Invoke-Safely { Open-Logs } })
     $links.Controls.Add($folderLink)
     $links.Controls.Add($logLink)
+    $removeLink = New-Link 'Remove PC Doctor from this PC...'
+    $removeLink.LinkColor = New-Colour 255 123 107
+    $removeLink.ActiveLinkColor = New-Colour 255 123 107
+    $removeLink.add_LinkClicked({ Invoke-Safely { Remove-PCDoctor } })
     $ui.quit = New-Button 'Quit PC Doctor' $false
     $ui.quit.add_Click({ Invoke-Safely { Exit-Tray } })
     $hint = New-Text 'Closing this window keeps PC Doctor running. Start PC Doctor again (the desktop shortcut) to bring it back, or Quit to stop it.' 9 $true
     $hint.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
 
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.code, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint)) {
+    $removeLink.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 0)
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.code, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -643,6 +711,19 @@ if ($Check) {
         Stop-Server
         if (Get-Process -Id $serverId -ErrorAction SilentlyContinue) { $failures.Add('the server was still running after stopping it') }
     }
+    # Removing PC Doctor (what "Remove PC Doctor from this PC..." does after
+    # its two questions): a backup zip that holds the database, shortcuts
+    # gone, the PC Doctor folder gone.
+    try {
+        $backupDir = Join-Path ([System.IO.Path]::GetTempPath()) "pcdoctor-backup-check-$PID"
+        New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+        $saved = Remove-Data -Backup $true -ShortcutRoot $linkRoot -BackupDir $backupDir
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $inside = [System.IO.Compression.ZipFile]::OpenRead($saved).Entries | ForEach-Object { $_.FullName }
+        if (-not ($inside -match 'pcdoctor\.sqlite3$')) { $failures.Add('the removal backup has no database') }
+        if (Test-Path -LiteralPath $homeDir) { $failures.Add('removing PC Doctor left its folder') }
+        Write-Host "removal: backup $saved ($(@($inside).Count) files), folder deleted"
+    } catch { $failures.Add("removing PC Doctor failed: $($_.Exception.Message)") }
     if ($failures.Count) { $failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }; exit 1 }
     Write-Host 'Check passed.'
     exit 0
