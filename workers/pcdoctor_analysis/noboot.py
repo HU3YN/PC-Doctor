@@ -21,11 +21,16 @@ class NoBootSymptom:
     category: str  # key of model.CATEGORIES
     causes: tuple[str, ...]  # most likely first
     checks: tuple[str, ...]  # in the order to try them
+    # Which checks (by position) mean opening the case, handling parts or
+    # typing repair commands: the page marks them and puts a safety note
+    # (switch off, unplug, or take it to a technician) before the first.
+    technician: tuple[int, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["causes"] = list(self.causes)
         d["checks"] = list(self.checks)
+        d["technician"] = list(self.technician)
         return d
 
 
@@ -57,6 +62,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "Take the board out of the case and try it on its box (breadboarding) to rule out "
             "a short.",
         ),
+        technician=(1, 2, 3, 4),
     ),
     NoBootSymptom(
         "power_cycles",
@@ -80,6 +86,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             _STRIP_DOWN,
             "Swap in a known-good power supply.",
         ),
+        technician=(1, 2, 3, 4, 5),
     ),
     NoBootSymptom(
         "fans_no_display",
@@ -105,6 +112,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             _STRIP_DOWN,
             "New CPU on an older board: update the BIOS (BIOS Flashback needs no CPU).",
         ),
+        technician=(2, 3, 4, 5, 6),
     ),
     NoBootSymptom(
         "led_cpu",
@@ -126,6 +134,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "Reseat the CPU and cooler - a cooler screwed down unevenly can lift the chip.",
             "Test the CPU in another board, or another CPU in this one.",
         ),
+        technician=(0, 2, 3, 4),
     ),
     NoBootSymptom(
         "led_dram",
@@ -149,6 +158,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "Update the BIOS (memory support improves a lot between versions).",
             "If no stick works in any slot, inspect the CPU socket pins.",
         ),
+        technician=(1, 2, 3, 4, 5),
     ),
     NoBootSymptom(
         "led_vga",
@@ -169,6 +179,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "the board.",
             "Test the card in another PC.",
         ),
+        technician=(0, 1, 2, 3, 4),
     ),
     NoBootSymptom(
         "led_boot",
@@ -190,6 +201,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "Boot Windows install media and run Startup Repair.",
             "Test the drive in another PC before giving up on its data.",
         ),
+        technician=(1, 3, 4, 5),
     ),
     NoBootSymptom(
         "beeps",
@@ -205,6 +217,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "Reseat the RAM, then the graphics card.",
             _STRIP_DOWN,
         ),
+        technician=(2, 3),
     ),
     NoBootSymptom(
         "no_boot_device",
@@ -224,6 +237,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "Run Startup Repair from Windows install media; then 'bootrec /rebuildbcd'.",
             "Check the drive's health in another PC and back up before reinstalling.",
         ),
+        technician=(2, 3, 4),
     ),
     NoBootSymptom(
         "repair_loop",
@@ -239,6 +253,7 @@ SYMPTOMS: tuple[NoBootSymptom, ...] = (
             "/offbootdir=C:\\ /offwindir=C:\\Windows'.",
             "Check the drive's health and test the RAM before reinstalling Windows.",
         ),
+        technician=(3, 4),
     ),
 )
 
