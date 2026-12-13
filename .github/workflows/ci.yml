@@ -626,8 +626,23 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, "$env:RUNNER_TEMP\unzipped")
           $env:PCDOCTOR_HOME = "$env:RUNNER_TEMP\pcdoctor-home"
-          & "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1" -Check
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # In its own process with a hard limit, so a hang shows where it stopped.
+          $out = "$env:RUNNER_TEMP\check-out.txt"; $err = "$env:RUNNER_TEMP\check-err.txt"
+          $check = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err `
+            -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1`"", '-Check'
+          $null = $check.Handle   # without this, Windows PowerShell can lose the exit code
+          $finished = $check.WaitForExit(480000)
+          Get-Content $out, $err -ErrorAction SilentlyContinue
+          if (-not $finished) {
+            Write-Host '--- timed out after 8 minutes; launcher.log:'
+            Get-Content "$env:PCDOCTOR_HOME\launcher.log" -ErrorAction SilentlyContinue
+            Write-Host '--- server.log (end):'
+            Get-Content "$env:PCDOCTOR_HOME\server.log" -Tail 30 -ErrorAction SilentlyContinue
+            Write-Host '--- processes:'
+            Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor|pcdoctor_api|Collect-PCDoctor' } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }
+            exit 1
+          }
+          if ($check.ExitCode -ne 0) { Get-Content "$env:PCDOCTOR_HOME\launcher.log" -ErrorAction SilentlyContinue; exit 1 }
 
       # The way a user starts it: double-click "PC Doctor.cmd" (pythonw ->
       # start.pyw -> the tray, no console). A second start must not start a

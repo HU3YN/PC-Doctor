@@ -752,6 +752,7 @@ function Watch-Server {
 
 if ($Check) {
     $failures = New-Object System.Collections.Generic.List[string]
+    Write-LauncherLog 'check: starting the server'
     Start-Server
     $began = Get-Date
     $deadline = $began.AddSeconds(180)
@@ -761,6 +762,7 @@ if ($Check) {
             $failures.Add("the server did not answer after $([int]((Get-Date) - $began).TotalSeconds) s (exited: $($script:server.HasExited); last error: $script:healthError)")
             if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Tail 40 | Write-Host }
         } else {
+            Write-LauncherLog 'check: server answers'
             Write-Host "server answers at $script:direct after $([int]((Get-Date) - $began).TotalSeconds) s"
             if ((Invoke-WebRequest -Uri "$script:direct/get" -UseBasicParsing).Content -notmatch '<title>PC Doctor</title>') { $failures.Add('the dashboard is not served') }
             $zipOut = Join-Path $homeDir 'collector-check.zip'
@@ -779,6 +781,7 @@ if ($Check) {
             } else { Write-Host 'Tesseract is not in this bundle' }
         }
         # The tray and the shortcuts, without showing anything.
+        Write-LauncherLog 'check: building the window'
         New-Tray
         $script:state = 'running'
         Update-Menu
@@ -790,6 +793,7 @@ if ($Check) {
         # elevation prompt in CI), its zip is picked up and uploaded, and a
         # diagnosis comes back.
         $env:PCDOCTOR_NO_ELEVATE = '1'
+        Write-LauncherLog 'check: Check this PC'
         Write-Host 'check this PC: starting the bundled collector'
         Start-Check 'Quick'
         $checkDeadline = (Get-Date).AddMinutes(6)
@@ -804,6 +808,7 @@ if ($Check) {
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         if (-not $script:lastCheck -or $script:lastCheck -like 'The check*') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
         Write-Host "check this PC: $script:lastCheck"
+        Write-LauncherLog "check: Check this PC done: $script:lastCheck"
         $linkRoot = Join-Path $homeDir 'shortcut-check'
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null
         Update-Shortcuts $linkRoot
