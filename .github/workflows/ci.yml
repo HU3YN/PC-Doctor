@@ -693,8 +693,12 @@ jobs:
             'window shown'
             Add-Type -Namespace Win -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);'
             [void][Win.User]::PostMessage((& $window)[0].MainWindowHandle, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero)   # WM_SYSCOMMAND SC_CLOSE, the X button
-            Start-Sleep 3
-            if ((& $window).Count) { throw 'the X button did not hide the window' }
+            # Polled, with the time printed: a fixed 3-second wait failed once on
+            # a busy runner (2026-12-13) with nothing else wrong.
+            $closed = [Diagnostics.Stopwatch]::StartNew()
+            foreach ($i in 1..30) { if (-not (& $window).Count) { break }; Start-Sleep -Milliseconds 500 }
+            if ((& $window).Count) { throw 'the X button did not hide the window within 15 seconds' }
+            "the window hid $([int]$closed.Elapsed.TotalMilliseconds) ms after the X button"
             if ((Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -ne 'ok') { throw 'closing the window stopped the server' }
             'X hides the window, the server keeps running'
             Start-Process -FilePath "$bundle\PC Doctor.cmd" -WorkingDirectory $bundle
