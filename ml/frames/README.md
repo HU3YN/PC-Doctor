@@ -5,8 +5,9 @@ A small PyTorch 1-D CNN that reads a window of 512 frame times and says
 `performance.stutter` rule on the same windows, exported to ONNX, and timed.
 
 **Status: plumbing only.** It is trained and scored on synthetic data, and
-checked on 8 real labeled captures (one game, one PC): 8 of 8 on whole runs
-(2026-12-08, after the one-burst rule below; 5 of 7 before it).
+checked on 9 real labeled captures (one game, one PC): 9 of 9 on whole runs
+(2026-12-13; the ninth was not in view when anything was tuned; 5 of 7 before
+the one-burst rule below).
 That is not a measured accuracy. See
 [Plumbing checks, not results](#plumbing-checks-not-results),
 [First real capture](#first-real-capture-one-case-not-an-accuracy-figure) and
@@ -307,9 +308,10 @@ modes are gone on this capture, nothing more.
 
 ## Not verified
 
-- **Eight real labeled captures**, one game (GTA V) on one PC, labels from
-  the owner (`eval/cases/`; results in docs/results.md): 8 of 8 on whole
-  runs. That is a check, not an accuracy for the model or the rule. The three
+- **Nine real labeled captures**, one game (GTA V) on one PC, labels from
+  the owner (`eval/cases/`; results in docs/results.md): 9 of 9 on whole
+  runs (the ninth, 2026-12-13, added after the last change to the model or
+  the rules). That is a check, not an accuracy for the model or the rule. The three
   golf runs of 2026-12-07 were never used to tune the label or the
   generator, but they were in view, the 180 FPS one among them, when the
   one-burst rule (part of the model's whole-run call) was chosen. The 165 FPS

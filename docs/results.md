@@ -553,8 +553,15 @@ recorded.
 | New in 1.0.7, read from this PC | C: is on disk 0 (all three disks NVMe SSDs), so "Windows drive type" passed with the disk number, not the older all-disks guess; Device Manager: an empty list (no device with a problem); page file: managed by Windows, 1 file, 20,480 MB |
 | Analyzer (rules 2026.12.10) | Warning: stutter (the 7 separate hitches); warning: 4 disk events on Disk 3, which is not connected now (the USB drive of earlier runs, judged unimportant by the owner then); 33 checks passed, 2 not checked (memory test, laptop battery) |
 
-The hitch pattern is the one runs 7-11 showed without a cap. Owner's label:
-not given yet.
+Owner (2026-12-13): "cap was on at 180 and i did notice the hitches it was
+when the cutscene started". So the cap was on, as in runs 10 and 11, and the
+hitches came with a cutscene starting: the game loading, as the finding
+suggests (CPU work stalled, GPU waiting), not the PC. Made the case
+`eval/cases/2026-12-13-gta5-180cap-cutscene-hitches-stutter` (`expected`
+stutter, since the owner noticed them). Rules 2026.12.10: 9 of 9 real cases;
+frame-time model: 9 of 9 on whole runs. Neither was changed after this run was
+seen, so it is the first case that was not in view when either was tuned:
+one more agreement, still one game on one PC.
 
 **The 1.0.7 release** (send the result back and open it, the network-drive
 fix, Device Manager, page file and disk numbers, one question fewer):
@@ -622,10 +629,10 @@ compared with, and must never be quoted as accuracy or speed.
 | Measure | Value | Context (set, size, machine, date) |
 |---|---|---|
 | Real users / runs uploaded per week | | `GET /api/stats` -> `runs_by_week` |
-| Diagnosis accuracy on the labeled fault set | 8 of 8 real cases right (2026-12-08, rules 2026.12.3): each case's expected findings present and its `must_not` findings absent. Rules 2026.12.2 got 7 of 8 (missed the eleventh run's two hitches at separate times), 2026.12.1 6 of 7. Frame-time model, whole runs: 8 of 8 with the one-burst call. The one-burst and separate-hitches limits were chosen with these cases in view | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Eight GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
+| Diagnosis accuracy on the labeled fault set | 9 of 9 real cases right (2026-12-13, rules 2026.12.10; the ninth is run 12, labelled after the rules and the model were last changed, so the first case neither was tuned with in view). Before it, 8 of 8 (2026-12-08, rules 2026.12.3): each case's expected findings present and its `must_not` findings absent. Rules 2026.12.2 got 7 of 8 (missed the eleventh run's two hitches at separate times), 2026.12.1 6 of 7. Frame-time model, whole runs: 8 of 8 with the one-burst call. The one-burst and separate-hitches limits were chosen with these cases in view | `python eval/run_eval.py --real-only` and `ml/frames/evaluate.py --real-only`, cloud container. Eight GTA V captures from the owner's PC, labels from the owner: a start, not an accuracy figure; one game, one PC |
 | ... before / after each rule change | | |
 | Photo read rate on real photos | | `python eval/photo_eval.py`; record how many photos |
-| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 8 of 8, model 8 of 8 (2026-12-08, rules 2026.12.3; before the one-burst rule 6 of 7 and 5 of 7). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; eight GTA V captures from one PC, labels from the owner: not an accuracy figure |
+| Model accuracy vs. rules engine, same set (Phase 5) | Whole runs: rules 9 of 9, model 9 of 9 (2026-12-13, with run 12; before it 8 of 8 and 8 of 8, 2026-12-08, rules 2026.12.3; before the one-burst rule 6 of 7 and 5 of 7). Per window, smooth cases: model 5 of 352 false alarms (the mission-start hitch and the 180 FPS run's first minute), rule 16 | `ml/frames/evaluate.py --real-only`; eight GTA V captures from one PC, labels from the owner: not an accuracy figure |
 | Model speed on CPU and GPU, PyTorch and ONNX Runtime (Phase 8) | CPU only, median per call, range over three runs (2026-12-08): batch 1 - PyTorch 0.125-0.137 ms (1 thread), ONNX Runtime 0.091-0.101 ms (1 thread); batch 256 - PyTorch 43-48 ms (1 thread) and 11.7-12.8 ms (4), ONNX Runtime 30-33 ms (1) and 7.7-9.5 ms (4). GPU: none in the container; the owner's RTX 5080 not measured | `ml/frames/benchmark.py` (default repeats), model trained with the defaults that day, ONNX matched PyTorch within 3.8e-6. Cloud container: 4 vCPU Intel Xeon @ 2.30 GHz, 15 GB, shared (load average 0.85-1.0), torch 2.15.0+cpu, onnxruntime 1.32.0, Python 3.13.18. A cloud VM, not the owner's PC |
 | Collector overhead, Rust vs. PowerShell (Phase 6) | PowerShell: 0.15-0.37% of the CPU over seven 5-minute GTA V captures (2026-11-29 to 2026-12-07, with the temperature reader from the fifth run on); 0.3% in the eleventh run (1.0.3, 2026-12-08; the temperature reader 0.17% of it); Rust: not yet | name the PC and game; `collector-rs/README.md` says how |
 | Streaming ingest rate and DuckDB query time (Phase 6) | | name the dataset size and machine |

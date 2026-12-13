@@ -1,0 +1,14 @@
+{
+  "expected": [
+    "performance.stutter"
+  ],
+  "must_not": [
+    "display.refresh_below_max"
+  ],
+  "description": "Owner's PC, GTA V at 180 FPS (Max Frame Rate 180), collector 1.0.7, Game capture from the PC Doctor window, as administrator with the temperature driver. 7 hitches of 100 ms or more (worst 265 ms) at separate times; 178.8 FPS average, 1% low 99.2. Owner (2026-12-13): 'cap was on at 180 and i did notice the hitches it was when the cutscene started'.",
+  "machine": "owner-pc",
+  "note": "Owner's PC, GTA V at 180 FPS (Max Frame Rate 180), collector 1.0.7, Game capture from the PC Doctor window, as administrator with the temperature driver. 7 hitches of 100 ms or more (worst 265 ms) at separate times; 178.8 FPS average, 1% low 99.2. Owner (2026-12-13): 'cap was on at 180 and i did notice the hitches it was when the cutscene started'.",
+  "source": "owner-pc",
+  "added": "2026-12-13",
+  "run_zip_sha256": "1c7b43115672e7a930e695db85914cea4088bae5871d3d7ef62a405fa6950794"
+}
