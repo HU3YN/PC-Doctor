@@ -16,6 +16,7 @@ import { stepsPerFinding, type StepsToShow } from "../steps";
 import { earlierCheck, rememberCheck } from "../myChecks";
 import { termsIn } from "../glossary";
 import { UploadZone } from "../components/UploadZone";
+import { CopyLink } from "../components/CopyLink";
 
 function FindingRow({
   finding,
@@ -707,9 +708,10 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
         <div className="notice">
           <Icon name="info" />
           <span className="grow">
-            This page is private to this link. Bookmark it or copy the address to come back; nobody else&apos;s
-            results are visible from here.
+            This page is private to this link. Keep the link to come back; nobody else&apos;s results are visible
+            from here.
           </span>
+          <CopyLink />
         </div>
       )}
 
