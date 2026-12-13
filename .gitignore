@@ -50,3 +50,6 @@ deploy/loadtest/run.zip
 *.tfvars
 !*.tfvars.example
 .terraform.lock.hcl
+
+# Compare-Overhead.ps1 results (collector-rs/scripts): runs and tables, sent by hand
+overhead-*/

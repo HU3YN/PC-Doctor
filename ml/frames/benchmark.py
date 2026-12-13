@@ -159,6 +159,11 @@ def time_calls(call, repeats: int, warmup: int = 5) -> dict:
     }
 
 
+class EngineUnavailable(RuntimeError):
+    """The engine did not really run where it was asked to (e.g. ONNX Runtime
+    fell back to the CPU because its CUDA libraries would not load)."""
+
+
 def bench_torch(net, data: np.ndarray, batch: int, device: str, repeats: int, threads: int) -> dict:
     torch.set_num_threads(threads)  # CPU threads PyTorch may use inside one call
     net = net.to(device).eval()
@@ -181,6 +186,11 @@ def bench_onnx(
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads  # CPU threads ONNX Runtime may use in one call
     session = ort.InferenceSession(str(path), options, providers=[provider])
+    # Asked for CUDA but its libraries did not load, ONNX Runtime warns and
+    # quietly runs on the CPU. Those timings must never be labelled GPU.
+    if provider not in session.get_providers():
+        used = session.get_providers()
+        raise EngineUnavailable(f"ONNX Runtime used {used} instead of {provider}")
     x = data[:batch].astype(np.float32)
     return time_calls(lambda: session.run(["logit"], {"frames_ms": x}), repeats)
 
@@ -232,10 +242,21 @@ def run(
     results = []
     for engine, device, threads in engines:
         for batch in batch_sizes:
-            if engine == "pytorch":
-                timing = bench_torch(net, data, batch, device, repeats, threads)
-            else:
-                timing = bench_onnx(onnx_path, data, batch, device, repeats, threads)
+            try:
+                if engine == "pytorch":
+                    timing = bench_torch(net, data, batch, device, repeats, threads)
+                else:
+                    timing = bench_onnx(onnx_path, data, batch, device, repeats, threads)
+            except Exception as error:  # noqa: BLE001 - one engine failing must not end the run
+                # A GPU path that cannot run here (a missing CUDA library, a
+                # card the installed build has no kernels for) is recorded
+                # once, and the other engines still run.
+                message = f"{type(error).__name__}: {error}".splitlines()[0][:300]
+                results.append(
+                    {"engine": engine, "device": device, "threads": threads, "error": message}
+                )
+                log(f"{engine:<12} {device:<21} {threads:2d} thr  did not run: {message}")
+                break
             timing.update(
                 {
                     "engine": engine,
@@ -265,7 +286,9 @@ def run(
         "software": {
             "python": platform.python_version(),
             "torch": torch.__version__,
+            "torch_cuda": torch.version.cuda,
             "onnxruntime": ort.__version__,
+            "onnxruntime_providers": ort.get_available_providers(),
             "torch_default_threads": default_threads,
         },
         "model": {
@@ -273,7 +296,10 @@ def run(
             "window_frames": WINDOW,
             "parameters": frame_model.count_parameters(net),
         },
-        "gpu_tested": any(device in ("cuda", "CUDAExecutionProvider") for _, device, _ in engines),
+        # Only timings that were really taken on the GPU count.
+        "gpu_tested": any(
+            r["device"] in ("cuda", "CUDAExecutionProvider") and "error" not in r for r in results
+        ),
         "results": results,
     }
     out_dir.mkdir(parents=True, exist_ok=True)

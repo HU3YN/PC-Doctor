@@ -111,6 +111,25 @@ sensor source.
 
 ## Comparing its overhead with the PowerShell collector
 
+**One command** does all of the below except the no-collector baseline. Start
+the game, stand in a repeatable scene, then in an administrator PowerShell
+window from the repository folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File collector-rs\scripts\Compare-Overhead.ps1 -Process GTA5.exe
+```
+
+It runs 3 rounds of 5 minutes per collector, the order alternating, and
+writes `overhead.md` (paste into `docs/results.md`) and `overhead.csv`:
+each collector's CPU use and peak memory, PresentMon's CPU use, and the
+game's average FPS and 1% low, as mean (lowest to highest). It warns when
+the two used different sensor sources. Without Rust installed, take
+`pcdoctor-capture.exe` from the `pcdoctor-capture-windows` artifact of a CI
+run (Actions > a ci run > Artifacts) and put it next to the script. CI runs
+the script once on GitHub's Windows runner (no game there, so no frames).
+
+The details:
+
 The question is what each collector costs the PC *while a game runs*. To
 measure it fairly:
 

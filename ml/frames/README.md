@@ -46,7 +46,23 @@ use the CUDA index from pytorch.org instead.
 
 ## Run
 
-From `ml/frames/`:
+**On Windows, one command** sets everything up and times it (GPU included
+when there is an NVIDIA card), from the repository folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ml\frames\Run-Benchmark.ps1            # CUDA 12.8 PyTorch + onnxruntime-gpu
+powershell -ExecutionPolicy Bypass -File ml\frames\Run-Benchmark.ps1 -CpuOnly   # smaller download, no GPU
+```
+
+It installs into `ml\frames\.venv` only, trains if there are no weights,
+exports and checks ONNX, runs `benchmark.py --repeats 200`, and writes
+`out\benchmark.md` (`summary.py`): a table for `docs/results.md` that names
+the hardware only and lists any engine that could not run, with the reason.
+ONNX Runtime asked for CUDA but unable to load it runs on the CPU and only
+warns; the benchmark checks which engine really ran, so such timings are
+never labelled GPU. CI runs it `-CpuOnly` on GitHub's Windows runner.
+
+By hand, from `ml/frames/`:
 
 ```bash
 python train.py                     # under a minute on a 4-core CPU; --series/--epochs to change size
@@ -300,7 +316,8 @@ modes are gone on this capture, nothing more.
   one is the smooth capped capture the capped-blip change needed.
 - **GPU not tested.** The build machine has no GPU. The CUDA paths in
   `benchmark.py` (PyTorch `cuda`, ONNX Runtime `CUDAExecutionProvider`) have
-  never run.
+  never run. `Run-Benchmark.ps1` installs PyTorch from the CUDA 12.8 index,
+  assumed to be what an RTX 50-series card needs; not yet tried on one.
 - Timings on a real desktop or laptop have not been measured.
 - Windows and macOS: `benchmark.py` has code to read CPU and RAM details there,
   but it has only run on Linux.

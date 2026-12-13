@@ -115,3 +115,39 @@ def test_benchmark_names_hardware_only(trained):
     for private in (socket.gethostname(), getpass.getuser()):
         if len(private) >= 3:
             assert private not in text
+
+
+def test_a_cpu_fallback_is_never_timed_as_gpu(trained):
+    # This build has no CUDA provider. Asked for it, ONNX Runtime warns and
+    # runs on the CPU; the benchmark must refuse to time that as GPU.
+    out, _ = trained
+    data = benchmark.to_windows(
+        benchmark.make_synthetic(2, seed=7, n_frames=benchmark.WINDOW * 2), benchmark.WINDOW
+    ).frames
+    with pytest.raises(benchmark.EngineUnavailable):
+        benchmark.bench_onnx(out / "model.onnx", data, 1, "CUDAExecutionProvider", 2, 1)
+
+
+def test_an_engine_that_cannot_run_is_recorded_and_the_rest_still_run(trained, monkeypatch):
+    import onnxruntime as ort
+
+    out, _ = trained
+    # As on a PC where onnxruntime-gpu is installed but CUDA does not load.
+    monkeypatch.setattr(
+        ort,
+        "get_available_providers",
+        lambda: ["CUDAExecutionProvider", "CPUExecutionProvider"],
+    )
+    report = benchmark.run(out, batch_sizes=(1, 4), repeats=2, threads=[1], log=lambda *_: None)
+    failed = [r for r in report["results"] if "error" in r]
+    assert [(r["engine"], r["device"]) for r in failed] == [
+        ("onnxruntime", "CUDAExecutionProvider")
+    ]
+    assert "EngineUnavailable" in failed[0]["error"]
+    assert report["gpu_tested"] is False
+    timed = [r for r in report["results"] if "error" not in r]
+    assert {(r["engine"], r["device"]) for r in timed} == {
+        ("pytorch", "cpu"),
+        ("onnxruntime", "CPUExecutionProvider"),
+    }
+    assert report["software"]["onnxruntime_providers"][0] == "CUDAExecutionProvider"

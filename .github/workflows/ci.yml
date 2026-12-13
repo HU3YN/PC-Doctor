@@ -221,6 +221,57 @@ jobs:
           $load = @($rows | Where-Object { $_.cpu_load_pct -ne '' })
           Write-Host "$($rows.Count) samples, $($load.Count) with CPU load"
           if ($load.Count -lt 3) { throw 'sensors.csv has fewer than 3 CPU load readings' }
+      # The overhead comparison harness, end to end on a tiny budget: one round
+      # of each collector on notepad (no frames on the runner), so it proves
+      # the script runs both and reads both manifests, not any number.
+      - name: Compare-Overhead.ps1 runs both collectors and writes its table
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'overhead'
+          ./scripts/Compare-Overhead.ps1 -Process notepad -Rounds 1 -Seconds 6 -PauseSeconds 0 `
+            -RustExe .\target\release\pcdoctor-capture.exe -OutDir $out
+          if ($LASTEXITCODE -ne 0) { throw "the harness stopped (exit code $LASTEXITCODE)" }
+          $rows = @(Import-Csv (Join-Path $out 'overhead.csv'))
+          if ($rows.Count -ne 2) { throw "expected 2 runs, got $($rows.Count)" }
+          foreach ($row in $rows) {
+            if (-not $row.collector_cpu_pct) { throw "no collector CPU figure for $($row.collector): $($row.note)" }
+          }
+          $table = Get-Content (Join-Path $out 'overhead.md') -Raw
+          if ($table -notmatch '\| powershell \(1 runs\)' -or $table -notmatch '\| rust \(1 runs\)') { throw 'the table lacks a row per collector' }
+          if ($table -match [regex]::Escape($env:COMPUTERNAME)) { throw 'the table names the computer' }
+      # The Windows build, to try on a real PC without installing Rust.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pcdoctor-capture-windows
+          path: |
+            collector-rs/target/release/pcdoctor-capture.exe
+            collector-rs/scripts/Compare-Overhead.ps1
+          retention-days: 14
+
+  # The model benchmark harness on Windows, CPU only (the runner has no GPU):
+  # proves the one-command script sets up and runs every step there.
+  ml-benchmark-windows:
+    name: model benchmark harness (real Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Run-Benchmark.ps1 -CpuOnly
+        shell: powershell
+        run: |
+          ./ml/frames/Run-Benchmark.ps1 -CpuOnly -Repeats 3
+          if ($LASTEXITCODE -ne 0) { throw "the harness stopped (exit code $LASTEXITCODE)" }
+          $table = Get-Content ml/frames/out/benchmark.md -Raw
+          Write-Host $table
+          if ($table -notmatch '\| pytorch \| cpu \|' -or $table -notmatch '\| onnxruntime \| CPUExecutionProvider \|') { throw 'the table lacks the CPU engines' }
+          if ($table -notmatch 'GPU timed:\*\* no') { throw 'a CPU-only run must not say the GPU was timed' }
+          $report = Get-Content ml/frames/out/benchmark.json -Raw
+          if ($report -match [regex]::Escape($env:COMPUTERNAME)) { throw 'benchmark.json names the computer' }
 
   deploy-manifests:
     name: k3s manifests (schema check)
