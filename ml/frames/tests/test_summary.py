@@ -69,6 +69,11 @@ def test_markdown_has_a_row_per_engine_and_a_column_per_batch():
     # The engine that did not run is named with its reason, never as a row.
     assert "- onnxruntime on CUDAExecutionProvider: EngineUnavailable: x" in text
     assert "| onnxruntime | CUDAExecutionProvider" not in text
+    with_note = dict(
+        REPORT,
+        software=dict(REPORT["software"], onnxruntime_cuda_libraries="preload_dlls failed: x"),
+    )
+    assert "- ONNX Runtime's CUDA libraries: preload_dlls failed: x" in summary.markdown(with_note)
 
 
 def test_main_writes_the_markdown_next_to_the_report(tmp_path, capsys):

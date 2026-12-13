@@ -100,7 +100,9 @@ try {
     Invoke-Checked 'Installing PyTorch' $py @('-m', 'pip', 'install', '--upgrade', 'torch', '--index-url', $TorchIndex)
 
     Step 'Installing ONNX Runtime and the analysis package'
-    $runtime = if ($CpuOnly) { 'onnxruntime' } else { 'onnxruntime-gpu' }
+    # [cuda,cudnn]: the CUDA and cuDNN libraries ONNX Runtime's GPU engine
+    # needs, as pip packages (onnxruntime 1.21+; loaded by benchmark.py).
+    $runtime = if ($CpuOnly) { 'onnxruntime' } else { 'onnxruntime-gpu[cuda,cudnn]' }
     # Only one of the two may be installed: they are the same Python package.
     $other = if ($CpuOnly) { 'onnxruntime-gpu' } else { 'onnxruntime' }
     & $py -m pip uninstall --yes --quiet $other 2>$null | Out-Null

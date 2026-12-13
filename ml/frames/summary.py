@@ -60,6 +60,9 @@ def markdown(report: dict) -> str:
     if failed:
         lines += ["", "Did not run:", ""]
         lines += [f"- {r['engine']} on {r['device']}: {r['error']}" for r in failed]
+        loading = software.get("onnxruntime_cuda_libraries")
+        if loading and any(r["device"] == "CUDAExecutionProvider" for r in failed):
+            lines.append(f"- ONNX Runtime's CUDA libraries: {loading}")
     return "\n".join(lines) + "\n"
 
 

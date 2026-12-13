@@ -195,6 +195,26 @@ def bench_onnx(
     return time_calls(lambda: session.run(["logit"], {"frames_ms": x}), repeats)
 
 
+def load_onnx_cuda_libraries(ort) -> str | None:
+    """Make ONNX Runtime's CUDA engine find CUDA and cuDNN. Since 1.21,
+    onnxruntime-gpu can load them from the NVIDIA packages that
+    `pip install onnxruntime-gpu[cuda,cudnn]` installs (preload_dlls). Its
+    default skips that when PyTorch's CUDA build is already loaded, as it is
+    here, and on the owner's PC (2026-12-13) the CUDA engine then fell back to
+    the CPU; directory="" asks for the NVIDIA packages' copies. Returns what
+    happened, for the report; None when there is nothing to do."""
+    if "CUDAExecutionProvider" not in ort.get_available_providers():
+        return None
+    preload = getattr(ort, "preload_dlls", None)
+    if preload is None:
+        return "onnxruntime has no preload_dlls (older than 1.21)"
+    try:
+        preload(directory="")
+    except Exception as error:  # noqa: BLE001 - the CUDA engine is then reported as not run
+        return f"preload_dlls failed: {type(error).__name__}: {error}".splitlines()[0][:300]
+    return "preload_dlls(directory='') from the NVIDIA pip packages"
+
+
 def run(
     out_dir: Path,
     batch_sizes=BATCH_SIZES,
@@ -235,6 +255,7 @@ def run(
     if torch.cuda.is_available():
         engines.append(("pytorch", "cuda", 1))
     engines += [("onnxruntime", "CPUExecutionProvider", n) for n in cpu_threads]
+    cuda_libraries = load_onnx_cuda_libraries(ort)
     if "CUDAExecutionProvider" in ort.get_available_providers():
         engines.append(("onnxruntime", "CUDAExecutionProvider", 1))
 
@@ -289,6 +310,7 @@ def run(
             "torch_cuda": torch.version.cuda,
             "onnxruntime": ort.__version__,
             "onnxruntime_providers": ort.get_available_providers(),
+            "onnxruntime_cuda_libraries": cuda_libraries,
             "torch_default_threads": default_threads,
         },
         "model": {

@@ -536,6 +536,61 @@ the owner's PC on 2026-12-08 (gh CLI, Windows PowerShell 5.1): "Verification
 succeeded" for this zip (digest `33d5d0b9...d40fde`), built by
 `release-collector.yml` at `refs/tags/collector-v1.0.0` in HU3YN/PC-Doctor.
 
+### Twelfth real run: Game capture from the PC Doctor window, collector 1.0.7 (2026-12-13, 12:39)
+
+Same PC (Ryzen 7 9800X3D, RTX 5080, 32 GB), GTA V, started with **Game
+capture** in the PC Doctor window of the portable dashboard (CI build of
+448df44, collector 1.0.7 inside it), as administrator, temperature driver
+installed and removed by the collector. The frame cap in GTA V was not
+recorded.
+
+| What | Measured |
+|---|---|
+| Capture | 300 s of 300 asked; GTA5.exe kept by GPU time (120.8 s, 53,631 frames); 5 other programs removed (SocialClubHelper.exe 8,784 frames, ChatGPT.exe 1,578, dwm.exe 232, copilotapp.exe 59, chrome.exe 1); game in front in 300 of 300 samples |
+| Frames | 178.8 FPS average, 1% low 99.2, 0.1% low 26.0; 7 hitches of 100 ms or more at separate times (3:01, 3:38, 3:38, 3:39, 4:25, 4:25 and one more), worst 265 ms; in all 7 the game's CPU work stalled while the GPU waited |
+| Sensors | LibreHardwareMonitorLib through PawnIO, 300 samples. CPU 44.0-47.1 °C (average 45.5), GPU 37.3-51.4 °C; CPU load 27.4% average, GPU 36.4%; RAM 68.6%, VRAM 33.3% |
+| PC Doctor's own cost | 0.33% of the whole CPU: collector 0.08% (peak 267 MB), PresentMon 0.06%, temperature reader 0.19% (peak 182 MB) |
+| New in 1.0.7, read from this PC | C: is on disk 0 (all three disks NVMe SSDs), so "Windows drive type" passed with the disk number, not the older all-disks guess; Device Manager: an empty list (no device with a problem); page file: managed by Windows, 1 file, 20,480 MB |
+| Analyzer (rules 2026.12.10) | Warning: stutter (the 7 separate hitches); warning: 4 disk events on Disk 3, which is not connected now (the USB drive of earlier runs, judged unimportant by the owner then); 33 checks passed, 2 not checked (memory test, laptop battery) |
+
+The hitch pattern is the one runs 7-11 showed without a cap. Owner's label:
+not given yet.
+
+**The 1.0.7 release** (send the result back and open it, the network-drive
+fix, Device Manager, page file and disk numbers, one question fewer):
+tagged by the owner at 448df44 on 2026-12-13, released by the workflow.
+Rebuilt from the tag with `collector_build.py`, the zip is byte-identical to
+the published one (SHA-256
+`669c0ab6294b0d9f105ff04ac60b89a8cdfdbd15948dd9d4fd836505e7b45eb6`, 31
+files). `gh attestation verify` on the owner's PC: not reported yet. Run 12
+used the same collector code from the dashboard build, not this zip.
+
+### Model speed on the owner's PC (2026-12-13, 12:58)
+
+`ml\frames\Run-Benchmark.ps1` on the Ryzen 7 9800X3D (16 logical cores,
+31.2 GB) with the RTX 5080: Python 3.12.10, PyTorch 2.11.0+cu128,
+ONNX Runtime 1.32.0 (onnxruntime-gpu), the trained 8,049-parameter model,
+200 timed calls per cell. Median time per call in ms, p95 in brackets.
+
+| Engine | Device | Threads | Batch 1 | Batch 8 | Batch 64 | Batch 256 |
+|---|---|---|---|---|---|---|
+| PyTorch | CPU | 1 | 0.173 (0.186) | 0.888 (0.984) | 5.953 (6.255) | 22.9 (23.2) |
+| PyTorch | CPU | 16 | 0.174 (0.439) | 0.666 (0.985) | 3.083 (3.511) | 4.925 (5.980) |
+| PyTorch | CUDA (RTX 5080) | 1 | 0.356 (0.571) | 0.350 (0.594) | 0.449 (0.928) | 0.419 (0.570) |
+| ONNX Runtime | CPU | 1 | 0.058 (0.062) | 0.371 (0.426) | 3.577 (3.645) | 14.2 (14.3) |
+| ONNX Runtime | CPU | 16 | 0.048 (0.052) | 0.129 (0.206) | 0.464 (0.723) | 1.802 (2.571) |
+
+ONNX Runtime on CUDA did not run: asked for it, ONNX Runtime used the CPU
+(its CUDA libraries did not load), which the benchmark detected and left
+out instead of reporting CPU times as GPU. For this small model the GPU's
+fixed cost per call (about 0.35 ms) is larger than the whole CPU call at
+batch 1: ONNX Runtime on the CPU was about 7 times faster than PyTorch on
+the GPU there (0.048 against 0.356 ms). The two were level at batch 64
+(0.464 against 0.449 ms), and at batch 256 the GPU was about 4 times
+faster (0.419 against 1.802 ms). The ONNX CUDA row needs a second run with
+the CUDA libraries loaded (`onnxruntime-gpu[cuda,cudnn]`, benchmark.py
+since 2026-12-13).
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this
@@ -546,7 +601,8 @@ project's code, not real-world accuracy.
 | Fuzzing: inputs run, crashes found and fixed | About 161,000 Python inputs in two long runs (80,485 and 80,704, 5,000 per property); 10 crash bugs found and fixed, each with a regression test; the second run, after the fixes, found none. Go `FuzzCleanRun`: 1,115,863 executions in 61 s, none found. Third run, 2026-12-02 (code as of a8aed9e): 85,704 Python inputs and 1,138,092 Go executions, none found | Cloud build container (4 CPUs), Hypothesis 6.170.15, Go 1.24, 2026-11-14. Details: [fuzz/README.md](../fuzz/README.md) |
 | Upload service memory for a zip bomb | Checking a 298 KB zip that unpacks to 300 MB allocated 775 MB before the fix and 1 MB after | `TestZipBombIsNotHeldInMemoryUnpacked`, cloud build container, 2026-11-14 |
 | Photo reading time on a busy machine | About 40 s per photo before running Tesseract single-threaded, about 0.2 s after (one 1280x720 test image, 3 tries each) | Cloud build container, 4 CPUs at load ~13 from other jobs, 2026-11-14. Not a benchmark: it shows the thread setting mattered |
-| Fault types detected | 32 (was 29 at rules 2026.11.2) | rules version 2026.11.7, `pcdoctor-analyze rules`, 2026-12-04 |
+| Fault types detected | 37 (was 32 at rules 2026.11.7) | rules version 2026.12.10, `pcdoctor-analyze rules`, 2026-12-13 |
+| Frame-time model, time per call on the owner's PC | Batch 1: ONNX Runtime CPU 0.048 ms (16 threads), PyTorch RTX 5080 0.356 ms; batch 256: PyTorch RTX 5080 0.419 ms, ONNX Runtime CPU 1.802 ms | Ryzen 7 9800X3D + RTX 5080, 200 calls per cell, 2026-12-13; table under "Model speed on the owner's PC" |
 
 ## Plumbing checks - not results
 

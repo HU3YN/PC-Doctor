@@ -151,3 +151,40 @@ def test_an_engine_that_cannot_run_is_recorded_and_the_rest_still_run(trained, m
         ("onnxruntime", "CPUExecutionProvider"),
     }
     assert report["software"]["onnxruntime_providers"][0] == "CUDAExecutionProvider"
+
+
+def test_onnx_cuda_libraries_are_loaded_from_the_nvidia_packages(monkeypatch):
+    calls = []
+
+    class FakeOrt:
+        @staticmethod
+        def get_available_providers():
+            return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+        @staticmethod
+        def preload_dlls(**kwargs):
+            calls.append(kwargs)
+
+    assert "NVIDIA pip packages" in benchmark.load_onnx_cuda_libraries(FakeOrt)
+    assert calls == [{"directory": ""}]
+
+    class NoCuda(FakeOrt):
+        @staticmethod
+        def get_available_providers():
+            return ["CPUExecutionProvider"]
+
+    assert benchmark.load_onnx_cuda_libraries(NoCuda) is None
+
+    class Old:
+        @staticmethod
+        def get_available_providers():
+            return ["CUDAExecutionProvider"]
+
+    assert "older than 1.21" in benchmark.load_onnx_cuda_libraries(Old)
+
+    class Broken(FakeOrt):
+        @staticmethod
+        def preload_dlls(**kwargs):
+            raise OSError("cudnn64_9.dll not found")
+
+    assert "OSError: cudnn64_9.dll not found" in benchmark.load_onnx_cuda_libraries(Broken)
