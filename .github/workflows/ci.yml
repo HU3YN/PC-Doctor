@@ -228,7 +228,7 @@ jobs:
         shell: powershell
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'overhead'
-          ./scripts/Compare-Overhead.ps1 -Process notepad -Rounds 1 -Seconds 6 -PauseSeconds 0 `
+          ./scripts/Compare-Overhead.ps1 -Process notepad -Rounds 1 -Seconds 6 -PauseSeconds 0 -StartIn 1 `
             -RustExe .\target\release\pcdoctor-capture.exe -OutDir $out
           if ($LASTEXITCODE -ne 0) { throw "the harness stopped (exit code $LASTEXITCODE)" }
           $rows = @(Import-Csv (Join-Path $out 'overhead.csv'))

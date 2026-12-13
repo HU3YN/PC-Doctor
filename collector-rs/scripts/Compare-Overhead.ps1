@@ -41,6 +41,10 @@
 .PARAMETER PauseSeconds
     Wait between captures. Default 30.
 
+.PARAMETER StartIn
+    Seconds before the first capture, to switch back to the game (it draws
+    no frames while another window is in front). Default 15.
+
 .PARAMETER RustExe
     pcdoctor-capture.exe. Default: next to this script, then
     collector-rs\target\release.
@@ -65,6 +69,8 @@ param(
     [int]$Seconds = 300,
     [ValidateRange(0, 3600)]
     [int]$PauseSeconds = 30,
+    [ValidateRange(0, 300)]
+    [int]$StartIn = 15,
     [string]$RustExe = '',
     [string]$CollectorDir = '',
     [string]$OutDir = '',
@@ -200,6 +206,14 @@ Write-Host "Comparing the collectors on $Process : $Rounds rounds of $Seconds s 
 Write-Host "Keep the game in front and in the same scene. Results go to $OutDir"
 
 # ---- the captures -------------------------------------------------------
+if ($StartIn -gt 0) {
+    Write-Host "Switch to the game now: the first capture starts in $StartIn seconds." -ForegroundColor Yellow
+    for ($left = $StartIn; $left -gt 0; $left--) {
+        Write-Host -NoNewline "`r  $left s  "
+        Start-Sleep -Seconds 1
+    }
+    Write-Host ''
+}
 $results = New-Object System.Collections.Generic.List[object]
 $first = $true
 for ($round = 1; $round -le $Rounds; $round++) {
