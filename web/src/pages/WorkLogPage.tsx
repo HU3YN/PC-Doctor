@@ -7,6 +7,7 @@ import { Chips, ErrorNotice, Icon, Loading, StatusBadge, TableWrap } from "../co
 import { formatDate, formatMinutes } from "../format";
 import { useDebounced } from "../useDebounced";
 import { Swap } from "../components/Motion";
+import { useHidden } from "../components/Undo";
 
 export function WorkLogPage() {
   const navigate = useNavigate();
@@ -28,7 +29,9 @@ export function WorkLogPage() {
     onSuccess: () => client.invalidateQueries(),
   });
 
-  const items = log.data?.items ?? [];
+  const hidden = useHidden(); // deleted, waiting out the undo time
+  const items = (log.data?.items ?? []).filter((entry) => !hidden.has(`entry:${entry.id}`));
+  const total = (log.data?.total ?? 0) - ((log.data?.items.length ?? 0) - items.length);
   const filtered = Boolean(search || category || status);
   const minutes = items.reduce((sum, entry) => sum + (entry.minutes_spent ?? 0), 0);
 
@@ -94,7 +97,7 @@ export function WorkLogPage() {
           </select>
           {log.data && (
             <span className="muted small">
-              {log.data.total} {log.data.total === 1 ? "entry" : "entries"}
+              {total} {total === 1 ? "entry" : "entries"}
               {minutes > 0 ? ` · ${formatMinutes(minutes)} logged` : ""}
             </span>
           )}

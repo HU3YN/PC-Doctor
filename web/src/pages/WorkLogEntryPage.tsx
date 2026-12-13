@@ -1,10 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api";
 import { Chips, ErrorNotice, Icon, Loading, SimilarCases, StatusBadge } from "../components/Bits";
 import { formatDate, formatMinutes } from "../format";
-import { Swap } from "../components/Motion";
+import { deleteLater } from "../components/Undo";
 
 function TextSection({ title, text }: { title: string; text: string }) {
   if (!text) return null;
@@ -37,18 +37,24 @@ export function WorkLogEntryPage() {
         limit: 4,
       }),
   });
-  const remove = useMutation({
-    mutationFn: () => api.deleteEntry(entryId),
-    onSuccess: () => {
-      // Forget the deleted entry's own queries instead of refreshing them
-      // (each would fetch a 404 while the page is still on screen).
-      const gone = (key: readonly unknown[]) =>
-        key[1] === entryId && ["entry", "similar-to"].includes(String(key[0]));
-      navigate("/worklog");
-      client.removeQueries({ predicate: (query) => gone(query.queryKey) });
-      void client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
-    },
-  });
+  // Delete with undo: back to the work log at once, sent to the server
+  // after the undo time unless undone (components/Undo.tsx).
+  const remove = (title: string) => {
+    deleteLater({
+      key: `entry:${entryId}`,
+      text: `Deleted "${title}"`,
+      commit: async (keepalive) => {
+        await api.deleteEntry(entryId, keepalive ? { keepalive } : undefined);
+        const gone = (key: readonly unknown[]) =>
+          key[1] === entryId && ["entry", "similar-to"].includes(String(key[0]));
+        client.removeQueries({ predicate: (query) => gone(query.queryKey) });
+        await client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
+      },
+      restore: () => void client.invalidateQueries({ queryKey: ["worklog"] }),
+    });
+    navigate("/worklog");
+  };
+
 
   if (entry.isLoading) return <Loading what="Loading the entry" />;
   if (entry.error || !data)
@@ -83,17 +89,13 @@ export function WorkLogEntryPage() {
           </Link>
           <button
             className="btn danger"
-            disabled={remove.isPending}
-            onClick={() => {
-              if (window.confirm("Delete this work-log entry?")) remove.mutate();
-            }}
+            onClick={() => remove(data.title)}
           >
-            <Swap>{remove.isPending ? "Deleting..." : "Delete"}</Swap>
+            Delete
           </button>
         </div>
       </div>
 
-      <ErrorNotice error={remove.error} />
       {data.privacy_warnings.length > 0 && (
         <div className="notice warn">
           <Icon name="warning" />

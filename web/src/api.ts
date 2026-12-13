@@ -510,7 +510,7 @@ export const api = {
   updateRun: (id: string, patch: { label?: string; notes?: string }) =>
     request<RunDetail>(`/api/runs/${part(id)}`, json("PATCH", patch)),
   reanalyzeRun: (id: string) => request<RunDetail>(`/api/runs/${part(id)}/reanalyze`, { method: "POST" }),
-  deleteRun: (id: string) => request<void>(`/api/runs/${part(id)}`, { method: "DELETE" }),
+  deleteRun: (id: string, extra?: RequestInit) => request<void>(`/api/runs/${part(id)}`, { method: "DELETE", ...extra }),
   runLinks: (id: string) => request<ShareLink[]>(`/api/runs/${part(id)}/links`),
   revokeRunLink: (id: string, linkId: number) =>
     request<void>(`/api/runs/${part(id)}/links/${part(linkId)}`, { method: "DELETE" }),
@@ -521,7 +521,7 @@ export const api = {
   createEntry: (input: WorkLogInput) => request<WorkLogEntry>("/api/worklog", json("POST", input)),
   updateEntry: (id: number, input: WorkLogInput) =>
     request<WorkLogEntry>(`/api/worklog/${part(id)}`, json("PUT", input)),
-  deleteEntry: (id: number) => request<void>(`/api/worklog/${part(id)}`, { method: "DELETE" }),
+  deleteEntry: (id: number, extra?: RequestInit) => request<void>(`/api/worklog/${part(id)}`, { method: "DELETE", ...extra }),
   similar: (body: {
     text?: string;
     codes?: string[];
@@ -555,7 +555,7 @@ export const api = {
   myRuns: () => request<{ items: RunSummary[]; total: number }>("/api/me/runs"),
   myRun: (id: string) => request<RunDetail>(`/api/me/runs/${part(id)}`),
   mySeries: (id: string) => request<Series>(`/api/me/runs/${part(id)}/series`),
-  deleteMyRun: (id: string) => request<void>(`/api/me/runs/${part(id)}`, { method: "DELETE" }),
+  deleteMyRun: (id: string, extra?: RequestInit) => request<void>(`/api/me/runs/${part(id)}`, { method: "DELETE", ...extra }),
 
   sharedRun: (key: string) => request<RunDetail>(`/api/shared/${encodeURIComponent(key)}`),
   sharedSeries: (key: string) => request<Series>(`/api/shared/${encodeURIComponent(key)}/series`),
@@ -581,7 +581,7 @@ export const api = {
   describePhoto: (id: string) => request<InboxPhoto>(`/api/inbox/${part(id)}/describe`, { method: "POST" }),
   linkPhoto: (id: string, workLogId: number | null) =>
     request<InboxPhoto>(`/api/inbox/${part(id)}`, json("PATCH", { work_log_id: workLogId })),
-  deletePhoto: (id: string) => request<void>(`/api/inbox/${part(id)}`, { method: "DELETE" }),
+  deletePhoto: (id: string, extra?: RequestInit) => request<void>(`/api/inbox/${part(id)}`, { method: "DELETE", ...extra }),
 
   liveSessions: () => request<LiveSummary[]>("/api/live"),
   openLive: (label: string) => request<LiveOpened>("/api/live", json("POST", { label })),

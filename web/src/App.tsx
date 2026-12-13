@@ -18,6 +18,7 @@ import { SnapPage } from "./pages/SnapPage";
 import { WorkLogEntryPage } from "./pages/WorkLogEntryPage";
 import { WorkLogFormPage } from "./pages/WorkLogFormPage";
 import { WorkLogPage } from "./pages/WorkLogPage";
+import { UndoBar } from "./components/Undo";
 
 // The pages with charts (Recharts) or the QR code library load on first
 // use, so the runs list, guest page and phone page stay small.
@@ -284,6 +285,7 @@ export function App() {
         </ErrorBoundary>
       </main>
       <Footer master={master} />
+      <UndoBar />
     </>
   );
 }

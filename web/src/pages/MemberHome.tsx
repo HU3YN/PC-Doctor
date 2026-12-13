@@ -1,20 +1,28 @@
 // What a member sees: their own runs, and nothing of anyone else's.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
 import { api } from "../api";
 import { ErrorNotice, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { UploadZone } from "../components/UploadZone";
 import { formatDateTime } from "../format";
+import { deleteLater, useHidden } from "../components/Undo";
 
 export function MemberHome() {
   const client = useQueryClient();
   const runs = useQuery({ queryKey: ["my-runs"], queryFn: api.myRuns });
-  const remove = useMutation({
-    mutationFn: (id: string) => api.deleteMyRun(id),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["my-runs"] }),
-  });
-  const items = runs.data?.items ?? [];
+  const hidden = useHidden();
+  const remove = (id: string) =>
+    deleteLater({
+      key: `run:${id}`,
+      text: "Deleted the run",
+      commit: async (keepalive) => {
+        await api.deleteMyRun(id, keepalive ? { keepalive } : undefined);
+        await client.invalidateQueries({ queryKey: ["my-runs"] });
+      },
+      restore: () => void client.invalidateQueries({ queryKey: ["my-runs"] }),
+    });
+  const items = (runs.data?.items ?? []).filter((run) => !hidden.has(`run:${run.id}`));
   return (
     <div className="stack-24">
       <div className="page-head">
@@ -24,7 +32,7 @@ export function MemberHome() {
         </div>
       </div>
       <UploadZone />
-      <ErrorNotice error={runs.error ?? remove.error} />
+      <ErrorNotice error={runs.error} />
       {runs.isLoading && <Loading what="Loading your runs" />}
       {runs.isSuccess && items.length === 0 && (
         <div className="empty">
@@ -76,10 +84,7 @@ export function MemberHome() {
                   <td>
                     <button
                       className="btn quiet small"
-                      disabled={remove.isPending}
-                      onClick={() => {
-                        if (window.confirm("Delete this run? This cannot be undone.")) remove.mutate(run.id);
-                      }}
+                      onClick={() => remove(run.id)}
                     >
                       Delete
                     </button>

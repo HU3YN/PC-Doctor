@@ -6,6 +6,7 @@ import { ErrorNotice, Loading, SeverityBadge, TableWrap } from "../components/Bi
 import { UploadZone } from "../components/UploadZone";
 import { formatDateTime, formatNumber, shortCpu } from "../format";
 import { Swap } from "../components/Motion";
+import { useHidden } from "../components/Undo";
 
 function GettingStarted() {
   const client = useQueryClient();
@@ -39,7 +40,8 @@ function GettingStarted() {
 export function RunsPage() {
   const navigate = useNavigate();
   const runs = useQuery({ queryKey: ["runs"], queryFn: api.runs });
-  const items = runs.data?.items ?? [];
+  const hidden = useHidden(); // deleted, waiting out the undo time
+  const items = (runs.data?.items ?? []).filter((run) => !hidden.has(`run:${run.id}`));
 
   return (
     <div className="stack-24">

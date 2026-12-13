@@ -9,6 +9,7 @@ import { api, type InboxPhoto } from "../api";
 import { Chips, ErrorNotice, Icon, Loading, SimilarCases, TableWrap } from "../components/Bits";
 import { formatDateTime } from "../format";
 import { Swap } from "../components/Motion";
+import { deleteLater, useHidden } from "../components/Undo";
 
 function QrPanel() {
   const info = useQuery({ queryKey: ["collector"], queryFn: api.collector });
@@ -150,7 +151,16 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["inbox"] });
   const describe = useMutation({ mutationFn: () => api.describePhoto(photo.id), onSuccess: refresh });
-  const remove = useMutation({ mutationFn: () => api.deletePhoto(photo.id), onSuccess: refresh });
+  const remove = () =>
+    deleteLater({
+      key: `photo:${photo.id}`,
+      text: "Deleted the photo",
+      commit: async (keepalive) => {
+        await api.deletePhoto(photo.id, keepalive ? { keepalive } : undefined);
+        await client.invalidateQueries({ queryKey: ["inbox"] });
+      },
+      restore: () => void client.invalidateQueries({ queryKey: ["inbox"] }),
+    });
   const codes = [...photo.stop_codes.map((code) => code.hex), ...photo.unknown_codes, ...(photo.ai?.error_codes ?? [])];
   const unique = [...new Set(codes)];
   const top = photo.stop_codes[0];
@@ -180,10 +190,7 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
           )}
           <button
             className="btn danger"
-            disabled={remove.isPending}
-            onClick={() => {
-              if (window.confirm("Delete this photo?")) remove.mutate();
-            }}
+            onClick={remove}
           >
             Delete
           </button>
@@ -237,7 +244,7 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
             <span className="muted small">Sends this photo to the AI provider.</span>
           </div>
         )}
-        <ErrorNotice error={describe.error ?? remove.error} />
+        <ErrorNotice error={describe.error} />
         {photo.cases.length > 0 && (
           <div className="stack-8">
             <h3>You have seen this before</h3>
@@ -253,7 +260,8 @@ export function InboxPage() {
   // New photos show up by themselves while the page is open.
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox, refetchInterval: 4000 });
   const assist = useQuery({ queryKey: ["assist"], queryFn: api.assist, staleTime: Infinity });
-  const items = inbox.data?.items ?? [];
+  const hidden = useHidden(); // deleted, waiting out the undo time
+  const items = (inbox.data?.items ?? []).filter((photo) => !hidden.has(`photo:${photo.id}`));
   return (
     <div className="stack-24">
       <div className="page-head">

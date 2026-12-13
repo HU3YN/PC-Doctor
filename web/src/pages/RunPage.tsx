@@ -10,6 +10,7 @@ import { RunCharts } from "../components/Charts";
 import { KeyReadings } from "../components/KeyReadings";
 import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeKey } from "../format";
 import { Swap } from "../components/Motion";
+import { deleteLater } from "../components/Undo";
 
 function FindingRow({ finding, categories }: { finding: Finding; categories: Record<string, string> }) {
   const evidence = Object.entries(finding.evidence);
@@ -464,19 +465,26 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       void client.invalidateQueries({ queryKey: ["series", id] });
     },
   });
-  const remove = useMutation({
-    mutationFn: () => api.deleteRun(id),
-    onSuccess: () => {
-      // Forget the deleted run's own queries instead of refreshing them: they
-      // are still on screen for a moment and would each fetch a 404.
-      const gone = (key: readonly unknown[]) =>
-        key[1] === id && ["run", "series", "compare", "run-links"].includes(String(key[0]));
-      deletedRuns.add(id);
-      navigate("/");
-      client.removeQueries({ predicate: (query) => gone(query.queryKey) });
-      void client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
-    },
-  });
+  // Delete with undo: back to the list at once, sent to the server after
+  // the undo time unless undone (components/Undo.tsx).
+  const remove = (name: string) => {
+    deleteLater({
+      key: `run:${id}`,
+      text: `Deleted "${name}"`,
+      commit: async (keepalive) => {
+        await api.deleteRun(id, keepalive ? { keepalive } : undefined);
+        // Forget the run's own queries instead of refreshing them: each would
+        // fetch a 404.
+        const gone = (key: readonly unknown[]) =>
+          key[1] === id && ["run", "series", "compare", "run-links"].includes(String(key[0]));
+        deletedRuns.add(id);
+        client.removeQueries({ predicate: (query) => gone(query.queryKey) });
+        await client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
+      },
+      restore: () => void client.invalidateQueries({ queryKey: ["runs"] }),
+    });
+    navigate("/");
+  };
 
   if (run.isLoading) return <RunSkeleton />;
   if (run.error || !run.data) {
@@ -579,10 +587,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           {!limited && (
             <button
               className="btn danger"
-              disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm("Delete this run? Work-log entries made from it are kept.")) remove.mutate();
-              }}
+              onClick={() => remove(data.label || data.headline)}
             >
               Delete
             </button>
@@ -590,7 +595,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
         </div>
       </div>
 
-      <ErrorNotice error={rename.error ?? reanalyze.error ?? remove.error} />
+      <ErrorNotice error={rename.error ?? reanalyze.error} />
 
       <div className={`verdict ${data.verdict}`}>
         <div>
