@@ -624,6 +624,13 @@ report). ONNX Runtime ran on the GPU. Median ms per call, p95 in brackets:
   (0.404 and 0.415).
 - **Big batches:** at 256 the GPU (about 0.41 ms either engine) is about 5
   times faster than ONNX Runtime on 16 CPU threads (1.972 ms).
+- **Not quite like for like (found the same day):** in both runs the
+  PyTorch GPU figures left out copying the input to the GPU and the answer
+  back, which the ONNX Runtime figures include, so PyTorch on the GPU was
+  given a small head start and ONNX Runtime still beat it. benchmark.py
+  times both the same way since 2026-12-13 (`timing_includes` in the
+  report); a third run will give comparable PyTorch GPU figures. The CPU
+  rows and the CPU-against-GPU finding are unaffected in direction.
 - **Repeatability:** the rows timed in both runs agree within about 10%
   (e.g. PyTorch CUDA batch 256 0.419 and 0.415 ms; ONNX Runtime CPU 16
   threads batch 256 1.802 and 1.972 ms, whose p95 of 5.99 ms shows it is the

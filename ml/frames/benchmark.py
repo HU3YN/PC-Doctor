@@ -167,13 +167,15 @@ class EngineUnavailable(RuntimeError):
 def bench_torch(net, data: np.ndarray, batch: int, device: str, repeats: int, threads: int) -> dict:
     torch.set_num_threads(threads)  # CPU threads PyTorch may use inside one call
     net = net.to(device).eval()
-    x = torch.as_tensor(data[:batch]).to(device)
+    x = torch.as_tensor(data[:batch])  # on the CPU, like the frames a capture gives
 
     def call():
+        # The same work ONNX Runtime does in session.run: the input goes to
+        # the device, the model runs, the answer comes back to the CPU. Until
+        # 2026-12-13 the input went to the GPU once, before timing, so the
+        # PyTorch GPU figures left out the copies the ONNX ones included.
         with torch.no_grad():
-            net(x)
-        if device == "cuda":
-            torch.cuda.synchronize()  # GPU work is asynchronous: wait for it to finish
+            net(x.to(device)).cpu()  # .cpu() waits for the GPU to finish
 
     return time_calls(call, repeats)
 
@@ -319,6 +321,9 @@ def run(
             "parameters": frame_model.count_parameters(net),
         },
         # Only timings that were really taken on the GPU count.
+        "timing_includes": (
+            "both engines: the input copied to the device, the model, the answer copied back"
+        ),
         "gpu_tested": any(
             r["device"] in ("cuda", "CUDAExecutionProvider") and "error" not in r for r in results
         ),

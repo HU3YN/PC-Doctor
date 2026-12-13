@@ -100,6 +100,8 @@ def test_benchmark_names_hardware_only(trained):
     out, _ = trained
     report = benchmark.run(out, batch_sizes=(1, 4), repeats=2, threads=[1, 2], log=lambda *_: None)
     assert {r["engine"] for r in report["results"]} == {"pytorch", "onnxruntime"}
+    # Both engines are timed doing the same work, copies included.
+    assert "copied" in report["timing_includes"]
     for r in report["results"]:
         assert r["median_ms"] > 0 and r["p95_ms"] >= r["median_ms"]
     assert set(report["machine"]) == {
