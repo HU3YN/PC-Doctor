@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
@@ -7,7 +7,17 @@ import { rememberCheck } from "../myChecks";
 import { ErrorNotice, Icon } from "./Bits";
 import { Swap } from "./Motion";
 
-/** Drop a collector zip (or a PresentMon CSV) to upload and open its diagnosis. */
+/** The drop zone that takes files dropped anywhere on the page: the first
+ *  one mounted, so a page with two never uploads a file twice. */
+let pageOwner: symbol | null = null;
+
+function carriesFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+/** Drop a collector zip (or a PresentMon CSV) to upload and open its diagnosis.
+ *  A file dropped anywhere on the page counts too: missing the box would
+ *  otherwise make the browser open or download the zip. */
 export function UploadZone() {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -40,6 +50,38 @@ export function UploadZone() {
     const files = Array.from(list ?? []);
     if (files.length > 0) upload.mutate(files);
   }
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
+  useEffect(() => {
+    const me = Symbol("upload zone");
+    if (pageOwner) return undefined;
+    pageOwner = me;
+    const onDragOver = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      setOver(true);
+    };
+    const onDragLeave = (event: DragEvent) => {
+      // Leaving the window (not just moving between elements).
+      if (event.relatedTarget === null) setOver(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!carriesFiles(event) || event.defaultPrevented) return;
+      event.preventDefault();
+      setOver(false);
+      sendRef.current(event.dataTransfer?.files ?? null);
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+      if (pageOwner === me) pageOwner = null;
+    };
+  }, []);
 
   return (
     <div className="stack-8">

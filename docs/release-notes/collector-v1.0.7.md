@@ -34,6 +34,9 @@ owner's (2026-12-13). Three new things are collected:
   send the result there, and after a yes the diagnosis opens in the browser
   by itself, also when the collector ran as administrator: the first
   PCDoctor.cmd window, which is not elevated, opens it.
+- One question fewer: the collector no longer asks for a run label (almost
+  everyone skipped it; a run can be renamed on the dashboard, and `-Label`
+  still sets one).
 - Started from a mapped network drive, the administrator window could not
   see that drive and wrongly said the collector had been opened from inside
   the zip. It now says it is on a network drive and runs without

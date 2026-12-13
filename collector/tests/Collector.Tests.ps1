@@ -915,7 +915,7 @@ Describe 'Read-PCDoctorAnswer' {
     It 'is what every question in the collector uses' {
         $script = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Collect-PCDoctor.ps1') -Raw
         $script | Should -Not -Match 'Read-Host'
-        ([regex]::Matches($script, 'Read-PCDoctorAnswer')).Count | Should -Be 5
+        ([regex]::Matches($script, 'Read-PCDoctorAnswer')).Count | Should -Be 4
     }
 }
 

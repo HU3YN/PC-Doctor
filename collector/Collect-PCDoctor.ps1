@@ -167,9 +167,8 @@ if (-not $Mode) {
         Write-Host '  2) Performance capture  - 5 minutes while a game or stress test runs: adds frame times and sensors'
         $choice = Read-PCDoctorAnswer -Prompt '  Choose 1 or 2 [1]'
         if ($choice.Trim() -eq '2') { $Mode = 'Capture' } else { $Mode = 'Quick' }
-        if (-not $Label) {
-            $Label = Read-PCDoctorAnswer -Prompt '  Label for this run - optional, never a customer name (Enter to skip)'
-        }
+        # No label question: nearly everyone pressed Enter, and a run can be
+        # renamed on the dashboard. -Label still sets one.
         Write-Host ''
     } else {
         $Mode = 'Quick'
