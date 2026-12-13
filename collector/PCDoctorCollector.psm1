@@ -581,6 +581,25 @@ function Get-PCDoctorDeviceProblems {
     return , @($found)
 }
 
+function Get-PCDoctorPageFile {
+    # Whether Windows has a page file, and how big. File paths are not kept.
+    # $null when the list cannot be read.
+    param($ComputerSystem)
+    try {
+        $files = @(Get-CimInstance -ClassName Win32_PageFileUsage -ErrorAction Stop)
+    } catch { return $null }
+    $sizes = @($files | ForEach-Object { Get-PCDoctorNumberOrNull $_.AllocatedBaseSize } | Where-Object { $null -ne $_ })
+    $automatic = $null
+    if ($ComputerSystem -and $null -ne $ComputerSystem.AutomaticManagedPagefile) {
+        $automatic = [bool]$ComputerSystem.AutomaticManagedPagefile
+    }
+    return [ordered]@{
+        automatic = $automatic
+        files     = $files.Count
+        total_mb  = $(if ($sizes.Count) { [int64](($sizes | Measure-Object -Sum).Sum) } else { $null })
+    }
+}
+
 function Get-PCDoctorSpecs {
     # The parts in the PC and the Windows version. Deliberately NOT collected:
     # computer name, user names, serial numbers, MAC or IP addresses.
@@ -684,6 +703,7 @@ function Get-PCDoctorSpecs {
         power_plan_guid = $plan.guid
         battery         = Get-PCDoctorBattery
         device_problems = Get-PCDoctorDeviceProblems
+        page_file       = Get-PCDoctorPageFile -ComputerSystem $system
     }
 }
 

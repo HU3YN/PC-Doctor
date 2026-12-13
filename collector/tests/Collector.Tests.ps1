@@ -1106,6 +1106,32 @@ Describe 'Get-PCDoctorDeviceProblems' {
     }
 }
 
+Describe 'Get-PCDoctorPageFile' {
+    It 'counts the page files and adds up their size, without their paths' {
+        Mock -ModuleName PCDoctorCollector Get-CimInstance {
+            @(
+                [pscustomobject]@{ Name = 'C:\pagefile.sys'; AllocatedBaseSize = 4096 },
+                [pscustomobject]@{ Name = 'D:\pagefile.sys'; AllocatedBaseSize = 2048 }
+            )
+        }
+        $page = Get-PCDoctorPageFile -ComputerSystem ([pscustomobject]@{ AutomaticManagedPagefile = $false })
+        $page.files | Should -Be 2
+        $page.total_mb | Should -Be 6144
+        $page.automatic | Should -BeFalse
+        (ConvertTo-Json -InputObject $page) | Should -Not -Match 'pagefile'
+    }
+
+    It 'reports no page file, and $null when it cannot read' {
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { }
+        $none = Get-PCDoctorPageFile -ComputerSystem $null
+        $none.files | Should -Be 0
+        $none.total_mb | Should -BeNullOrEmpty
+        $none.automatic | Should -BeNullOrEmpty
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'WMI is broken' }
+        Get-PCDoctorPageFile -ComputerSystem $null | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Reading this PC' {
     It 'reads specs without names or serial numbers' {
         $specs = Get-PCDoctorSpecs
@@ -1115,6 +1141,7 @@ Describe 'Reading this PC' {
         foreach ($module in @($specs.memory.modules)) { $module.Contains('bank') | Should -BeTrue }
         $specs.system.type | Should -BeIn @('desktop', 'laptop', 'server')
         , $specs.device_problems | Should -BeOfType [array]
+        $specs.page_file.Contains('files') | Should -BeTrue
         foreach ($device in @($specs.device_problems)) { $device.problem_code | Should -Not -Be 0 }
         $json = ConvertTo-Json -InputObject $specs -Depth 8
         $json | Should -Not -Match ([regex]::Escape($env:COMPUTERNAME))

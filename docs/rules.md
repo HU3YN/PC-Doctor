@@ -43,6 +43,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `driver.device_problem` | Driver | Device Manager shows a device with a problem: a missing or damaged driver, or a device Windows stopped (code 43). Disabled and unplugged devices are left out. A warning for graphics, disk, storage controller or processor; a note otherwise. | Device Manager's list (collector 1.0.7) |
 | `os.power_saver_plan` | Windows / software | Windows is set to the Power saver plan, which caps CPU speed. | the active power plan from the collector |
 | `os.windows_10_end_of_support` | Windows / software | The PC runs Windows 10, which no longer gets regular security updates. | Windows edition from the collector |
+| `os.no_page_file` | Windows / software | Windows has no page file, so programs crash when the RAM fills up. Not checked when Windows says it manages one but none is in use. | page file settings (collector 1.0.7) |
 | `display.refresh_below_max` | Peripheral / display | A screen runs at a much lower refresh rate than it can do. | the screens and their refresh rates from the collector |
 | `power.battery_worn` | Power / PSU | The laptop battery has lost a large part of its capacity. | battery capacities from the collector |
 | `thermal.cpu_hot` | Thermal / cooling | The processor runs too hot under load. | CPU temperature from sensors |

@@ -1293,3 +1293,19 @@ def test_device_problems():
         "has a problem (code 99)"
         in one(system.device_problem(specs({"class": "System", "problem_code": 99}), T)).summary
     )
+
+
+def test_no_page_file():
+    def specs(page):
+        return make_run(specs={"page_file": page})
+
+    assert system.no_page_file(make_run(), T) is None
+    assert system.no_page_file(specs({"files": 1, "total_mb": 4096, "automatic": True}), T) == []
+    found = one(system.no_page_file(specs({"files": 0, "total_mb": None, "automatic": False}), T))
+    assert found.severity is Severity.WARNING
+    assert "Automatically manage paging file size" in found.next_checks[0]
+    # The Windows setting could not be read: no page file in use is still clear.
+    assert one(system.no_page_file(specs({"files": 0, "automatic": None}), T))
+    # Managed by Windows but none in use: unclear, not checked.
+    assert system.no_page_file(specs({"files": 0, "automatic": True}), T) is None
+    assert system.no_page_file(specs({"automatic": False}), T) is None

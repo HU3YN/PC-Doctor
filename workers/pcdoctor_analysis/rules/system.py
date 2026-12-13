@@ -887,3 +887,45 @@ def device_problem(run: RunData, t: Thresholds) -> list[Finding] | None:
             error_codes=[f"Code {code}" for code in codes],
         )
     ]
+
+
+@rule(
+    "os.no_page_file",
+    "os",
+    "Page file",
+    "Windows has no page file, so programs crash when the RAM fills up.",
+    "page file settings from collector 1.0.7",
+)
+def no_page_file(run: RunData, t: Thresholds) -> list[Finding] | None:
+    page = run.specs.get("page_file") if run.specs else None
+    if not isinstance(page, dict):
+        return None
+    files = _number(page.get("files"))
+    if files is None:
+        return None
+    if files > 0:
+        return []
+    if page.get("automatic") is True:
+        return None  # Windows manages one but none is in use: not clear, not checked
+    return [
+        Finding(
+            code="os.no_page_file",
+            category="os",
+            severity=Severity.WARNING,
+            title="Windows has no page file",
+            summary=(
+                "The page file is turned off. It lets Windows move memory it is not using "
+                "out of RAM. Without it, when the RAM fills up, programs and games crash or "
+                "Windows says it is out of memory, instead of only slowing down. Some games "
+                "and programs also expect one to exist."
+            ),
+            next_checks=[
+                "Turn it back on: Start > type 'Adjust the appearance and performance of "
+                "Windows' > Advanced > Virtual memory > Change > tick 'Automatically manage "
+                "paging file size for all drives' > OK, then restart.",
+                "If it was turned off to save space on a small drive, free up space instead "
+                "(see the free space check).",
+            ],
+            evidence={"page_files": 0, "managed_by_windows": page.get("automatic")},
+        )
+    ]
