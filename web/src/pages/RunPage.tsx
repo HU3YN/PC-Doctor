@@ -11,6 +11,7 @@ import { KeyReadings } from "../components/KeyReadings";
 import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeKey } from "../format";
 import { Swap } from "../components/Motion";
 import { deleteLater } from "../components/Undo";
+import { StartHere } from "../components/StartHere";
 
 function FindingRow({ finding, categories }: { finding: Finding; categories: Record<string, string> }) {
   const evidence = Object.entries(finding.evidence);
@@ -628,6 +629,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           </button>
         </div>
       )}
+
+      <StartHere findings={data.findings} />
 
       <KeyReadings run={data} limits={limits} />
 

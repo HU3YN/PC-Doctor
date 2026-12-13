@@ -43,9 +43,17 @@ const SEVERITY_WORD: Record<string, string> = {
 };
 
 /** A status is always an icon plus a word - never colour alone. */
+// What each word means, on hover (the "Start here" block says it in full).
+const SEVERITY_HINT: Record<string, string> = {
+  critical: "Failing or unstable: deal with it now",
+  warning: "Worth fixing soon; safe to keep using the PC",
+  info: "Worth knowing, not a fault",
+  ok: "Nothing wrong found",
+};
+
 export function SeverityBadge({ level, word }: { level: string; word?: string }) {
   return (
-    <span className={`badge ${level}`}>
+    <span className={`badge ${level}`} title={SEVERITY_HINT[level]}>
       <Icon name={level === "passed" ? "ok" : level} />
       {word ?? SEVERITY_WORD[level] ?? level}
     </span>
