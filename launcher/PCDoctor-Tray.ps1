@@ -790,9 +790,18 @@ if ($Check) {
         # elevation prompt in CI), its zip is picked up and uploaded, and a
         # diagnosis comes back.
         $env:PCDOCTOR_NO_ELEVATE = '1'
+        Write-Host 'check this PC: starting the bundled collector'
         Start-Check 'Quick'
         $checkDeadline = (Get-Date).AddMinutes(6)
-        while ($script:check -and (Get-Date) -lt $checkDeadline) { Watch-Check; Start-Sleep -Seconds 1 }
+        while ($script:check -and (Get-Date) -lt $checkDeadline) {
+            Watch-Check
+            if ($script:check -and $script:check.zip -and -not $script:check.announced) { Write-Host "check this PC: result $($script:check.zip)"; $script:check.announced = $true }
+            Start-Sleep -Seconds 1
+        }
+        # The collector's window ends with "press any key"; close it here, or
+        # it would wait (and keep CI's step open) for ever.
+        Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($collectorDir) } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         if (-not $script:lastCheck -or $script:lastCheck -like 'The check*') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
         Write-Host "check this PC: $script:lastCheck"
         $linkRoot = Join-Path $homeDir 'shortcut-check'
