@@ -43,7 +43,7 @@ export function GetCollectorPage() {
         <h2>With a USB stick</h2>
         <ol className="list">
           <li>
-            Download the zip above and unpack it onto a USB stick. You only do this once - keep the
+            Download the zip above, right-click it, choose <b>Extract All...</b> and pick a USB stick. You only do this once - keep the
             stick in your bag.
           </li>
           <li>

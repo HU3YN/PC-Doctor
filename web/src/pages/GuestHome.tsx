@@ -43,8 +43,9 @@ export function GuestHome() {
           <li>
             <h2>Download the collector</h2>
             <p>
-              Unpack it anywhere, a USB stick is fine. It is a small read-only script: the one thing
-              it can install is a temporary temperature driver, and only if you say yes.
+              Right-click the zip, choose <b>Extract All...</b> and open the folder it makes (a USB stick
+              is fine). It is a small read-only script: the one thing it can install is a temporary
+              temperature driver, and only if you say yes.
             </p>
             <p>
               <a className="btn primary big" href="/api/collector.zip" download>
