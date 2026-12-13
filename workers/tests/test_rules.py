@@ -1134,3 +1134,86 @@ def test_composed_presentation_passes_on_independent_flip(tmp_path):
 def test_composed_presentation_needs_the_present_mode_column():
     assert performance.composed_presentation(make_run(frames=make_frames([16.0] * 400)), T) is None
     assert performance.composed_presentation(make_run(), T) is None
+
+
+def _intel(name: str, bios_date: str | None, kind: str = "desktop") -> dict:
+    return {
+        "cpu": [{"name": name}],
+        "bios": {"version": "1.0", "release_date": bios_date},
+        "system": {"type": kind},
+    }
+
+
+def test_intel_13th_14th_gen_on_a_bios_from_before_the_fix():
+    old = one(
+        system.raptor_lake_bios(
+            make_run(specs=_intel("Intel(R) Core(TM) i9-13900K", "2024-06-01T00:00:00Z")), T
+        )
+    )
+    assert old.severity is Severity.WARNING and old.evidence["bios_date"] == "2024-06-01"
+    assert "0x12B" in old.summary and old.next_checks
+    assert one(
+        system.raptor_lake_bios(
+            make_run(specs=_intel("Intel(R) Core(TM) i5-14600KF", "2023-11-02T00:00:00Z")), T
+        )
+    )
+    # A BIOS from after the fix, laptops, low-power T parts, other CPUs: nothing to say.
+    assert (
+        system.raptor_lake_bios(
+            make_run(specs=_intel("Intel(R) Core(TM) i9-13900K", "2025-02-10T00:00:00Z")), T
+        )
+        == []
+    )
+    assert (
+        system.raptor_lake_bios(
+            make_run(specs=_intel("13th Gen Intel(R) Core(TM) i7-13700H", "2023-01-01T00:00:00Z")),
+            T,
+        )
+        == []
+    )
+    assert (
+        system.raptor_lake_bios(
+            make_run(specs=_intel("Intel(R) Core(TM) i9-13900T", "2023-01-01T00:00:00Z")), T
+        )
+        == []
+    )
+    assert (
+        system.raptor_lake_bios(
+            make_run(specs=_intel("Intel(R) Core(TM) i7-12700K", "2023-01-01T00:00:00Z")), T
+        )
+        == []
+    )
+    assert (
+        system.raptor_lake_bios(
+            make_run(specs=_intel("AMD Ryzen 7 9800X3D 8-Core Processor", "2023-01-01T00:00:00Z")),
+            T,
+        )
+        == []
+    )
+    assert (
+        system.raptor_lake_bios(
+            make_run(
+                specs=_intel("Intel(R) Core(TM) i9-14900HX", "2023-01-01T00:00:00Z", "laptop")
+            ),
+            T,
+        )
+        is None
+    )
+    # No BIOS date: it cannot tell, so it does not guess.
+    assert (
+        system.raptor_lake_bios(make_run(specs=_intel("Intel(R) Core(TM) i9-13900K", None)), T)
+        is None
+    )
+
+
+def test_windows_10_past_end_of_support():
+    def run_with(caption: str):
+        return make_run(specs={"os": {"caption": caption}})
+
+    note = one(system.windows_10_end_of_support(run_with("Microsoft Windows 10 Pro"), T))
+    assert note.severity is Severity.INFO and "14 October 2025" in note.summary
+    assert system.windows_10_end_of_support(run_with("Microsoft Windows 11 Home"), T) == []
+    assert (
+        system.windows_10_end_of_support(run_with("Microsoft Windows 10 Enterprise LTSC"), T) == []
+    )
+    assert system.windows_10_end_of_support(make_run(specs={}), T) is None

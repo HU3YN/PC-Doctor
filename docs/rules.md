@@ -22,6 +22,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `storage.io_errors` | Storage (SSD / HDD) | Windows logged bad blocks, drive resets, I/O retries or file-system corruption; names the drive, and for a USB drive or card says so and softens the advice. | the Windows event log |
 | `memory.diagnostic_failed` | Memory (RAM) | Windows Memory Diagnostic found bad memory. | a Windows Memory Diagnostic result in the event log |
 | `cpu.firmware_speed_limit` | Processor | The firmware is holding the processor below full speed. | the Windows event log |
+| `cpu.raptor_lake_bios` | Motherboard / BIOS | An Intel 13th or 14th Gen desktop CPU runs on a BIOS older than Intel's stability fix. | CPU name and BIOS date from the collector |
 | `performance.stutter` | Performance | Uneven frame times: spikes, hitches, or 1% lows far below the average. Frames over 1 second are left out of these numbers and reported separately; the text also says when frames stop well before the capture ends. One burst of hitches within a minute, then at least two minutes of smooth play, is a note, not stutter. | a PresentMon capture |
 | `performance.long_freezes` | Performance | Gaps of more than 1 second between frames that were not alt-tabs: a loading screen or pause menu, or a real freeze. A warning only when the collector saw the game in the foreground through the gap; otherwise information. Gaps while another window had the foreground are left out (see "Long gaps and alt-tabs" below). | a PresentMon capture; the `game_foreground` column of sensors.csv to tell alt-tabs apart |
 | `performance.composed_presentation` | Performance | 80% or more of the game's frames went through Windows' desktop compositor (PresentMon `PresentMode` starting with "Composed:"): windowed, or borderless without independent flip. Some added input lag; a setting, not a fault (info only). | the PresentMode column of a PresentMon capture |
@@ -39,6 +40,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `driver.gpu_missing` | Driver | No real graphics driver is installed (Microsoft Basic Display Adapter). | graphics adapters from the collector |
 | `driver.gpu_old` | Driver | The graphics driver is old. | graphics driver dates from the collector |
 | `os.power_saver_plan` | Windows / software | Windows is set to the Power saver plan, which caps CPU speed. | the active power plan from the collector |
+| `os.windows_10_end_of_support` | Windows / software | The PC runs Windows 10, which no longer gets regular security updates. | Windows edition from the collector |
 | `display.refresh_below_max` | Peripheral / display | A screen runs at a much lower refresh rate than it can do. | the screens and their refresh rates from the collector |
 | `power.battery_worn` | Power / PSU | The laptop battery has lost a large part of its capacity. | battery capacities from the collector |
 | `thermal.cpu_hot` | Thermal / cooling | The processor runs too hot under load. | CPU temperature from sensors |
