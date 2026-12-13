@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Chips, ErrorNotice, Icon, Loading, SimilarCases, StatusBadge } from "../components/Bits";
 import { formatDate, formatMinutes } from "../format";
+import { Swap } from "../components/Motion";
 
 function TextSection({ title, text }: { title: string; text: string }) {
   if (!text) return null;
@@ -67,7 +68,7 @@ export function WorkLogEntryPage() {
       <div className="page-head">
         <div>
           <Link to="/worklog" className="crumb">
-            &larr; Work log
+            <span className="arrow" aria-hidden="true">&larr;</span> Work log
           </Link>
           <h1>{data.title}</h1>
           <p className="sub">
@@ -87,7 +88,7 @@ export function WorkLogEntryPage() {
               if (window.confirm("Delete this work-log entry?")) remove.mutate();
             }}
           >
-            {remove.isPending ? "Deleting..." : "Delete"}
+            <Swap>{remove.isPending ? "Deleting..." : "Delete"}</Swap>
           </button>
         </div>
       </div>

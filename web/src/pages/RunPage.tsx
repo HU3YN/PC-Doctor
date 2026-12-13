@@ -9,6 +9,7 @@ import { CompareWith } from "../components/CompareWith";
 import { RunCharts } from "../components/Charts";
 import { KeyReadings } from "../components/KeyReadings";
 import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeKey } from "../format";
+import { Swap } from "../components/Motion";
 
 function FindingRow({ finding, categories }: { finding: Finding; categories: Record<string, string> }) {
   const evidence = Object.entries(finding.evidence);
@@ -205,7 +206,7 @@ function Troubleshooter({ runId, categories }: { runId: string; categories: Reco
           onChange={(event) => setQuestion(event.target.value)}
         />
         <button className="btn" disabled={ask.isPending}>
-          {ask.isPending ? "Asking the AI provider..." : "Find the likely cause"}
+          <Swap>{ask.isPending ? "Asking the AI provider..." : "Find the likely cause"}</Swap>
         </button>
       </form>
       <ErrorNotice error={ask.error} />
@@ -505,7 +506,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
         <div>
           {!limited && (
             <Link to="/" className="crumb no-print">
-              &larr; All runs
+              <span className="arrow" aria-hidden="true">&larr;</span> All runs
             </Link>
           )}
           {limited ? (
@@ -618,7 +619,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           <Icon name="warning" />
           <span className="grow">This run was analysed with older rules. Analyse it again to apply the current ones.</span>
           <button className="btn small" onClick={() => reanalyze.mutate()} disabled={reanalyze.isPending}>
-            {reanalyze.isPending ? "Analysing..." : "Analyse again"}
+            <Swap>{reanalyze.isPending ? "Analysing..." : "Analyse again"}</Swap>
           </button>
         </div>
       )}

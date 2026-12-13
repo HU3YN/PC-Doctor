@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
 import { ErrorNotice, Icon } from "./Bits";
+import { Swap } from "./Motion";
 
 /** Drop a collector zip (or a PresentMon CSV) to upload and open its diagnosis. */
 export function UploadZone() {
@@ -58,7 +59,7 @@ export function UploadZone() {
           send(event.dataTransfer.files);
         }}
       >
-        <strong>{upload.isPending ? "Uploading and analysing..." : "Drop a run here, or choose a file"}</strong>
+        <strong><Swap>{upload.isPending ? "Uploading and analysing..." : "Drop a run here, or choose a file"}</Swap></strong>
         <span className="muted small">
           The <code>PCDoctor-run-....zip</code> the collector made, or a PresentMon <code>.csv</code>
         </span>

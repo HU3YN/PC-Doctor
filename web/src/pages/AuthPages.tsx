@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
 import { ErrorNotice, Icon } from "../components/Bits";
+import { Swap } from "../components/Motion";
 
 // Why a Discord or Google sign-in did not go through (set by the server).
 const PROBLEMS: Record<string, string> = {
@@ -89,7 +90,7 @@ export function LoginPage() {
       </label>
       <ErrorNotice key={login.submittedAt} error={login.error} />
       <button className="btn primary" disabled={login.isPending}>
-        {login.isPending ? "Signing in..." : "Sign in"}
+        <Swap>{login.isPending ? "Signing in..." : "Sign in"}</Swap>
       </button>
     </form>
   );
@@ -135,7 +136,7 @@ export function SetupPage() {
       </label>
       <ErrorNotice key={setup.submittedAt} error={setup.error} />
       <button className="btn primary" disabled={setup.isPending}>
-        {setup.isPending ? "Creating the account..." : "Create the account"}
+        <Swap>{setup.isPending ? "Creating the account..." : "Create the account"}</Swap>
       </button>
     </form>
   );

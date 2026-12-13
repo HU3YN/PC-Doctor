@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { api, type InboxPhoto } from "../api";
 import { Chips, ErrorNotice, Icon, Loading, SimilarCases, TableWrap } from "../components/Bits";
 import { formatDateTime } from "../format";
+import { Swap } from "../components/Motion";
 
 function QrPanel() {
   const info = useQuery({ queryKey: ["collector"], queryFn: api.collector });
@@ -231,7 +232,7 @@ function PhotoCard({ photo, aiAvailable }: { photo: InboxPhoto; aiAvailable: boo
         {aiAvailable && !photo.ai && (
           <div className="row">
             <button className="btn" disabled={describe.isPending} onClick={() => describe.mutate()}>
-              {describe.isPending ? "Describing..." : "Describe with AI"}
+              <Swap>{describe.isPending ? "Describing..." : "Describe with AI"}</Swap>
             </button>
             <span className="muted small">Sends this photo to the AI provider.</span>
           </div>

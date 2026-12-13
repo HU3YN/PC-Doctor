@@ -1,7 +1,8 @@
 // Small motion pieces: a number that counts up to its value, and the
 // sliding line under the active page in the top menu. Both stand still when
 // the viewer asks for reduced motion (and in tests, which have no matchMedia).
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type MouseEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 
 function motionAllowed(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -69,4 +70,36 @@ export function useNavIndicator(nav: RefObject<HTMLElement | null>, key: string)
     return () => observer.disconnect();
   }, [nav, key]);
   return line;
+}
+
+/** Words that change in place (a button going from "Save" to "Saving..."):
+ *  the new words rise in instead of jumping. Keyed on the text, so each
+ *  change starts the animation again. */
+export function Swap({ children }: { children: string }) {
+  return (
+    <span key={children} className="swap">
+      {children}
+    </span>
+  );
+}
+
+/** A click on a top-menu link: change the page inside a view transition,
+ *  sliding the way of the tab (left or right of the current one; the rules
+ *  in styles.css read html[data-slide]). Runs in the capture phase, before
+ *  the link's own handler, and leaves the click alone (the link then works
+ *  as before) for modified clicks, the Tools menu, reduced motion and
+ *  browsers without view transitions. */
+export function slideTo(event: MouseEvent<HTMLElement>, navigate: (to: string) => void) {
+  const link = (event.target as HTMLElement).closest("a");
+  if (!link || link.closest(".menu")) return;
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!("startViewTransition" in document) || !motionAllowed()) return;
+  const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(":scope > a, :scope > details"));
+  const to = items.indexOf(link);
+  const from = items.findIndex((item) => item.matches("a.active, details.active"));
+  if (to === -1 || to === from) return;
+  event.preventDefault();
+  document.documentElement.dataset.slide = from === -1 ? "none" : to > from ? "forward" : "back";
+  const href = link.getAttribute("href") ?? "/";
+  document.startViewTransition(() => flushSync(() => navigate(href)));
 }

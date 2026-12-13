@@ -263,10 +263,30 @@ form .notice.error {
   gap: var(--s-3);
   animation: appear 200ms ease-out 300ms both;
 }
+/* A slow, soft sheen passes over the blocks: a wide, low-contrast band on
+   an eased curve, so it reads as light moving, not a stripe. */
+@keyframes sheen {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
 .bone {
   border-radius: 8px;
-  background: var(--surface-2);
-  animation: breathe 1.6s ease-in-out infinite;
+  background: linear-gradient(
+      100deg,
+      transparent 30%,
+      rgba(243, 236, 226, 0.035) 45%,
+      rgba(243, 236, 226, 0.06) 50%,
+      rgba(243, 236, 226, 0.035) 55%,
+      transparent 70%
+    )
+    0 0 / 250% 100% var(--surface-2);
+  background-repeat: no-repeat;
+  background-color: var(--surface-2);
+  animation: sheen 2.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
 .bone.panel {
   height: 180px;
@@ -283,6 +303,72 @@ form .notice.error {
   height: 150px;
   border-radius: var(--radius-tile);
 }
+/* Words that change in place rise in (Swap in components/Motion.tsx). */
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+  }
+}
+.swap {
+  display: inline-block;
+  animation: swap-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* A back link's arrow leans the way it goes. */
+a .arrow {
+  display: inline-block;
+  transition: transform var(--ease);
+}
+a:hover .arrow {
+  transform: translateX(-3px);
+}
+/* Changing page from the top menu: the page slides the way of the tab
+   (left or right of the current one); the top bar stays put. Browsers
+   without view transitions simply change the page. */
+main {
+  view-transition-name: page;
+}
+@keyframes page-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+@keyframes page-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes page-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes page-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+::view-transition-old(page),
+::view-transition-new(page) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html[data-slide="forward"]::view-transition-old(page) {
+  animation-name: page-out-left;
+}
+html[data-slide="forward"]::view-transition-new(page) {
+  animation-name: page-in-right;
+}
+html[data-slide="back"]::view-transition-old(page) {
+  animation-name: page-out-right;
+}
+html[data-slide="back"]::view-transition-new(page) {
+  animation-name: page-in-left;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -293,6 +379,11 @@ form .notice.error {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
   /* Without the drawing animation the check must simply be there. */
   .notice.good > svg path {
     stroke-dashoffset: 0;
@@ -358,6 +449,14 @@ form .notice.error {
     transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1),
     width 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
   pointer-events: none;
+}
+/* During a page slide the browser moves the line itself from tab to tab. */
+.nav-line {
+  view-transition-name: nav-line;
+}
+::view-transition-group(nav-line) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .nav.slides > a.active,
 .nav.slides details.active > summary {

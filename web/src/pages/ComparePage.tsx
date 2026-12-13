@@ -118,7 +118,7 @@ export function ComparePage() {
       <div className="page-head">
         <div>
           <Link to="/" className="crumb">
-            &larr; All runs
+            <span className="arrow" aria-hidden="true">&larr;</span> All runs
           </Link>
           <h1>Compare runs</h1>
           <p className="sub">The change column is run B measured against run A.</p>

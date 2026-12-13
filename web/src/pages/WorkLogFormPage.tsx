@@ -8,6 +8,7 @@ import { api, type RunDetail, type WorkLogEntry, type WorkLogInput } from "../ap
 import { ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
 import { splitList, today } from "../format";
 import { useDebounced } from "../useDebounced";
+import { Swap } from "../components/Motion";
 
 interface FormState {
   title: string;
@@ -351,11 +352,11 @@ export function WorkLogFormPage() {
             <ErrorNotice error={save.error ?? draft.error} />
             <div className="row">
               <button className="btn primary" disabled={save.isPending}>
-                {save.isPending ? "Saving..." : "Save"}
+                <Swap>{save.isPending ? "Saving..." : "Save"}</Swap>
               </button>
               {assist.data?.available && (
                 <button type="button" className="btn" disabled={draft.isPending} onClick={() => draft.mutate()}>
-                  {draft.isPending ? "Drafting..." : "Fill empty fields with AI"}
+                  <Swap>{draft.isPending ? "Drafting..." : "Fill empty fields with AI"}</Swap>
                 </button>
               )}
               <Link className="btn quiet" to={back}>

@@ -6,6 +6,7 @@ import { useParams } from "react-router-dom";
 
 import { api } from "../api";
 import { ErrorNotice, Icon, Loading } from "../components/Bits";
+import { Swap } from "../components/Motion";
 
 export function SnapPage() {
   const { token = "" } = useParams();
@@ -34,7 +35,7 @@ export function SnapPage() {
       <h1>Send a photo to PC Doctor</h1>
       {link.data?.label && <p className="muted">For: {link.data.label}</p>}
       <button className="btn big primary" disabled={send.isPending} onClick={() => input.current?.click()}>
-        {send.isPending ? "Sending..." : sent > 0 ? "Take another photo" : "Take a photo"}
+        <Swap>{send.isPending ? "Sending..." : sent > 0 ? "Take another photo" : "Take a photo"}</Swap>
       </button>
       <input
         ref={input}

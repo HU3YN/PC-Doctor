@@ -5,6 +5,7 @@ import { api } from "../api";
 import { ErrorNotice, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { UploadZone } from "../components/UploadZone";
 import { formatDateTime, formatNumber, shortCpu } from "../format";
+import { Swap } from "../components/Motion";
 
 function GettingStarted() {
   const client = useQueryClient();
@@ -26,7 +27,7 @@ function GettingStarted() {
       </ol>
       <p className="mt-16">
         <button className="btn" onClick={() => demo.mutate()} disabled={demo.isPending}>
-          {demo.isPending ? "Loading the demo data..." : "Load demo data to look around"}
+          <Swap>{demo.isPending ? "Loading the demo data..." : "Load demo data to look around"}</Swap>
         </button>
       </p>
       <p className="muted small mt-4">Demo runs are made up, marked "Demo", and removed with one click at the bottom of the page.</p>

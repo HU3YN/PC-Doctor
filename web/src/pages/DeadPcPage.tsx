@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { api, type NoBootSymptom, type PhotoReading } from "../api";
 import { ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
 import { StopCodeCard } from "./LookupPage";
+import { Swap } from "../components/Motion";
 
 function logLink(fields: Record<string, string>): string {
   return `/worklog/new?${new URLSearchParams(fields).toString()}`;
@@ -162,7 +163,7 @@ export function DeadPcPage({ guest = false }: { guest?: boolean }) {
         )}
         <div className="row">
           <button className="btn primary" onClick={() => input.current?.click()} disabled={photo.isPending}>
-            {photo.isPending ? "Reading the photo..." : "Choose or take a photo"}
+            <Swap>{photo.isPending ? "Reading the photo..." : "Choose or take a photo"}</Swap>
           </button>
           <input
             ref={input}

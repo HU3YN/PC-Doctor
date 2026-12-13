@@ -7,6 +7,7 @@ import { api } from "../api";
 import { ErrorNotice, Icon, TableWrap } from "../components/Bits";
 import { formatDateTime } from "../format";
 import { ProviderButtons } from "./AuthPages";
+import { Swap } from "../components/Motion";
 
 /** Change the password, and sign out on every browser. */
 function Security() {
@@ -56,7 +57,7 @@ function Security() {
         )}
         <div>
           <button className="btn primary" disabled={change.isPending}>
-            {change.isPending ? "Changing..." : "Change password"}
+            <Swap>{change.isPending ? "Changing..." : "Change password"}</Swap>
           </button>
         </div>
       </form>
@@ -72,7 +73,7 @@ function Security() {
             if (window.confirm("Sign out on every browser, this one included?")) everywhere.mutate();
           }}
         >
-          {everywhere.isPending ? "Signing out..." : "Sign out everywhere"}
+          <Swap>{everywhere.isPending ? "Signing out..." : "Sign out everywhere"}</Swap>
         </button>
       </div>
       <ErrorNotice error={everywhere.error} />

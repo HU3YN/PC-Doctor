@@ -8,6 +8,7 @@ import { api, type LiveView } from "../api";
 import { ErrorNotice, Loading, TableWrap } from "../components/Bits";
 import { SENSOR_CHARTS, TimeChart } from "../components/Charts";
 import { formatNumber } from "../format";
+import { Swap } from "../components/Motion";
 
 function ago(seconds: number | null): string {
   if (seconds === null) return "nothing yet";
@@ -62,7 +63,7 @@ export function LiveListPage() {
         <ErrorNotice error={open.error} />
         <div>
           <button className="btn primary" disabled={open.isPending}>
-            {open.isPending ? "Starting..." : "Start a live session"}
+            <Swap>{open.isPending ? "Starting..." : "Start a live session"}</Swap>
           </button>
         </div>
         {open.data && (
@@ -195,7 +196,7 @@ export function LivePage() {
           </p>
         </div>
         <button className="btn" onClick={() => close.mutate()} disabled={close.isPending || close.isSuccess}>
-          {close.isSuccess ? "Closed" : close.isPending ? "Closing..." : "Close this session"}
+          <Swap>{close.isSuccess ? "Closed" : close.isPending ? "Closing..." : "Close this session"}</Swap>
         </button>
       </div>
       <ErrorNotice error={close.error} />

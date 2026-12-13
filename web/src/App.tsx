@@ -5,7 +5,7 @@ import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-ro
 import { api } from "./api";
 import { ErrorNotice, Gone, Loading } from "./components/Bits";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { useNavIndicator } from "./components/Motion";
+import { slideTo, useNavIndicator } from "./components/Motion";
 import { AccountPage } from "./pages/AccountPage";
 import { LoginPage, SetupPage } from "./pages/AuthPages";
 import { DeadPcPage } from "./pages/DeadPcPage";
@@ -184,7 +184,7 @@ export function App() {
             PC Doctor
           </Link>
           {master ? (
-            <nav ref={navRef} className={line ? "nav slides" : "nav"} aria-label="Main">
+            <nav ref={navRef} className={line ? "nav slides" : "nav"} aria-label="Main" onClickCapture={(event) => slideTo(event, navigate)}>
               {navLine}
               <NavLink to="/" end>
                 Runs
@@ -195,7 +195,7 @@ export function App() {
               <NavLink to="/account">Account</NavLink>
             </nav>
           ) : (
-            <nav ref={navRef} className={line ? "nav slides" : "nav"} aria-label="Main">
+            <nav ref={navRef} className={line ? "nav slides" : "nav"} aria-label="Main" onClickCapture={(event) => slideTo(event, navigate)}>
               {navLine}
               <NavLink to="/" end>
                 {member ? "My runs" : "Check a PC"}

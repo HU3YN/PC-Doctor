@@ -6,6 +6,7 @@ import { api } from "../api";
 import { Chips, ErrorNotice, Icon, Loading, StatusBadge, TableWrap } from "../components/Bits";
 import { formatDate, formatMinutes } from "../format";
 import { useDebounced } from "../useDebounced";
+import { Swap } from "../components/Motion";
 
 export function WorkLogPage() {
   const navigate = useNavigate();
@@ -51,7 +52,7 @@ export function WorkLogPage() {
             Back up (.json)
           </a>
           <button className="btn quiet" onClick={() => file.current?.click()} disabled={importer.isPending}>
-            {importer.isPending ? "Restoring..." : "Restore a backup"}
+            <Swap>{importer.isPending ? "Restoring..." : "Restore a backup"}</Swap>
           </button>
           <input
             ref={file}
