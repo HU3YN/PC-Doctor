@@ -650,6 +650,25 @@ def _which_disks(run: RunData, events: list[dict[str, Any]]) -> tuple[str, list[
     return " " + ". ".join(parts) + ".", numbers
 
 
+def _absent_disks(run: RunData, numbers: list[int]) -> bool:
+    """Every disk the errors name is missing from the disks this run lists
+    (and the run does list disk numbers)."""
+    disks = run.disks.get("physical_disks", []) if run.disks else []
+    listed = {d.get("number") for d in disks if isinstance(d.get("number"), int)}
+    return bool(numbers) and bool(listed) and not any(n in listed for n in numbers)
+
+
+# A drive that is not listed is usually an unplugged USB drive or card, but
+# an internal drive that died also drops out of the list: both are covered.
+_ABSENT_DISK_CHECKS = [
+    "If it was a USB drive or memory card that is unplugged now, the errors are about "
+    "that drive, not this PC: plug it in and check again, or ignore them if you no "
+    "longer use it.",
+    "If a drive inside the PC is missing from This PC or Disk Management, it may have "
+    "failed: back up what you can, then check its cable and power, or its M.2 slot.",
+]
+
+
 # provider (lower case) -> {event id: (what it means, is it serious)}
 _STORAGE_EVENTS: dict[str, dict[int, tuple[str, bool]]] = {
     "disk": {
@@ -734,6 +753,9 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             )
         if any(n in removable for n in numbers):
             checks[1:1] = _USB_DISK_CHECKS[1:]
+        elif _absent_disks(run, numbers):
+            # No drive here to check, re-cable or update: say what it means.
+            checks = list(_ABSENT_DISK_CHECKS)
     return [
         Finding(
             code="storage.io_errors",

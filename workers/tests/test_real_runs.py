@@ -98,8 +98,15 @@ def test_the_disk_number_names_the_drive(tmp_path):
     absent = run_with(tmp_path / "a", [DISK_RETRY], three)["storage.io_errors"]
     assert "Disk 3 is none of the drives listed" in absent.summary
     assert absent.evidence["disk_numbers"] == [3]
+    # Nothing here to re-cable: the steps say what a missing drive means,
+    # including an internal one that failed and dropped out of the list.
+    assert not any("SATA cable" in step for step in absent.next_checks)
+    assert any("unplugged" in step for step in absent.next_checks)
+    assert any("may have failed" in step for step in absent.next_checks)
+    assert absent.severity.value == "warning"
     present = run_with(tmp_path / "b", [DISK_RETRY], [*three, disk("Drive D", 3)])
     assert "Disk 3 is the Drive D" in present["storage.io_errors"].summary
+    assert any("SATA cable" in step for step in present["storage.io_errors"].next_checks)
     # A run from before disk numbers were recorded (like the owner's first one).
     old = run_with(tmp_path / "c", [DISK_RETRY])["storage.io_errors"]
     assert "does not record disk numbers" in old.summary
