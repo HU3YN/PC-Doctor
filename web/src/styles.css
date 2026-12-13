@@ -1680,6 +1680,9 @@ td .unit {
 .finding li + li {
   margin-top: var(--s-1);
 }
+.finding .steps-above {
+  margin: var(--s-1) 0 0;
+}
 @media (max-width: 760px) {
   .finding {
     grid-template-columns: 1fr;

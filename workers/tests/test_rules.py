@@ -481,7 +481,7 @@ def test_bluescreen_several_codes_point_at_hardware():
     finding = one(events.bluescreen(run, T))
     assert finding.evidence["codes"] == {"0x1A": 2, "0x50": 1, "0x3B": 1}
     assert finding.category == "memory"
-    assert "Several different stop codes" in finding.next_checks[0]
+    assert "several different stop codes" in finding.next_checks[0]
 
 
 def test_bluescreen_reads_the_code_from_the_message_when_data_is_missing():

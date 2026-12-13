@@ -145,7 +145,8 @@ def analyze_run(run: RunData, thresholds: Thresholds | None = None) -> AnalysisR
         problems = [f for f in findings if f.severity.rank >= Severity.WARNING.rank]
         headline = problems[0].title
         if len(problems) > 1:
-            headline += f" (+{len(problems) - 1} more)"
+            more = len(problems) - 1
+            headline += f", and {more} more problem{'s' if more > 1 else ''}"
 
     return AnalysisResult(
         rules_version=RULES_VERSION,

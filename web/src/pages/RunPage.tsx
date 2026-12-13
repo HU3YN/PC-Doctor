@@ -12,8 +12,17 @@ import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeK
 import { Swap } from "../components/Motion";
 import { deleteLater } from "../components/Undo";
 import { StartHere } from "../components/StartHere";
+import { stepsPerFinding, type StepsToShow } from "../steps";
 
-function FindingRow({ finding, categories }: { finding: Finding; categories: Record<string, string> }) {
+function FindingRow({
+  finding,
+  shown,
+  categories,
+}: {
+  finding: Finding;
+  shown: StepsToShow;
+  categories: Record<string, string>;
+}) {
   const evidence = Object.entries(finding.evidence);
   return (
     <li className="finding">
@@ -30,11 +39,20 @@ function FindingRow({ finding, categories }: { finding: Finding; categories: Rec
         {finding.next_checks.length > 0 && (
           <div>
             <div className="next-title">What to check next</div>
-            <ol>
-              {finding.next_checks.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
+            {shown.steps.length > 0 && (
+              <ol>
+                {shown.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            )}
+            {shown.repeated > 0 && (
+              <p className="muted small steps-above">
+                {shown.steps.length > 0
+                  ? `Plus ${shown.repeated} step${shown.repeated === 1 ? "" : "s"} already listed above.`
+                  : "The steps for this are already listed above."}
+              </p>
+            )}
           </div>
         )}
         {evidence.length > 0 && (
@@ -69,6 +87,7 @@ function Findings({
   categories: Record<string, string>;
 }) {
   if (findings.length === 0) return null;
+  const shown = stepsPerFinding(findings);
   return (
     <section className="section" aria-labelledby={id}>
       <div className="section-title">
@@ -76,8 +95,13 @@ function Findings({
         {aside && <span className="muted">{aside}</span>}
       </div>
       <ul className="findings">
-        {findings.map((finding) => (
-          <FindingRow key={finding.code + finding.title} finding={finding} categories={categories} />
+        {findings.map((finding, index) => (
+          <FindingRow
+            key={finding.code + finding.title}
+            finding={finding}
+            shown={shown[index] ?? { steps: finding.next_checks, repeated: 0 }}
+            categories={categories}
+          />
         ))}
       </ul>
     </section>

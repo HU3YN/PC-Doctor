@@ -294,9 +294,9 @@ def unexpected_shutdown(run: RunData, t: Thresholds) -> list[Finding] | None:
     first, last = _times(silent)
     count = len(silent)
     summary = (
-        f"The PC went down without shutting down cleanly {count} time(s) in {_window(run)} "
-        "(Kernel-Power event 41 with no stop code). Windows had no chance to record why, which "
-        "means the power was cut or the machine froze solid - it did not blue-screen."
+        f"The PC lost power or locked up {count} time(s) in {_window(run)}. It did not "
+        "blue-screen, so Windows had no chance to record why: either the power was cut or "
+        "the PC froze completely."
     )
     if button:
         summary += (
@@ -304,8 +304,9 @@ def unexpected_shutdown(run: RunData, t: Thresholds) -> list[Finding] | None:
             "forced off."
         )
     checks = [
-        "Ask what was happening each time: under load (gaming) points at the power supply or "
-        "heat; at idle points at sleep states, RAM or the board.",
+        "Think back to what the PC was doing each time. During games or other heavy work "
+        "points at the power supply or heat; sitting idle points at sleep settings, RAM or "
+        "the motherboard.",
         "Check the power supply: wattage against the GPU, age, and that every modular cable "
         "is fully seated at both ends. Swap in a known-good PSU if you can.",
         "Check CPU and GPU temperatures under load - an overheat cut-off looks exactly like this.",
@@ -394,15 +395,18 @@ def bluescreen(run: RunData, t: Thresholds) -> list[Finding] | None:
     hardware = False
     for code, count in codes.most_common():
         entry = STOP_CODES.get(code)
-        times = f"{count}x " if count > 1 else ""
+        times = f", {count} times" if count > 1 else ""
         if entry:
             hardware = hardware or entry.hardware_likely
-            # The guide's meanings are whole sentences; inside a list the
-            # full stop goes (the summary ends with one of its own).
-            meaning = f" - {_clause(entry.meaning)}" if entry.meaning else ""
-            lines.append(f"{times}{entry.hex} {entry.name}{meaning}")
+            # Plain meaning first, the code after it in brackets. The guide's
+            # meanings are whole sentences; inside a list the full stop goes
+            # (the summary ends with one of its own).
+            if entry.meaning:
+                lines.append(f"{_clause(entry.meaning)} ({entry.hex} {entry.name}{times})")
+            else:
+                lines.append(f"{entry.hex} {entry.name}{times}")
         else:
-            lines.append(f"{times}{format_code(code)} (not in the built-in list)")
+            lines.append(f"stop code {format_code(code)}{times}, not in the built-in list")
     if unknown:
         lines.append(f"{unknown} crash(es) where Windows did not record the stop code")
 
@@ -415,15 +419,18 @@ def bluescreen(run: RunData, t: Thresholds) -> list[Finding] | None:
     if len(codes) >= 3:
         checks.insert(
             0,
-            "Several different stop codes usually means hardware (RAM first, then CPU and "
-            "power), not one bad driver.",
+            "Test the RAM first, then the CPU and the power supply: several different stop "
+            "codes usually means hardware, not one bad driver.",
         )
     if not checks:
         checks = [
             "Look the stop code up and check the driver named on the blue screen.",
             "Test the RAM and check disk health.",
         ]
-    checks.append("The minidumps in C:\\Windows\\Minidump name the failing driver (WinDbg).")
+    checks.append(
+        "If none of that finds it, a technician can open the crash files in "
+        "C:\\Windows\\Minidump with WinDbg to see which driver was running."
+    )
 
     first, last = _times(source)
     severe = total >= t.bluescreens_crit or hardware
@@ -493,8 +500,8 @@ def gpu_driver_timeout(run: RunData, t: Thresholds) -> list[Finding] | None:
             title=f"Graphics driver stopped responding {len(events)} time(s)",
             summary=(
                 f"The display driver hung and was restarted {len(events)} time(s) in "
-                f"{_window(run)} (Display event 4101). The user sees a black screen for a "
-                "second, a frozen game, or a crash to desktop. One or two after a driver update "
+                f"{_window(run)}. Each time, the screen goes black for a second, a game freezes, "
+                "or it crashes to the desktop. One or two after a driver update "
                 "can be nothing; a pattern points at the card, its power or its cooling."
             ),
             next_checks=[
@@ -718,6 +725,13 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             "Update the SSD firmware and the storage controller driver.",
             "Run 'chkdsk /scan' on the affected volume.",
         ]
+        if serious:
+            # Bad blocks and failure warnings come from the drive itself; a new
+            # cable only helps a drive that otherwise reports as healthy.
+            checks[2] = (
+                "If the drive's own health check also shows problems, plan to replace the "
+                "drive. Try another cable, port or M.2 slot only if it reports as healthy."
+            )
         if any(n in removable for n in numbers):
             checks[1:1] = _USB_DISK_CHECKS[1:]
     return [
@@ -778,9 +792,9 @@ def memory_diagnostic_failed(run: RunData, t: Thresholds) -> list[Finding] | Non
             severity=Severity.CRITICAL,
             title="Windows Memory Diagnostic detected hardware errors",
             summary=(
-                "Windows Memory Diagnostic tested the RAM and found errors. That test does not "
-                "produce false alarms: at least one memory module, or the slot or settings it "
-                "runs with, is bad. Random crashes, corrupt files and failed installs follow."
+                "Windows Memory Diagnostic tested the RAM and found errors. That is a strong "
+                "sign that a memory stick, the slot it sits in, or the memory settings in the "
+                "BIOS are bad. Random crashes, corrupt files and failed installs follow."
             ),
             next_checks=[
                 "Turn XMP/EXPO off and run the test again - if it passes, the profile is not "
@@ -818,7 +832,7 @@ def firmware_speed_limit(run: RunData, t: Thresholds) -> list[Finding] | None:
             title=f"Firmware limited the CPU's speed ({len(events)} event(s))",
             summary=(
                 f"Windows logged {len(events)} event(s) in {_window(run)} saying the processor's "
-                "speed is being limited by system firmware (Kernel-Processor-Power event 37). "
+                "speed is being limited by the PC's own firmware. "
                 "The BIOS or embedded controller is holding the CPU back - on a laptop usually "
                 "because of heat, a weak or third-party charger, or a worn battery; on a desktop "
                 "because of a power or temperature limit in the BIOS."

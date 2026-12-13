@@ -608,7 +608,7 @@ _CODES: tuple[StopCode, ...] = (
         "MANUALLY_INITIATED_POWER_BUTTON_HOLD",
         "other",
         "The power button was held down to force the PC off while it was hung.",
-        ("The system had frozen and the user forced it off",),
+        ("The PC had frozen and someone held the power button to turn it off",),
         ("Treat it as a hard freeze: check temperatures, RAM and drivers for the hang.",),
     ),
 )

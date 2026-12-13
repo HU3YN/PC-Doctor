@@ -514,16 +514,35 @@ function Update-Menu {
     }
 }
 
+# Windows PowerShell is not marked as DPI aware, so on a 125% or 150% screen
+# Windows stretches the window and it looks blurry. Say we handle DPI, then
+# scale the fixed pixel sizes below ourselves (fonts in points scale anyway).
+$script:scale = 1.0
+function Set-DpiAware {
+    try {
+        Add-Type -Namespace PCDoctor -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -ErrorAction Stop
+        [void][PCDoctor.Dpi]::SetProcessDPIAware()
+        $graphics = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+        try { if ($graphics.DpiX -ge 96) { $script:scale = $graphics.DpiX / 96.0 } } finally { $graphics.Dispose() }
+    } catch { Write-LauncherLog "dpi: $($_.Exception.Message)" }
+}
+
+function Px([int]$Pixels) { return [int][Math]::Round($Pixels * $script:scale) }
+
+function New-Pad([int]$Left, [int]$Top, [int]$Right, [int]$Bottom) {
+    return New-Object System.Windows.Forms.Padding((Px $Left), (Px $Top), (Px $Right), (Px $Bottom))
+}
+
 function New-Colour([int]$R, [int]$G, [int]$B) { [System.Drawing.Color]::FromArgb($R, $G, $B) }
 
 function New-Button([string]$Text, [bool]$Primary) {
     $button = New-Object System.Windows.Forms.Button
     $button.Text = $Text
-    $button.Width = 380
-    $button.Height = 40
+    $button.Width = Px 380
+    $button.Height = Px 40
     $button.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
     $button.Cursor = [System.Windows.Forms.Cursors]::Hand
-    $button.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 8)
+    $button.Margin = (New-Pad 0 0 0 8)
     if ($Primary) {
         $button.BackColor = New-Colour 240 102 31
         $button.ForeColor = New-Colour 20 10 4
@@ -541,8 +560,8 @@ function New-Text([string]$Text, [int]$Size, [bool]$Muted) {
     $label = New-Object System.Windows.Forms.Label
     $label.Text = $Text
     $label.AutoSize = $true
-    $label.MaximumSize = New-Object System.Drawing.Size(380, 0)
-    $label.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 10)
+    $label.MaximumSize = New-Object System.Drawing.Size((Px 380), 0)
+    $label.Margin = (New-Pad 0 0 0 10)
     if ($Size) { $label.Font = New-Object System.Drawing.Font('Segoe UI', $Size) }
     if ($Muted) { $label.ForeColor = New-Colour 155 145 135 }
     return $label
@@ -552,10 +571,10 @@ function New-Check([string]$Text) {
     $box = New-Object System.Windows.Forms.CheckBox
     $box.Text = $Text
     $box.AutoSize = $true
-    $box.MaximumSize = New-Object System.Drawing.Size(380, 0)
+    $box.MaximumSize = New-Object System.Drawing.Size((Px 380), 0)
     # The launcher sets the tick itself, after asking or failing.
     $box.AutoCheck = $false
-    $box.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 6)
+    $box.Margin = (New-Pad 0 6 0 6)
     $box.Cursor = [System.Windows.Forms.Cursors]::Hand
     return $box
 }
@@ -566,7 +585,7 @@ function New-Link([string]$Text) {
     $link.AutoSize = $true
     $link.LinkColor = New-Colour 255 141 82
     $link.ActiveLinkColor = New-Colour 255 141 82
-    $link.Margin = New-Object System.Windows.Forms.Padding(0, 0, 18, 0)
+    $link.Margin = (New-Pad 0 0 18 0)
     return $link
 }
 
@@ -594,25 +613,25 @@ function New-Window {
     $panel.WrapContents = $false
     $panel.AutoSize = $true
     $panel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
-    $panel.Padding = New-Object System.Windows.Forms.Padding(24, 20, 24, 16)
+    $panel.Padding = (New-Pad 24 20 24 16)
 
     $ui = @{}
     $title = New-Text 'PC Doctor' 15 $false
     $title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 15)
-    $title.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 2)
+    $title.Margin = (New-Pad 0 0 0 2)
     $ui.status = New-Text 'Starting...' 0 $true
-    $ui.status.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 16)
+    $ui.status.Margin = (New-Pad 0 0 0 16)
     $ui.open = New-Button 'Open PC Doctor' $true
     $ui.open.add_Click({ Invoke-Safely { Open-Dashboard } })
     $ui.checkRow = New-Object System.Windows.Forms.FlowLayoutPanel
     $ui.checkRow.AutoSize = $true
-    $ui.checkRow.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 0)
+    $ui.checkRow.Margin = (New-Pad 0 0 0 0)
     $ui.quick = New-Button 'Check this PC' $false
-    $ui.quick.Width = 186
+    $ui.quick.Width = Px 186
     $ui.quick.add_Click({ Invoke-Safely { Start-Check 'Quick' } })
     $ui.capture = New-Button 'Game capture' $false
-    $ui.capture.Width = 186
-    $ui.capture.Margin = New-Object System.Windows.Forms.Padding(8, 0, 0, 8)
+    $ui.capture.Width = Px 186
+    $ui.capture.Margin = (New-Pad 8 0 0 8)
     $ui.capture.add_Click({ Invoke-Safely { Start-Check 'Capture' } })
     $ui.checkRow.Controls.Add($ui.quick)
     $ui.checkRow.Controls.Add($ui.capture)
@@ -622,17 +641,17 @@ function New-Window {
     $ui.lan = New-Check 'Let other PCs and phones on this network in'
     $ui.lan.add_Click({ Invoke-Safely { Switch-Lan } })
     $ui.address = New-Text '' 0 $false
-    $ui.address.Margin = New-Object System.Windows.Forms.Padding(22, 0, 0, 4)
+    $ui.address.Margin = (New-Pad 22 0 0 4)
     $ui.copy = New-Button 'Copy the address' $false
-    $ui.copy.Width = 358
-    $ui.copy.Margin = New-Object System.Windows.Forms.Padding(22, 0, 0, 8)
+    $ui.copy.Width = Px 358
+    $ui.copy.Margin = (New-Pad 22 0 0 8)
     $ui.copy.add_Click({ Invoke-Safely { Copy-LanAddress } })
     $ui.startup = New-Check 'Start PC Doctor when I sign in to Windows'
     $ui.startup.add_Click({ Invoke-Safely { Switch-Startup } })
 
     $links = New-Object System.Windows.Forms.FlowLayoutPanel
     $links.AutoSize = $true
-    $links.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 10)
+    $links.Margin = (New-Pad 0 10 0 10)
     $folderLink = New-Link 'Open the data folder'
     $folderLink.add_LinkClicked({ Invoke-Safely { Start-Process explorer.exe -ArgumentList "`"$homeDir`"" } })
     $logLink = New-Link 'Open the log'
@@ -646,9 +665,9 @@ function New-Window {
     $ui.quit = New-Button 'Quit PC Doctor' $false
     $ui.quit.add_Click({ Invoke-Safely { Exit-Tray } })
     $hint = New-Text 'Closing this window keeps PC Doctor running. Start PC Doctor again (the desktop shortcut) to bring it back, or Quit to stop it.' 9 $true
-    $hint.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
+    $hint.Margin = (New-Pad 0 6 0 0)
 
-    $removeLink.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 0)
+    $removeLink.Margin = (New-Pad 0 10 0 0)
     foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.checkNote, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
@@ -668,6 +687,7 @@ function New-Window {
 function New-Tray {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
+    Set-DpiAware
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
     $script:icon = New-Object System.Windows.Forms.NotifyIcon
