@@ -10,10 +10,18 @@ import { useHidden } from "../components/Undo";
 
 function GettingStarted() {
   const client = useQueryClient();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const demo = useMutation({ mutationFn: api.loadDemo, onSuccess: () => client.invalidateQueries() });
   return (
     <div className="empty">
       <h2>No runs yet</h2>
+      {meta.data?.launcher && (
+        <p className="notice">
+          <span className="grow">
+            <b>To check this PC:</b> click <b>Check this PC</b> in the PC Doctor window. The result opens here by itself.
+          </span>
+        </p>
+      )}
       <p className="prose">A run is one PC&apos;s event log, specs and (for a capture) frame times and sensors, packed by the collector.</p>
       <ol className="steps">
         <li>

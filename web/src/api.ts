@@ -231,6 +231,8 @@ export interface Rule {
 
 export interface Meta {
   version: string;
+  /** Started by a Windows launcher, whose PC Doctor window has "Check this PC". */
+  launcher?: boolean;
   rules_version: string;
   categories: Record<string, string>;
   statuses: Record<string, string>;

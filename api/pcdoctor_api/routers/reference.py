@@ -56,11 +56,13 @@ SHOWN_LIMITS = (
 
 
 @router.get("/meta")
-def meta() -> dict[str, Any]:
+def meta(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, Any]:
     """Everything the dashboard's forms and filters need to know."""
     thresholds = Thresholds()
     return {
         "version": __version__,
+        # Started by a Windows launcher (its window has "Check this PC").
+        "launcher": settings.local_setup,
         "analysis_version": analysis_version,
         "rules_version": RULES_VERSION,
         "categories": CATEGORIES,

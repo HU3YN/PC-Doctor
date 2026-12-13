@@ -322,6 +322,99 @@ function Exit-Tray {
     [System.Windows.Forms.Application]::Exit()
 }
 
+# ---- "Check this PC": run the collector that ships in this bundle, then
+# upload its zip from here and open the diagnosis. The collector asks Windows
+# for administrator rights itself (PCDoctor.cmd) and, as administrator, never
+# opens a browser; this launcher is not an administrator, so it does the
+# upload and opens the result. No paths are passed to the collector (they can
+# hold spaces): it writes to its own "runs" folder, which is watched here.
+$collectorDir = Join-Path $bundle 'app\collector'
+$collectorRuns = Join-Path $collectorDir 'runs'
+$script:check = $null
+
+function Start-Check([string]$Mode) {
+    if ($script:check) {
+        [System.Windows.Forms.MessageBox]::Show('A check is already running. Its window shows how far it is.', 'PC Doctor') | Out-Null
+        return
+    }
+    $arguments = '-Mode Quick -NonInteractive'
+    $limit = 15
+    if ($Mode -eq 'Capture') {
+        $go = [System.Windows.Forms.MessageBox]::Show(
+            "Start your game first, then click OK.`n`nThe capture starts 15 seconds later and runs for 5 minutes while you play. Keep the game on screen.",
+            'Game capture', [System.Windows.Forms.MessageBoxButtons]::OKCancel, [System.Windows.Forms.MessageBoxIcon]::Information)
+        if ($go -ne [System.Windows.Forms.DialogResult]::OK) { return }
+        $temps = [System.Windows.Forms.MessageBox]::Show(
+            "Also read the CPU temperature?`n`nThat needs a small driver (PawnIO). It is installed for the capture and removed again afterwards.",
+            'Game capture', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+        $arguments = '-Mode Capture -Seconds 300 -StartDelay 15 -NonInteractive'
+        if ($temps -eq [System.Windows.Forms.DialogResult]::Yes) { $arguments += ' -InstallTemperatureDriver' } else { $arguments += ' -NoTemperatureDriver' }
+        $limit = 25
+    }
+    $before = @()
+    if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
+    Start-Process -FilePath (Join-Path $collectorDir 'PCDoctor.cmd') -ArgumentList $arguments -WorkingDirectory $collectorDir
+    $script:check = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null }
+    Write-LauncherLog "check started: $arguments"
+    Update-Menu
+}
+
+function Watch-Check {
+    $check = $script:check
+    if (-not $check) { return }
+    if ($check.upload) {
+        if (-not $check.upload.task.IsCompleted) { return }
+        $task = $check.upload.task
+        $check.upload.stream.Dispose()
+        $check.upload.client.Dispose()
+        $script:check = $null
+        $answer = $null
+        if ($task.Status -eq 'RanToCompletion' -and $task.Result.IsSuccessStatusCode) {
+            try { $answer = $task.Result.Content.ReadAsStringAsync().Result | ConvertFrom-Json } catch { }
+        }
+        if ($answer -and $answer.run.id) {
+            $script:lastCheck = "$(([string]$answer.run.verdict).ToUpperInvariant()): $($answer.run.headline)"
+            Write-LauncherLog "check uploaded: $($answer.run.id)"
+            if ($answer.share_key) { Start-Process "$script:url/r/$($answer.share_key)" } else { Start-Process "$script:url/runs/$($answer.run.id)" }
+        } else {
+            $why = if ($task.Status -eq 'RanToCompletion') { "the server answered $([int]$task.Result.StatusCode)" } else { "$($task.Exception.InnerException.Message)" }
+            Write-LauncherLog "check upload failed: $why"
+            $script:lastCheck = 'The check ran, but sending it to PC Doctor failed. Drop its zip on the Runs page instead.'
+            Start-Process explorer.exe -ArgumentList "/select,`"$($check.zip)`""
+        }
+        Update-Menu
+        return
+    }
+    if (((Get-Date) - $check.started).TotalMinutes -gt $check.limit) {
+        Write-LauncherLog 'check gave up: no result zip appeared'
+        $script:check = $null
+        $script:lastCheck = 'The check did not finish (no result appeared). Its window may say why.'
+        Update-Menu
+        return
+    }
+    if (-not $check.zip) {
+        if (-not (Test-Path -LiteralPath $collectorRuns)) { return }
+        $new = Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' |
+            Where-Object { $check.before -notcontains $_.FullName -and $_.LastWriteTime -ge $check.started.AddSeconds(-5) } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($new) { $check.zip = $new.FullName }
+        return
+    }
+    # Wait until the zip is finished: the same size twice and readable.
+    $size = (Get-Item -LiteralPath $check.zip).Length
+    if ($size -ne $check.size) { $check.size = $size; return }
+    try { $stream = [System.IO.File]::Open($check.zip, 'Open', 'Read', 'None') } catch { return }
+    Add-Type -AssemblyName System.Net.Http
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromMinutes(5)
+    $content = New-Object System.Net.Http.MultipartFormDataContent
+    $file = New-Object System.Net.Http.StreamContent($stream)
+    $file.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/zip')
+    $content.Add($file, 'file', [System.IO.Path]::GetFileName($check.zip))
+    $check.upload = @{ client = $client; stream = $stream; task = $client.PostAsync("$script:direct/api/runs", $content) }
+    Update-Menu
+}
+
 function Remove-Data([bool]$Backup, [string]$ShortcutRoot, [string]$BackupDir) {
     # Deletes everything PC Doctor keeps on this PC: the data folder (account,
     # runs, photos, work log, settings, logs) and its shortcuts. The server
@@ -403,6 +496,13 @@ function Update-Menu {
             default { 'Stopped. Start it again, or open the log to see why.' }
         }
         $script:ui.open.Enabled = $running
+        $checking = [bool]$script:check
+        $script:ui.quick.Enabled = $running -and -not $checking
+        $script:ui.capture.Enabled = $running -and -not $checking
+        $script:ui.checkNote.Text = if ($checking -and $script:check.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
+            elseif ($checking) { 'Checking this PC. Its window shows how far it is (Windows asks to allow it first). The diagnosis opens here when it is done.' }
+            elseif ($script:lastCheck) { "Last check: $script:lastCheck" }
+            else { 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' }
         $script:ui.restart.Visible = $down
         $script:ui.lan.Checked = $lan
         $addresses = @()
@@ -504,6 +604,19 @@ function New-Window {
     $ui.status.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 16)
     $ui.open = New-Button 'Open PC Doctor' $true
     $ui.open.add_Click({ Invoke-Safely { Open-Dashboard } })
+    $ui.checkRow = New-Object System.Windows.Forms.FlowLayoutPanel
+    $ui.checkRow.AutoSize = $true
+    $ui.checkRow.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 0)
+    $ui.quick = New-Button 'Check this PC' $false
+    $ui.quick.Width = 186
+    $ui.quick.add_Click({ Invoke-Safely { Start-Check 'Quick' } })
+    $ui.capture = New-Button 'Game capture' $false
+    $ui.capture.Width = 186
+    $ui.capture.Margin = New-Object System.Windows.Forms.Padding(8, 0, 0, 8)
+    $ui.capture.add_Click({ Invoke-Safely { Start-Check 'Capture' } })
+    $ui.checkRow.Controls.Add($ui.quick)
+    $ui.checkRow.Controls.Add($ui.capture)
+    $ui.checkNote = New-Text 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' 9 $true
     $ui.restart = New-Button 'Start it again' $false
     $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
     $ui.lan = New-Check 'Let other PCs and phones on this network in'
@@ -536,7 +649,7 @@ function New-Window {
     $hint.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
 
     $removeLink.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.checkNote, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -601,6 +714,7 @@ function New-Tray {
 
 function Watch-Server {
     $script:ticks++
+    if ($script:state -eq 'running') { Watch-Check }
     if ($script:showEvent -and $script:showEvent.WaitOne(0)) {
         # PC Doctor was started again: bring the window back and open it.
         Show-Window
@@ -672,6 +786,15 @@ if ($Check) {
         if (-not $script:window -or $script:ui.Count -lt 7) { $failures.Add('the PC Doctor window was not built') }
         if (-not $script:ui.open.Enabled -or $script:ui.status.Text -notmatch '^Running at http://localhost:\d+$') { $failures.Add("the window says '$($script:ui.status.Text)'") }
         Write-Host "window: $($script:ui.status.Text); LAN addresses: $((Get-LanAddresses) -join ', ')"
+        # "Check this PC", end to end: the bundled collector runs (no
+        # elevation prompt in CI), its zip is picked up and uploaded, and a
+        # diagnosis comes back.
+        $env:PCDOCTOR_NO_ELEVATE = '1'
+        Start-Check 'Quick'
+        $checkDeadline = (Get-Date).AddMinutes(6)
+        while ($script:check -and (Get-Date) -lt $checkDeadline) { Watch-Check; Start-Sleep -Seconds 1 }
+        if (-not $script:lastCheck -or $script:lastCheck -like 'The check*') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
+        Write-Host "check this PC: $script:lastCheck"
         $linkRoot = Join-Path $homeDir 'shortcut-check'
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null
         Update-Shortcuts $linkRoot

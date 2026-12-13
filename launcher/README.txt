@@ -18,6 +18,11 @@ START
 THE PC DOCTOR WINDOW
   Starting PC Doctor opens a small PC Doctor window with everything in it:
     - Open PC Doctor                 the dashboard in your browser
+    - Check this PC                  about a minute: crashes, shutdowns,
+                                     failing drives. Windows asks to allow
+                                     it; the diagnosis then opens by itself.
+    - Game capture                   5 minutes while you play: stutter,
+                                     heat. Start the game first.
     - Let other PCs and phones in    so other PCs on your network can
                                      download the collector and phones can
                                      send photos. Trusted networks only.
