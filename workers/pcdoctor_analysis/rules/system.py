@@ -636,3 +636,127 @@ def battery_worn(run: RunData, t: Thresholds) -> list[Finding] | None:
             },
         )
     ]
+
+
+# Intel 13th/14th Gen Core desktop processors can become unstable over time
+# (a voltage problem Intel confirmed in 2024). The fix is microcode 0x12B or
+# newer, which reaches a PC only through a BIOS update; boards got it from
+# late September 2024. Source: Intel, "Intel Core 13th and 14th Gen Desktop
+# Instability Root Cause" (community.intel.com, 2024-09-25).
+# Mobile parts (H, HX, U, P) and 35 W T parts are not affected; i3s are a
+# different chip. The collector cannot read the microcode revision, so a BIOS
+# dated after the fix is given the benefit of the doubt.
+_RAPTOR_DESKTOP = re.compile(r"\bi([579])-1([34])(\d{3})([A-Z]*)\b", re.IGNORECASE)
+_RAPTOR_FIX_DATE = datetime(2024, 10, 1, tzinfo=UTC)
+
+
+def _raptor_desktop_cpu(run: RunData) -> str | None:
+    cpus = run.specs.get("cpu") if run.specs else None
+    for cpu in cpus if isinstance(cpus, list) else []:
+        name = str(cpu.get("name") if isinstance(cpu, dict) else "")
+        match = _RAPTOR_DESKTOP.search(name)
+        if not match:
+            continue
+        suffix = match.group(4).upper()
+        if any(letter in suffix for letter in "HUPT"):
+            continue
+        return name.strip()
+    return None
+
+
+@rule(
+    "cpu.raptor_lake_bios",
+    "motherboard",
+    "Intel 13th/14th Gen BIOS fix",
+    "An Intel 13th or 14th Gen desktop CPU runs on a BIOS older than Intel's stability fix.",
+    "CPU name and BIOS date from the collector",
+)
+def raptor_lake_bios(run: RunData, t: Thresholds) -> list[Finding] | None:
+    cpus = run.specs.get("cpu") if run.specs else None
+    if not cpus or _is_laptop(run):
+        return None  # no CPU data: not checked, never "passed"
+    cpu = _raptor_desktop_cpu(run)
+    if cpu is None:
+        return []
+    bios = run.specs.get("bios") if isinstance(run.specs.get("bios"), dict) else {}
+    when = parse_time(bios.get("release_date"))
+    if when is None:
+        return None
+    if when >= _RAPTOR_FIX_DATE:
+        return []
+    return [
+        Finding(
+            code="cpu.raptor_lake_bios",
+            category="motherboard",
+            severity=Severity.WARNING,
+            title=f"BIOS is older than Intel's fix for this CPU ({when.date().isoformat()})",
+            summary=(
+                f"This PC has an Intel 13th or 14th Gen desktop processor ({cpu}). These chips "
+                "can become unstable over time because they ask for too much voltage; Intel "
+                "fixed it with a microcode update (0x12B or newer) that reaches the PC only "
+                f"through a BIOS update. This BIOS is from {when.date().isoformat()}, before "
+                "that fix. Crashes, blue screens or games quitting on this PC can come from it, "
+                "and the update also helps prevent lasting damage."
+            ),
+            next_checks=[
+                "Update the BIOS to the newest version on the motherboard maker's support "
+                "page for this exact board (it includes Intel's fix).",
+                "After updating, leave the BIOS on its default settings for a while before any "
+                "tuning, and check whether the crashes stop.",
+                "If it still crashes on the new BIOS, the processor may already be damaged: "
+                "Intel extended the warranty on these chips, so contact Intel or the seller.",
+            ],
+            evidence={
+                "cpu": cpu,
+                "bios_version": bios.get("version"),
+                "bios_date": when.date().isoformat(),
+                "fixed_from": _RAPTOR_FIX_DATE.date().isoformat(),
+            },
+        )
+    ]
+
+
+# Windows 10 left Microsoft's support on 14 October 2025 (support.microsoft.com,
+# KB 5056949): no more regular security updates unless the PC is enrolled in
+# Extended Security Updates. LTSC/LTSB editions have their own, longer dates.
+_WINDOWS_10_END = datetime(2025, 10, 14, tzinfo=UTC)
+
+
+@rule(
+    "os.windows_10_end_of_support",
+    "os",
+    "Windows still supported",
+    "The PC runs Windows 10, which no longer gets regular security updates.",
+    "Windows edition from the collector",
+)
+def windows_10_end_of_support(run: RunData, t: Thresholds) -> list[Finding] | None:
+    os_info = run.specs.get("os") if run.specs and isinstance(run.specs.get("os"), dict) else None
+    caption = str(os_info.get("caption") or "") if os_info else ""
+    if not caption:
+        return None
+    if "windows 10" not in caption.lower() or re.search(r"\bLTS[BC]\b", caption, re.IGNORECASE):
+        return []
+    now = run.captured_at or datetime.now(UTC)
+    if now < _WINDOWS_10_END:
+        return []
+    return [
+        Finding(
+            code="os.windows_10_end_of_support",
+            category="os",
+            severity=Severity.INFO,
+            title="Windows 10 no longer gets regular security updates",
+            summary=(
+                f"This PC runs {caption.replace('Microsoft ', '')}. Microsoft ended support for "
+                "Windows 10 on 14 October 2025: unless the PC is enrolled in Extended Security "
+                "Updates, it gets no more security fixes. It is not a fault and does not explain "
+                "crashes or slowness, but it is worth planning for."
+            ),
+            next_checks=[
+                "Open Settings > Windows Update: if it offers Windows 11, the upgrade keeps your "
+                "files and apps.",
+                "If this PC cannot run Windows 11, Extended Security Updates keep it patched for "
+                "a while; plan the upgrade or a replacement.",
+            ],
+            evidence={"windows": caption},
+        )
+    ]
