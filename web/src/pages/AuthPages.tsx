@@ -1,6 +1,6 @@
 // Signing in, and creating the master account the first time.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
@@ -98,17 +98,15 @@ export function LoginPage() {
 
 export function SetupPage() {
   const client = useQueryClient();
+  const status = useQuery({ queryKey: ["auth"], queryFn: api.authStatus });
+  // From this same PC under PC Doctor's launcher no code is asked for; from
+  // another computer (or behind a proxy) it still is.
+  const needCode = status.data?.setup_code_needed ?? true;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  // The launcher opens this page with the code after the "#" (never sent to
-  // any server) so it is filled in; it is wiped from the address at once.
-  const [given] = useState(() => /^#setup-code=([0-9a-f]{8,64})$/i.exec(window.location.hash)?.[1] ?? "");
-  const [code, setCode] = useState(given);
-  useEffect(() => {
-    if (given) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  }, [given]);
+  const [code, setCode] = useState("");
   const setup = useMutation({
-    mutationFn: () => api.setup({ username, password, setup_code: code }),
+    mutationFn: () => api.setup({ username, password, setup_code: needCode ? code : "" }),
     onSuccess: () => client.invalidateQueries(),
   });
   return (
@@ -119,23 +117,23 @@ export function SetupPage() {
         setup.mutate();
       }}
     >
-      <h1>Create the master account</h1>
+      <h1>Welcome to PC Doctor</h1>
       <p className="muted small">
-        One time only. This account owns everything stored here: runs, the work log and photos.
+        Choose a name and a password. They keep your runs, photos and work log private. You only do this once.
       </p>
+      {needCode && (
+        <label className="field">
+          Setup code
+          <span className="hint">
+            You are setting PC Doctor up from another computer, so it needs the code from the PC that runs it: the file
+            setup-code.txt in PC Doctor&apos;s data folder there.
+          </span>
+          <input required autoFocus value={code} onChange={(event) => setCode(event.target.value)} />
+        </label>
+      )}
       <label className="field">
-        Setup code
-        <span className="hint">
-          {given
-            ? "Filled in by PC Doctor on this computer. "
-            : "Shown when PC Doctor started: in the message by the clock (right-click its icon for it again) or in the window that started it. It is also in setup-code.txt in PC Doctor's data folder. "}
-          It proves you are at the master computer.
-        </span>
-        <input required autoFocus={!given} value={code} onChange={(event) => setCode(event.target.value)} />
-      </label>
-      <label className="field">
-        Username
-        <input required autoFocus={Boolean(given)} autoComplete="username" maxLength={64} value={username} onChange={(event) => setUsername(event.target.value)} />
+        Your name
+        <input required autoFocus={!needCode} autoComplete="username" maxLength={64} value={username} onChange={(event) => setUsername(event.target.value)} />
       </label>
       <label className="field">
         Password
@@ -144,7 +142,7 @@ export function SetupPage() {
       </label>
       <ErrorNotice key={setup.submittedAt} error={setup.error} />
       <button className="btn primary" disabled={setup.isPending}>
-        <Swap>{setup.isPending ? "Creating the account..." : "Create the account"}</Swap>
+        <Swap>{setup.isPending ? "Setting up..." : "Get started"}</Swap>
       </button>
     </form>
   );

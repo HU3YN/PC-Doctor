@@ -289,6 +289,8 @@ export interface CollectorInfo {
 
 export interface AuthStatus {
   setup_needed: boolean;
+  /** False when PC Doctor's own launcher runs it and this is the same PC. */
+  setup_code_needed?: boolean;
   signed_in: boolean;
   username: string | null;
   role: "master" | "member" | null;

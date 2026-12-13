@@ -158,6 +158,9 @@ if ($Mode -eq 'Docker') {
     }
 
     $env:PCDOCTOR_DATA_DIR = Join-Path $root 'data'
+    # Nothing sits in front of this server: the first account can be made from
+    # this PC without the setup code (other PCs still need it).
+    $env:PCDOCTOR_LOCAL_SETUP = '1'
     Write-Info 'Starting PC Doctor ...'
     $server = Start-Process -FilePath $venvPython -ArgumentList @('-m', 'pcdoctor_api', '--host', $bind, '--port', [string]$Port) `
         -WorkingDirectory $root -PassThru -NoNewWindow
@@ -180,20 +183,20 @@ if ($Lan) {
     Write-Host '  Only this computer can open it. Start with -Lan to let other PCs on your network in.'
 }
 
-# First start: the code needed to create the master account.
+# First start: with Python on this PC, the browser just asks for a name and a
+# password. Docker puts a proxy in front, so there the setup code is needed.
 $setupCode = $null
-try {
-    if ((Invoke-RestMethod -Uri "$url/api/auth/status" -TimeoutSec 5).setup_needed) {
-        if ($Mode -eq 'Docker') { $setupCode = (& docker compose exec -T api cat /data/setup-code.txt 2>$null | Out-String).Trim() }
-        else {
-            $codeFile = Join-Path $root 'data\setup-code.txt'
-            if (Test-Path -LiteralPath $codeFile) { $setupCode = (Get-Content -LiteralPath $codeFile -Raw).Trim() }
-        }
-    }
-} catch { }
+$firstStart = $false
+try { $firstStart = [bool](Invoke-RestMethod -Uri "$url/api/auth/status" -TimeoutSec 5).setup_needed } catch { }
+if ($firstStart -and $Mode -eq 'Docker') {
+    $setupCode = (& docker compose exec -T api cat /data/setup-code.txt 2>$null | Out-String).Trim()
+}
 if ($setupCode) {
     Write-Host ''
-    Write-Host "  First start - create your master account in the browser. Setup code:  $setupCode" -ForegroundColor Cyan
+    Write-Host "  First start - create your account in the browser. Setup code:  $setupCode" -ForegroundColor Cyan
+} elseif ($firstStart) {
+    Write-Host ''
+    Write-Host '  First start - choose a name and a password in the browser.' -ForegroundColor Cyan
 }
 
 if ($Check) {
@@ -203,10 +206,7 @@ if ($Check) {
     exit 0
 }
 
-if (-not $NoBrowser) {
-    # First start: the setup page fills in the code from after the "#" (never sent to a server).
-    if ($setupCode -match '^[0-9a-f]+$') { Start-Process "$url/#setup-code=$setupCode" } else { Start-Process $url }
-}
+if (-not $NoBrowser) { Start-Process $url }
 if ($server) {
     Write-Host ''
     Write-Host '  Leave this window open while you use PC Doctor. Close it (or press Ctrl+C) to stop.'

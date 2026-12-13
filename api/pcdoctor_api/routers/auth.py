@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -29,7 +30,30 @@ class Credentials(BaseModel):
 
 
 class Setup(Credentials):
-    setup_code: str = Field(max_length=64)
+    # Not needed for a set-up from this same PC under a launcher (code_needed).
+    setup_code: str = Field(default="", max_length=64)
+
+
+_PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded", "x-forwarded-host")
+
+
+def code_needed(request: Request, settings: Settings) -> bool:
+    """Whether making the first account needs the setup code. Not when a
+    launcher runs the server with nothing in front of it (local_setup) and
+    the request comes straight from this PC: no proxy trusted, no proxy
+    headers, a loopback address."""
+    if not settings.local_setup or settings.trust_proxy:
+        return True
+    if any(request.headers.get(name) for name in _PROXY_HEADERS):
+        return True
+    host = request.client.host if request.client else ""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return not address.is_loopback
 
 
 def set_cookie(response: Response, request: Request, token: str) -> None:
@@ -46,9 +70,10 @@ def set_cookie(response: Response, request: Request, token: str) -> None:
 
 
 @router.get("/status")
-def status(db: Db, account: MaybeAccount) -> dict[str, Any]:
+def status(request: Request, db: Db, account: MaybeAccount, settings: Config) -> dict[str, Any]:
     return {
         "setup_needed": not auth.master_exists(db),
+        "setup_code_needed": code_needed(request, settings),
         "signed_in": account is not None,
         "username": account.username if account else None,
         "role": account.role if account else None,
@@ -59,17 +84,19 @@ def status(db: Db, account: MaybeAccount) -> dict[str, Any]:
 def setup(
     body: Setup, request: Request, response: Response, db: Db, settings: Config, key: ClientKey
 ) -> dict[str, Any]:
-    """Create the master account. Works once, and needs the server's setup code."""
+    """Create the master account. Works once; needs the server's setup code
+    unless it comes from this same PC under a launcher (code_needed)."""
     if auth.master_exists(db):
         raise HTTPException(status_code=409, detail="The master account already exists.")
     if not auth.login_attempts.allow(f"setup:{key}"):
         raise HTTPException(
             status_code=429, detail="Too many attempts. Wait 15 minutes and try again."
         )
-    expected = auth.setup_code(settings.data_dir)
-    # Bytes, not str: compare_digest raises TypeError on non-ASCII str.
-    if not hmac.compare_digest(body.setup_code.strip().lower().encode(), expected.encode()):
-        raise HTTPException(status_code=403, detail="That setup code is not right.")
+    if code_needed(request, settings):
+        expected = auth.setup_code(settings.data_dir)
+        # Bytes, not str: compare_digest raises TypeError on non-ASCII str.
+        if not hmac.compare_digest(body.setup_code.strip().lower().encode(), expected.encode()):
+            raise HTTPException(status_code=403, detail="That setup code is not right.")
     if len(body.password) < auth.MIN_PASSWORD_LENGTH:
         raise HTTPException(
             status_code=422,

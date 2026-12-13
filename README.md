@@ -99,7 +99,7 @@ works unchanged.
    [dashboard release](https://github.com/HU3YN/PC-Doctor/releases) and unzip it
    somewhere it can stay.
 2. Double-click **`PC Doctor.cmd`**. Your browser opens PC Doctor; the first
-   time, type the setup code shown by the clock to create your master account.
+   time, choose a name and a password. That is all the setup there is.
 
 Python, the dashboard, the collector and photo reading are inside the zip. PC
 Doctor runs in the background; its small PC Doctor window opens the dashboard,
@@ -119,8 +119,9 @@ git clone https://github.com/HU3YN/PC-Doctor.git
 ```
 
 Then double-click **`Start-PCDoctor.cmd`** in that folder. The first time,
-the window shows a **setup code**: type it into the browser to create your
-master account (it proves you are at the master computer).
+the browser asks you to choose a name and a password. (With Docker it also
+asks for the **setup code** the window shows: it proves you are at the master
+computer.)
 
 Double-click **`Start-PCDoctor.cmd`** again any time to start it. It uses Docker if
 Docker Desktop is running and Python if it is not, sets everything up the

@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # True when a reverse proxy we run (nginx in Docker Compose) sits in front
     # and sets X-Forwarded-For. Used only for rate limits.
     trust_proxy: bool = False
+    # Set by the Windows launchers (Start-PCDoctor.ps1, the portable PC Doctor
+    # window), which run this server with nothing in front of it: the first
+    # account can then be made from this same PC without the setup code.
+    # Anyone who can send requests from this PC could read the code from
+    # data/setup-code.txt anyway. Requests from other PCs, or through a proxy,
+    # still need it. Never set this behind a reverse proxy on the same host.
+    local_setup: bool = False
     # How many proxies we run in front of the API, each adding one address to
     # X-Forwarded-For. Docker Compose: 1 (nginx). k3s: 2 (Traefik, then nginx).
     # The caller's address is that many places from the right; anything further

@@ -9,9 +9,8 @@ START
   2. Double-click "PC Doctor.cmd".
      Windows may warn that the file came from the internet. Choose Run
      (or More info > Run anyway). The files are not code-signed.
-  3. Your browser opens PC Doctor. The first time, the setup code is
-     already filled in: choose a username and password for your account.
-     (If it is not, the PC Doctor window has "Show the setup code".)
+  3. Your browser opens PC Doctor. The first time, choose a name and a
+     password. That is all the setup there is.
 
   After the first start there is a "PC Doctor" shortcut on the desktop and
   in the Start menu.
@@ -19,7 +18,6 @@ START
 THE PC DOCTOR WINDOW
   Starting PC Doctor opens a small PC Doctor window with everything in it:
     - Open PC Doctor                 the dashboard in your browser
-    - Show the setup code            until your account exists
     - Let other PCs and phones in    so other PCs on your network can
                                      download the collector and phones can
                                      send photos. Trusted networks only.

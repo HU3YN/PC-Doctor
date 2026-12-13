@@ -44,6 +44,7 @@ def picture(text: str = "Stop code: CRITICAL_PROCESS_DIED") -> bytes:
 def test_status_setup_and_sign_in_cycle(client, guest):
     assert client.get("/api/auth/status").json() == {
         "setup_needed": False,
+        "setup_code_needed": True,
         "signed_in": True,
         "username": "huey",
         "role": "master",
@@ -730,3 +731,45 @@ def test_an_id_too_large_for_the_database_is_refused_not_a_server_error(client, 
     for method, path, body in calls:
         response = client.request(method, path, json=body)
         assert response.status_code in (404, 422), (method, path, response.status_code)
+
+
+def test_a_launcher_lets_this_pc_make_the_first_account_without_the_code(tmp_path, monkeypatch):
+    """PCDOCTOR_LOCAL_SETUP (set by the Windows launchers): no code from this
+    PC itself; still the code from another PC, through a proxy, or when a
+    proxy is trusted."""
+    from fastapi.testclient import TestClient
+
+    from pcdoctor_api import db
+    from pcdoctor_api.main import create_app
+
+    monkeypatch.setenv("PCDOCTOR_DATA_DIR", str(tmp_path / "fresh"))
+    monkeypatch.setenv("PCDOCTOR_DATABASE_URL", "")
+    monkeypatch.setenv("PCDOCTOR_LOCAL_SETUP", "1")
+    get_settings.cache_clear()
+    db.reset_engine()
+    body = {"username": "huey", "password": "correct horse battery"}
+    app = create_app()
+    with TestClient(app, client=("203.0.113.9", 50000)) as other_pc:
+        assert other_pc.get("/api/auth/status").json()["setup_code_needed"] is True
+        assert other_pc.post("/api/auth/setup", json=body).status_code == 403
+    with TestClient(app, client=("127.0.0.1", 50000)) as this_pc:
+        # Through a reverse proxy on this PC: the request is not really local.
+        proxied = {"X-Forwarded-For": "203.0.113.9"}
+        assert this_pc.get("/api/auth/status", headers=proxied).json()["setup_code_needed"] is True
+        assert this_pc.post("/api/auth/setup", json=body, headers=proxied).status_code == 403
+        assert this_pc.get("/api/auth/status").json()["setup_code_needed"] is False
+        assert this_pc.post("/api/auth/setup", json=body).status_code == 200
+        assert this_pc.post("/api/auth/setup", json=body).status_code == 409  # still only once
+    monkeypatch.setenv("PCDOCTOR_TRUST_PROXY", "1")
+    get_settings.cache_clear()
+    with TestClient(create_app(), client=("::1", 50000)) as behind_proxy:
+        assert behind_proxy.get("/api/auth/status").json()["setup_code_needed"] is True
+    db.reset_engine()
+    get_settings.cache_clear()
+
+
+def test_without_a_launcher_the_code_is_always_needed(client):
+    from fastapi.testclient import TestClient
+
+    with TestClient(client.app, client=("127.0.0.1", 50000)) as this_pc:
+        assert this_pc.get("/api/auth/status").json()["setup_code_needed"] is True

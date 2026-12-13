@@ -139,6 +139,9 @@ function Start-Server {
     $env:PCDOCTOR_DATA_DIR = $dataDir
     $env:PCDOCTOR_WEB_DIST = Join-Path $bundle 'app\web'
     $env:PCDOCTOR_COLLECTOR_DIR = Join-Path $bundle 'app\collector'
+    # Nothing sits in front of this server, so the first account can be made
+    # from this PC without the setup code (other PCs still need it).
+    $env:PCDOCTOR_LOCAL_SETUP = '1'
     if ((Test-Path -LiteralPath (Join-Path $tesseractDir 'tesseract.exe')) -and -not $env:PATH.Contains($tesseractDir)) {
         $env:PATH = "$tesseractDir;$env:PATH"   # photo reading finds tesseract.exe on PATH
     }
@@ -245,7 +248,6 @@ function Update-Shortcuts([string]$Root) {
 
 # ---------------------------------------------------------------- window and icon
 
-$script:setupNeeded = $false
 $script:quitting = $false
 
 function Invoke-Safely([scriptblock]$Action) {
@@ -254,14 +256,7 @@ function Invoke-Safely([scriptblock]$Action) {
     try { & $Action } catch { Write-LauncherLog "error: $($_.Exception.Message) at $($_.InvocationInfo.PositionMessage)" }
 }
 
-function Open-Dashboard {
-    # Until the master account exists, open the setup page with the code
-    # after the "#": the browser never sends that part anywhere, the page
-    # fills it in and wipes it from the address, and the code is useless
-    # once the account is made.
-    $code = Get-SetupCode
-    if ($code) { Start-Process "$script:url/#setup-code=$code" } else { Start-Process $script:url }
-}
+function Open-Dashboard { Start-Process $script:url }
 
 function Show-Balloon([string]$Text, [string]$Kind = 'Info') {
     if ($script:icon -and $script:icon.Visible) {
@@ -273,16 +268,6 @@ function Set-Tip([string]$Text) {
     # NotifyIcon.Text may not exceed 63 characters.
     if ($Text.Length -gt 63) { $Text = $Text.Substring(0, 63) }
     if ($script:icon) { $script:icon.Text = $Text }
-}
-
-function Show-SetupCode {
-    $code = Get-SetupCode
-    if (-not $code) {
-        [System.Windows.Forms.MessageBox]::Show('The master account already exists. Sign in with it.', 'PC Doctor') | Out-Null
-        return
-    }
-    [System.Windows.Forms.Clipboard]::SetText($code)
-    [System.Windows.Forms.MessageBox]::Show("Setup code:  $code`n`nIt is copied: paste it in the browser to create your master account. It proves you are at this PC.", 'PC Doctor') | Out-Null
 }
 
 function Switch-Lan {
@@ -410,7 +395,6 @@ function Update-Menu {
     $script:items.startup.Checked = $startup
     $script:items.restart.Visible = $down
     $script:items.open.Enabled = $running
-    $script:items.code.Visible = $running -and $script:setupNeeded
     if ($script:ui) {
         $script:ui.status.Text = switch ($script:state) {
             'starting' { 'Starting...' }
@@ -420,7 +404,6 @@ function Update-Menu {
         }
         $script:ui.open.Enabled = $running
         $script:ui.restart.Visible = $down
-        $script:ui.code.Visible = $running -and $script:setupNeeded
         $script:ui.lan.Checked = $lan
         $addresses = @()
         if ($lan -and $running) { $addresses = @(Get-LanAddresses) }
@@ -521,8 +504,6 @@ function New-Window {
     $ui.status.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 16)
     $ui.open = New-Button 'Open PC Doctor' $true
     $ui.open.add_Click({ Invoke-Safely { Open-Dashboard } })
-    $ui.code = New-Button 'Show the setup code' $false
-    $ui.code.add_Click({ Invoke-Safely { Show-SetupCode } })
     $ui.restart = New-Button 'Start it again' $false
     $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
     $ui.lan = New-Check 'Let other PCs and phones on this network in'
@@ -555,7 +536,7 @@ function New-Window {
     $hint.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
 
     $removeLink.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.code, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -587,8 +568,6 @@ function New-Tray {
     $script:items.open.add_Click({ Invoke-Safely { Open-Dashboard } })
     $script:items.window = $menu.Items.Add('PC Doctor window')
     $script:items.window.add_Click({ Invoke-Safely { Show-Window } })
-    $script:items.code = $menu.Items.Add('Show the setup code')
-    $script:items.code.add_Click({ Invoke-Safely { Show-SetupCode } })
     $script:items.restart = $menu.Items.Add('Start the server again')
     $script:items.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
     [void]$menu.Items.Add('-')
@@ -632,9 +611,6 @@ function Watch-Server {
             $script:state = 'running'
             Write-LauncherLog "server running at $script:url"
             Set-Tip "PC Doctor - $script:url"
-            $code = Get-SetupCode
-            $script:setupNeeded = [bool]$code
-            if ($code) { Show-Balloon 'First start: the browser opens with your setup code filled in.' }
             if (-not $Background -and -not $script:openedOnce) { Open-Dashboard }
             $script:openedOnce = $true
             Update-Menu
@@ -655,9 +631,6 @@ function Watch-Server {
         Show-Balloon 'The PC Doctor server stopped. Open the PC Doctor window to start it again.' 'Warning'
         Update-Menu
         Show-Window
-    } elseif ($script:state -eq 'running' -and $script:setupNeeded -and ($script:ticks % 3 -eq 0) -and -not (Get-SetupCode)) {
-        $script:setupNeeded = $false   # the master account was just created
-        Update-Menu
     }
 }
 
@@ -683,6 +656,8 @@ if ($Check) {
             if (-not ($names -match 'PCDoctor\.cmd$')) { $failures.Add('the collector download has no PCDoctor.cmd') }
             if (-not ($names -match 'tools/PresentMon-.*\.exe$')) { $failures.Add('the collector download has no PresentMon') }
             if (-not (Get-SetupCode)) { $failures.Add('no setup code on a first start') }
+            # From this PC the first account needs no code (PCDOCTOR_LOCAL_SETUP).
+            if ((Invoke-RestMethod -Uri "$script:direct/api/auth/status" -UseBasicParsing).setup_code_needed -ne $false) { $failures.Add('this PC is still asked for the setup code') }
             if (-not $env:PCDOCTOR_DATA_DIR.StartsWith($homeDir)) { $failures.Add('data is not in the PC Doctor folder') }
             if (Test-Path -LiteralPath (Join-Path $tesseractDir 'tesseract.exe')) {
                 $found = Get-Command tesseract.exe -ErrorAction SilentlyContinue
@@ -693,8 +668,8 @@ if ($Check) {
         New-Tray
         $script:state = 'running'
         Update-Menu
-        if ($script:items.Count -lt 7) { $failures.Add('the tray menu was not built') }
-        if (-not $script:window -or $script:ui.Count -lt 8) { $failures.Add('the PC Doctor window was not built') }
+        if ($script:items.Count -lt 6) { $failures.Add('the tray menu was not built') }
+        if (-not $script:window -or $script:ui.Count -lt 7) { $failures.Add('the PC Doctor window was not built') }
         if (-not $script:ui.open.Enabled -or $script:ui.status.Text -notmatch '^Running at http://localhost:\d+$') { $failures.Add("the window says '$($script:ui.status.Text)'") }
         Write-Host "window: $($script:ui.status.Text); LAN addresses: $((Get-LanAddresses) -join ', ')"
         $linkRoot = Join-Path $homeDir 'shortcut-check'
