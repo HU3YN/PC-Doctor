@@ -98,6 +98,16 @@ Describe 'Sending the result back and opening it' {
         @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'pcdoctor-link-*.txt').Count | Should -Be 0
     }
 
+    It 'does not wait when a program started it (-NonInteractive)' {
+        Mock -ModuleName PCDoctorCollector Start-Process { }
+        Mock -ModuleName PCDoctorCollector Write-Host { }
+        Start-PCDoctorElevated -Self 'C:\PCDoctor.cmd' -Arguments '-Mode Quick -NonInteractive' | Should -Be 0
+        Should -Invoke -ModuleName PCDoctorCollector Start-Process -Times 1 -Exactly -ParameterFilter {
+            $Verb -eq 'RunAs' -and $ArgumentList -eq '-Mode Quick -NonInteractive'
+        }
+        Should -Invoke -ModuleName PCDoctorCollector Write-Host -Times 0 -Exactly
+    }
+
     It 'stops waiting when the administrator window closes, and says no when Windows refuses' {
         Mock -ModuleName PCDoctorCollector Start-Process -ParameterFilter { $Verb -eq 'RunAs' } { [pscustomobject]@{ HasExited = $true } }
         Mock -ModuleName PCDoctorCollector Start-Process -ParameterFilter { $Verb -ne 'RunAs' } { }

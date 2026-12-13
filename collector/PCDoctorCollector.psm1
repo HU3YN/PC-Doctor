@@ -2469,6 +2469,14 @@ function Start-PCDoctorElevated {
     # temp folder; this side opens it, so the browser never runs as
     # administrator. 0 = it ran; 1 = Windows refused or the user said no.
     param([string]$Self, [string]$Arguments, [int]$PollMilliseconds = 500)
+    # Started by a program (the PC Doctor window's "Check this PC"), not a
+    # person: nothing to open here, so do not wait.
+    if (([string]$Arguments) -match '(^|\s)-NonInteractive(\s|$)') {
+        try {
+            Start-Process -FilePath $Self -Verb RunAs -ArgumentList $Arguments -ErrorAction Stop
+            return 0
+        } catch { return 1 }
+    }
     $file = Join-Path ([System.IO.Path]::GetTempPath()) ('pcdoctor-link-' + [guid]::NewGuid().ToString('N') + '.txt')
     $all = (@(([string]$Arguments).Trim(), ('-ResultLinkFile "{0}"' -f $file)) | Where-Object { $_ }) -join ' '
     try {
