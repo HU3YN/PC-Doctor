@@ -81,5 +81,9 @@ describe("compareWarnings", () => {
     expect(text).toMatch(/different PCs/);
     expect(text).toMatch(/different programs/);
     expect(text).toMatch(/different rules/);
+    // A guest cannot analyse a run again; the guest wording does not ask them to.
+    const guest = compareWarnings(a, b, true).join("\n");
+    expect(guest).toMatch(/different versions of PC Doctor's rules/);
+    expect(guest).not.toMatch(/Analyse/);
   });
 });

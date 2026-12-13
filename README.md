@@ -67,6 +67,10 @@ There are three kinds of visitor.
   run it, and get a **private link** to that one diagnosis. A guest cannot
   list, search or open anything else - not other runs, not the work log.
   Their run also appears in the master's list, so the master can log the job.
+  After a fix they can check again from the result page and see **before and
+  after**: the browser remembers the private links of the checks it sent
+  (in its own storage, nowhere else) and compares the newest with the one
+  before it.
 
 ## The everyday workflow
 

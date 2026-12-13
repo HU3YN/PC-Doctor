@@ -266,6 +266,7 @@ export function App() {
             <Route path="/" element={<MemberHome />} />
             <Route path="/runs/:id" element={<RunPage mine />} />
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/compare" element={<ComparePage />} />
             <Route path="/lookup" element={<LookupPage />} />
             <Route path="/wont-start" element={<DeadPcPage guest />} />
             <Route path="*" element={<MemberHome />} />
@@ -274,6 +275,7 @@ export function App() {
           <Routes>
             <Route path="/" element={<GuestHome />} />
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/compare" element={<ComparePage />} />
             <Route path="/lookup" element={<LookupPage />} />
             <Route path="/wont-start" element={<DeadPcPage guest />} />
             <Route path="/get" element={<GuestHome />} />

@@ -113,7 +113,7 @@ export function compareRows(a: RunDetail, b: RunDetail): CompareRow[] {
 }
 
 /** Reasons the two runs may not be a fair comparison, in plain words. */
-export function compareWarnings(a: RunDetail, b: RunDetail): string[] {
+export function compareWarnings(a: RunDetail, b: RunDetail, guest = false): string[] {
   const out: string[] = [];
   const differs = (x: unknown, y: unknown) =>
     typeof x === "string" && typeof y === "string" && x.trim() !== "" && y.trim() !== "" && x.trim() !== y.trim();
@@ -133,7 +133,9 @@ export function compareWarnings(a: RunDetail, b: RunDetail): string[] {
   }
   if (a.rules_version && b.rules_version && a.rules_version !== b.rules_version) {
     out.push(
-      `The runs were judged with different rules (A: ${a.rules_version}; B: ${b.rules_version}). Analyse the older one again so the findings match.`,
+      guest
+        ? `The two checks were judged with different versions of PC Doctor's rules (A: ${a.rules_version}; B: ${b.rules_version}), so some findings may differ for that reason alone.`
+        : `The runs were judged with different rules (A: ${a.rules_version}; B: ${b.rules_version}). Analyse the older one again so the findings match.`,
     );
   }
   return out;

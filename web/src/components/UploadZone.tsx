@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "../api";
+import { rememberCheck } from "../myChecks";
 import { ErrorNotice, Icon } from "./Bits";
 import { Swap } from "./Motion";
 
@@ -23,6 +24,12 @@ export function UploadZone() {
     onSuccess: (results) => {
       void client.invalidateQueries({ queryKey: ["runs"] });
       void client.invalidateQueries({ queryKey: ["stats"] });
+      // A guest's own checks, so a later check can be compared with them.
+      for (const result of results) {
+        if (result.share_key) {
+          rememberCheck({ key: result.share_key, at: result.run.captured_at ?? result.run.created_at });
+        }
+      }
       const only = results.length === 1 ? results[0] : undefined;
       // A guest gets a private link to their one run; the master opens it by id.
       if (only) navigate(only.share_key ? `/r/${only.share_key}` : `/runs/${only.run.id}`);

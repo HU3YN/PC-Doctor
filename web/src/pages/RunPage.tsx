@@ -13,6 +13,8 @@ import { Swap } from "../components/Motion";
 import { deleteLater } from "../components/Undo";
 import { StartHere } from "../components/StartHere";
 import { stepsPerFinding, type StepsToShow } from "../steps";
+import { earlierCheck, rememberCheck } from "../myChecks";
+import { UploadZone } from "../components/UploadZone";
 
 function FindingRow({
   finding,
@@ -129,8 +131,8 @@ function Checks({ checks }: { checks: Check[] }) {
       </div>
       {skipped.length > 0 && (
         <p className="muted small prose">
-          &quot;Not checked&quot; means this run does not have the data the check needs. A 5-minute capture with a
-          game running, as administrator, fills most of them in.
+          &quot;Not checked&quot; means this run does not have the data the check needs. It says nothing bad about
+          the PC. A Game capture (5 minutes while you play), allowed to run as administrator, fills most of them in.
         </p>
       )}
       <ul className="checks">
@@ -448,6 +450,35 @@ function usePrintOpensDetails() {
   }, []);
 }
 
+/** For a guest's private link: run the check again after a fix, and compare
+ *  with the check made before it in this browser. */
+function CheckAgain({ shareKey, at }: { shareKey: string; at: string }) {
+  const before = earlierCheck(shareKey, at);
+  return (
+    <section className="section no-print" aria-labelledby="check-again">
+      <div className="section-title">
+        <h2 id="check-again">Fixed something? Check again</h2>
+      </div>
+      {before && (
+        <div className="notice">
+          <Icon name="info" />
+          <span className="grow">
+            This browser also sent a check on {formatDateTime(before.at)}. See what changed since then.
+          </span>
+          <Link className="btn small" to={`/compare?ka=${encodeURIComponent(before.key)}&kb=${encodeURIComponent(shareKey)}`}>
+            Before and after
+          </Link>
+        </div>
+      )}
+      <p className="muted small prose">
+        Run the same collector again on that PC (PCDoctor.cmd), then drop its new zip here. This browser keeps the
+        links to its checks so the new result can be compared with this one.
+      </p>
+      <UploadZone />
+    </section>
+  );
+}
+
 /** The diagnosis of one run. With `shared`, it is a guest's private link:
  *  the same diagnosis, without the master's tools or work log. */
 export function RunPage({ shared = false, mine = false }: { shared?: boolean; mine?: boolean }) {
@@ -463,6 +494,12 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
     enabled: shared || !deletedRuns.has(id),
   });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  // A private link opened in this browser (after an upload, or from the
+  // launcher's "Check this PC") counts as one of its checks for before/after.
+  const seenAt = run.data ? (run.data.captured_at ?? run.data.created_at) : null;
+  useEffect(() => {
+    if (shared && key && seenAt) rememberCheck({ key, at: seenAt });
+  }, [shared, key, seenAt]);
   const hasCharts = Boolean(run.data?.has_frames || run.data?.has_sensors);
   const series = useQuery({
     queryKey: shared ? ["shared-series", key] : mine ? ["my-series", id] : ["series", id],
@@ -682,6 +719,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       )}
 
       <Findings id="notes" title="Worth knowing" aside="not faults" findings={notes} categories={categories} />
+
+      {shared && <CheckAgain shareKey={key} at={data.captured_at ?? data.created_at} />}
 
       {hasCharts && (
         <section className="section" aria-labelledby="during">
