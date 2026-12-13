@@ -2401,6 +2401,99 @@ function Get-PCDoctorResultLink {
     return $null
 }
 
+function Get-PCDoctorSendTo {
+    # The PC Doctor server this copy was downloaded from: send-to.txt next to
+    # the script, one http(s) address with no path. A dashboard adds it to the
+    # zip it hands out. Anything else, or no file: $null.
+    param([string]$Folder)
+    $file = Join-Path $Folder 'send-to.txt'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
+    try { $lines = @(Get-Content -LiteralPath $file -TotalCount 5 -ErrorAction Stop) } catch { return $null }
+    $url = (@($lines | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) | Select-Object -First 1)
+    if (-not $url -or $url.Length -gt 200) { return $null }
+    $url = $url.TrimEnd('/')
+    if ($url -notmatch '^https?://[A-Za-z0-9.:\[\]-]+$') { return $null }
+    return $url
+}
+
+function Test-PCDoctorResultLinkFile {
+    # The only file the administrator window may write the result link to:
+    # pcdoctor-link-<32 hex>.txt directly in this user's temp folder, as
+    # PCDoctor.cmd names it. Anything else is refused, so the argument cannot
+    # make an administrator process write somewhere else.
+    param([string]$Path)
+    if (-not $Path) { return $false }
+    try {
+        $full = [System.IO.Path]::GetFullPath($Path)
+        $temp = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\', '/')
+        $folder = [System.IO.Path]::GetDirectoryName($full).TrimEnd('\', '/')
+    } catch { return $false }
+    if (-not [string]::Equals($folder, $temp, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    return ([System.IO.Path]::GetFileName($full) -cmatch '^pcdoctor-link-[0-9a-f]{32}\.txt$')
+}
+
+function Write-PCDoctorResultLink {
+    # Hand the result link to the window that started this one. Written to a
+    # side file first and then renamed, so the reader never sees half a line.
+    param([string]$Path, [string]$Link)
+    if (-not (Test-PCDoctorResultLinkFile -Path $Path)) { return $false }
+    if (-not (Read-PCDoctorHandedLink -Text $Link)) { return $false }
+    $partial = "$Path.partial"
+    try {
+        [System.IO.File]::WriteAllText($partial, $Link, (New-Object System.Text.ASCIIEncoding))
+        Move-Item -LiteralPath $partial -Destination $Path -Force -ErrorAction Stop
+        return $true
+    } catch {
+        Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+        return $false
+    }
+}
+
+function Read-PCDoctorHandedLink {
+    # A result link as Get-PCDoctorResultLink builds it, or $null: from a file
+    # (-Path) or text (-Text). Only such a link is ever opened in a browser.
+    param([string]$Path, [string]$Text)
+    if ($Path) {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+        try { $Text = [string](Get-Content -LiteralPath $Path -Raw -ErrorAction Stop) } catch { return $null }
+    }
+    if (-not $Text) { return $null }
+    $Text = $Text.Trim()
+    if ($Text -cmatch '^https?://[A-Za-z0-9.:\[\]-]+/(r/[A-Za-z0-9_-]{16,128}|runs/[0-9a-f]{32})$') { return $Text }
+    return $null
+}
+
+function Start-PCDoctorElevated {
+    # PCDoctor.cmd, not elevated: run it again as administrator and wait. The
+    # administrator window writes the result link to a file in this user's
+    # temp folder; this side opens it, so the browser never runs as
+    # administrator. 0 = it ran; 1 = Windows refused or the user said no.
+    param([string]$Self, [string]$Arguments, [int]$PollMilliseconds = 500)
+    $file = Join-Path ([System.IO.Path]::GetTempPath()) ('pcdoctor-link-' + [guid]::NewGuid().ToString('N') + '.txt')
+    $all = (@(([string]$Arguments).Trim(), ('-ResultLinkFile "{0}"' -f $file)) | Where-Object { $_ }) -join ' '
+    try {
+        $process = Start-Process -FilePath $Self -Verb RunAs -ArgumentList $all -PassThru -ErrorAction Stop
+    } catch { return 1 }
+    Write-Host ''
+    Write-Host 'The check runs in the administrator window. Leave this one open: it opens the'
+    Write-Host 'diagnosis in your browser when it is ready, and closes with the other window.'
+    try {
+        while ($true) {
+            $link = Read-PCDoctorHandedLink -Path $file
+            if ($link) {
+                Start-Process $link
+                Write-Host "Opened the diagnosis: $link"
+                break
+            }
+            if (-not $process -or $process.HasExited) { break }
+            Start-Sleep -Milliseconds $PollMilliseconds
+        }
+    } finally {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+    return 0
+}
+
 function Get-PCDoctorProcessUsage {
     # CPU seconds used so far and the peak working set of one process, or $null
     # when it cannot be read. An exited process still answers if its handle was

@@ -569,6 +569,18 @@ jobs:
             if ($runs.items[0].source -ne 'guest') { throw 'the collector upload should count as a guest upload' }
             Write-Host "Uploaded from the 'USB' copy: $($runs.items[0].headline)"
             if (-not (Get-ChildItem "$env:RUNNER_TEMP/usb/PCDoctor-collector/runs/*.zip")) { throw 'no zip saved next to the collector' }
+            # Downloaded "from another PC" (a network Host header): send-to.txt
+            # names this server, and the localhost copy above had none.
+            if (Test-Path "$env:RUNNER_TEMP/usb/PCDoctor-collector/send-to.txt") { throw 'a localhost download should not carry send-to.txt' }
+            curl.exe -s -f -H "Host: 192.168.50.1:8092" http://localhost:8092/api/collector.zip -o "$env:RUNNER_TEMP/lan.zip"
+            if ($LASTEXITCODE -ne 0) { throw 'the download with a network address failed' }
+            Expand-Archive "$env:RUNNER_TEMP/lan.zip" "$env:RUNNER_TEMP/lan"
+            $sendTo = (Get-Content "$env:RUNNER_TEMP/lan/PCDoctor-collector/send-to.txt" -Raw).Trim()
+            if ($sendTo -ne 'http://192.168.50.1:8092') { throw "send-to.txt holds '$sendTo'" }
+            # Without a person to say yes (-NonInteractive), nothing is sent.
+            cmd /c "`"$env:RUNNER_TEMP\lan\PCDoctor-collector\PCDoctor.cmd`" -Mode Quick -NonInteractive < nul"
+            $after = Invoke-RestMethod http://localhost:8092/api/runs -WebSession $master
+            if ($after.total -ne 1) { throw "send-to.txt was used without asking: $($after.total) runs" }
           } finally { Stop-Process -Id $server.Id -Force }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

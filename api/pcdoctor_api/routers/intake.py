@@ -8,11 +8,13 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
+import re
 import socket
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pcdoctor_analysis.errortext import interpret
 from pcdoctor_analysis.noboot import SYMPTOMS
@@ -92,19 +94,65 @@ def _zip_response(data: bytes, filename: str) -> Response:
     )
 
 
+# An address the collector accepts in send-to.txt: http(s), a host and an
+# optional port, no path (Get-PCDoctorSendTo checks the same shape).
+_SEND_TO = re.compile(r"https?://[A-Za-z0-9.:\[\]-]{1,190}")
+_PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded", "x-forwarded-host")
+
+
+def _loopback(host: str) -> bool:
+    """Whether a Host header names this PC only ("localhost:8080", "[::1]")."""
+    if host.startswith("["):
+        name = host[1 : host.find("]")] if "]" in host else host[1:]
+    else:
+        name = host.rsplit(":", 1)[0]
+    name = name.lower()
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def send_to_address(request: Request, settings: Settings) -> str | None:
+    """Where a collector downloaded with this request should send its result:
+    the public address when one is set; otherwise the address the browser
+    used, unless that only works on this PC (localhost) or a proxy is in the
+    way (then the address the browser used is not known for sure)."""
+    if settings.public_url:
+        url = settings.public_url.rstrip("/")
+    else:
+        if settings.trust_proxy or any(h in request.headers for h in _PROXY_HEADERS):
+            return None
+        host = request.headers.get("host", "")
+        if not host or _loopback(host):
+            return None
+        url = f"{request.url.scheme}://{host}"
+    return url if _SEND_TO.fullmatch(url) else None
+
+
 @router.get("/collector.zip")
-def collector_zip(settings: Config) -> Response:
+def collector_zip(request: Request, settings: Config, plain: bool = False) -> Response:
     """The collector as one zip: unpack it onto a USB stick and double-click PCDoctor.cmd.
     Intel's PresentMon is inside (tools/) when this server has the pinned file,
     and so are PawnIO's installer and LibreHardwareMonitorLib (tools/lhm/) when
     it has every pinned temperature file.
 
     Built reproducibly (services/collector_build.py): the same commit gives the
-    same bytes as the attested GitHub release."""
+    same bytes as the attested GitHub release.
+
+    Downloaded from another PC, it also holds send-to.txt with this server's
+    address, so the collector offers to send its result here; that copy is
+    not byte for byte the release. ?plain=1 gives the release bytes."""
     folder = collector_dir(settings)
     if folder is None:
         raise HTTPException(status_code=404, detail="The collector is not on this server.")
-    return _zip_response(collector_build.collector_zip_cached(folder), "PCDoctor-collector.zip")
+    data = collector_build.collector_zip_cached(folder)
+    address = None if plain else send_to_address(request, settings)
+    if address:
+        data = collector_build.with_send_to(data, address)
+    return _zip_response(data, "PCDoctor-collector.zip")
 
 
 @router.get("/noboot")

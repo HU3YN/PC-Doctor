@@ -377,9 +377,11 @@ def test_the_collector_zip_is_the_same_bytes_every_time(client, tmp_path):
     from pcdoctor_api.services import collector_build
 
     source = Path(__file__).resolve().parents[2] / "collector"
-    first = client.get("/api/collector.zip").content
+    # ?plain=1: the release bytes, without the send-to.txt a download from
+    # another PC gets (test_send_to.py).
+    first = client.get("/api/collector.zip?plain=1").content
     time.sleep(1.1)  # a zip that stored the time would differ now
-    assert client.get("/api/collector.zip").content == first
+    assert client.get("/api/collector.zip?plain=1").content == first
     assert client.get("/api/collector").json()["sha256"] == hashlib.sha256(first).hexdigest()
     # The same files with Windows line endings (a checkout on Windows) give the same bytes.
     crlf = tmp_path / "crlf"

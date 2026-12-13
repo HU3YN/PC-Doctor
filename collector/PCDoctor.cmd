@@ -43,8 +43,12 @@ if %errorlevel%==3 (
 
 echo PC Doctor needs administrator rights to read disk health and frame times.
 echo Windows will ask you to allow it.
+rem This window stays open (not elevated) and opens the diagnosis in the
+rem browser when the administrator window hands its link back, so the
+rem browser never runs as administrator.
 set "PCDOCTOR_ARGS=%*"
-"%PCDOCTOR_PS%" -NoProfile -Command "try { $p = @{ FilePath = $env:PCDOCTOR_SELF; Verb = 'RunAs' }; if ($env:PCDOCTOR_ARGS.Trim()) { $p.ArgumentList = $env:PCDOCTOR_ARGS }; Start-Process @p; exit 0 } catch { exit 1 }"
+set "PCDOCTOR_DIR=%~dp0"
+"%PCDOCTOR_PS%" -NoProfile -ExecutionPolicy Bypass -Command "try { Import-Module (Join-Path $env:PCDOCTOR_DIR 'PCDoctorCollector.psm1') -DisableNameChecking -ErrorAction Stop; exit (Start-PCDoctorElevated -Self $env:PCDOCTOR_SELF -Arguments $env:PCDOCTOR_ARGS) } catch { exit 1 }"
 if %errorlevel%==0 exit /b 0
 echo.
 echo Continuing without administrator rights - some checks will be skipped.

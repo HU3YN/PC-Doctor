@@ -76,7 +76,7 @@ There are three kinds of visitor.
 
 | The PC you are checking... | What happens |
 |---|---|
-| **Starts Windows and has a network** | Open the PC Doctor address in its browser, download the collector, run it, and drop the zip it makes on that page: the private diagnosis link opens. No sign-in. (The collector uploads by itself only when started with `-UploadUrl`.) |
+| **Starts Windows and has a network** | Open the PC Doctor address in its browser, download the collector, run it, and say yes when it asks to send the result there: the private diagnosis opens in the browser. No sign-in. (Or drop the zip it makes on that page.) |
 | **Starts Windows, no network** | Run the collector from a USB stick. The result is saved on the stick; drop the zip on the **Runs** page later. |
 | **Will not start** | On the master, open **Photos** and show the QR code. Scan it with a phone and snap the error screen, the motherboard LEDs or the damaged part. The photo lands in the master's inbox within seconds, with any stop code already read and matched to earlier jobs. No app or sign-in on the phone. |
 | **Shows nothing at all** | **Won't start** (under **Tools** for the master) has a checklist for each symptom (dead, debug LED on DRAM, beeps, ...). |

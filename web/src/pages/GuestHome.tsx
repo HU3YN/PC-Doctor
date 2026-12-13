@@ -5,8 +5,10 @@
 import { Link } from "react-router-dom";
 
 import { UploadZone } from "../components/UploadZone";
+import { sendsBack } from "../sendsBack";
 
 export function GuestHome() {
+  const automatic = sendsBack(window.location.hostname);
   return (
     <div className="stack-24">
       <div className="page-head">
@@ -35,9 +37,15 @@ export function GuestHome() {
               Double-click <code>PCDoctor.cmd</code> and choose a quick check (about 20 seconds) or a{" "}
               <span className="nowrap">5-minute</span> capture while a game runs.
             </p>
+            {automatic && (
+              <p>
+                It asks whether to send the result here. Say yes and your diagnosis opens in the browser by
+                itself.
+              </p>
+            )}
           </li>
           <li>
-            <h2>Drop the result here</h2>
+            <h2>{automatic ? "Or drop the result here" : "Drop the result here"}</h2>
             <p>
               The <code>.zip</code> it saves in its <code>runs</code> folder. You get a private link
               to your diagnosis.

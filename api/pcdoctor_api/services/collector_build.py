@@ -161,6 +161,19 @@ def _folder_state(folder: Path) -> tuple[tuple[str, int, int], ...]:
     return tuple(sorted(state))
 
 
+SEND_TO = "send-to.txt"
+
+
+def with_send_to(data: bytes, url: str) -> bytes:
+    """The collector zip with send-to.txt added: the address of the dashboard
+    it was downloaded from, so the collector can offer to send its result
+    there (it asks first). The other entries are left byte for byte."""
+    buffer = io.BytesIO(data)
+    with zipfile.ZipFile(buffer, "a") as archive:
+        _add(archive, f"{FOLDER}/{SEND_TO}", f"{url}\r\n".encode("ascii"))
+    return buffer.getvalue()
+
+
 def collector_zip_cached(folder: Path) -> bytes:
     """collector_zip, built once and kept until a file in the folder changes.
 

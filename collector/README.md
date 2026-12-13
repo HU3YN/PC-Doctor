@@ -180,6 +180,16 @@ frames decides. It also stores, per second, only a
 yes/no for whether the game's window was in front, so alt-tabbing is not
 mistaken for a freeze.
 
+## Sending the result back
+
+A collector downloaded from a PC Doctor dashboard on another PC has a
+`send-to.txt` with that dashboard's address. It asks "Send the result to
+... ? [Y/n]" before it starts; with a yes it uploads the run at the end and
+the private diagnosis opens in the browser. The browser is opened by the
+first `PCDoctor.cmd` window, which is not elevated, never by the
+administrator window. No `send-to.txt`, a no, or `-NonInteractive`: nothing
+is sent, and the zip stays in the `runs` folder.
+
 ## From the command line
 
 ```powershell

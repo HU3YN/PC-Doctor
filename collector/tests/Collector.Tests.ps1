@@ -44,6 +44,71 @@ Describe 'PCDoctor.cmd opened on its own' {
     }
 }
 
+Describe 'Sending the result back and opening it' {
+    It 'reads the dashboard address from send-to.txt, and nothing else' {
+        $folder = Join-Path $TestDrive 'send'
+        $null = New-Item -ItemType Directory -Path $folder
+        Get-PCDoctorSendTo -Folder $folder | Should -BeNullOrEmpty
+        Set-Content -LiteralPath (Join-Path $folder 'send-to.txt') -Value @('', '  http://192.168.1.20:8080/  ')
+        Get-PCDoctorSendTo -Folder $folder | Should -Be 'http://192.168.1.20:8080'
+        foreach ($bad in @('file:///C:/x', 'http://host/path', 'http://user@host', 'javascript:alert(1)', 'http://a b')) {
+            Set-Content -LiteralPath (Join-Path $folder 'send-to.txt') -Value $bad
+            Get-PCDoctorSendTo -Folder $folder | Should -BeNullOrEmpty -Because $bad
+        }
+    }
+
+    It 'writes the link only to a pcdoctor-link file in the temp folder' {
+        $good = Join-Path ([System.IO.Path]::GetTempPath()) ('pcdoctor-link-' + [guid]::NewGuid().ToString('N') + '.txt')
+        Test-PCDoctorResultLinkFile -Path $good | Should -BeTrue
+        Test-PCDoctorResultLinkFile -Path (Join-Path $TestDrive 'pcdoctor-link-0123456789abcdef0123456789abcdef.txt') | Should -BeFalse
+        Test-PCDoctorResultLinkFile -Path (Join-Path ([System.IO.Path]::GetTempPath()) 'other.txt') | Should -BeFalse
+        Test-PCDoctorResultLinkFile -Path (Join-Path ([System.IO.Path]::GetTempPath()) 'x\..\..\pcdoctor-link-0123456789abcdef0123456789abcdef.txt') | Should -BeFalse
+        $link = 'http://192.168.1.20:8080/r/AbCdEfGhIjKlMnOpQrSt_-12'
+        try {
+            Write-PCDoctorResultLink -Path $good -Link $link | Should -BeTrue
+            Read-PCDoctorHandedLink -Path $good | Should -Be $link
+            Write-PCDoctorResultLink -Path $good -Link 'http://evil.example/download.exe' | Should -BeFalse
+            Read-PCDoctorHandedLink -Path $good | Should -Be $link
+        } finally { Remove-Item -LiteralPath $good -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'accepts only a result link' {
+        Read-PCDoctorHandedLink -Text 'http://pc:8080/runs/0123456789abcdef0123456789abcdef' | Should -Not -BeNullOrEmpty
+        foreach ($bad in @('http://pc:8080/r/short', 'file:///C:/Windows', 'http://pc/r/AbCdEfGhIjKlMnOpQrSt?x=1', 'cmd.exe /c calc')) {
+            Read-PCDoctorHandedLink -Text $bad | Should -BeNullOrEmpty -Because $bad
+        }
+    }
+
+    It 'elevates, waits for the link and opens it from the window that is not elevated' {
+        Mock -ModuleName PCDoctorCollector Start-Process -ParameterFilter { $Verb -eq 'RunAs' } {
+            # The administrator window: hand a link back through the file it was given.
+            $path = [regex]::Match($ArgumentList, '-ResultLinkFile "([^"]+)"').Groups[1].Value
+            [System.IO.File]::WriteAllText($path, 'http://pc:8080/r/AbCdEfGhIjKlMnOpQrSt_-12')
+            [pscustomobject]@{ HasExited = $false }
+        }
+        Mock -ModuleName PCDoctorCollector Start-Process -ParameterFilter { $Verb -ne 'RunAs' } { }
+        Mock -ModuleName PCDoctorCollector Write-Host { }
+        Start-PCDoctorElevated -Self 'C:\PCDoctor.cmd' -Arguments '-Mode Quick' -PollMilliseconds 10 | Should -Be 0
+        Should -Invoke -ModuleName PCDoctorCollector Start-Process -Times 1 -Exactly -ParameterFilter {
+            $Verb -eq 'RunAs' -and $ArgumentList -match '^-Mode Quick -ResultLinkFile "'
+        }
+        Should -Invoke -ModuleName PCDoctorCollector Start-Process -Times 1 -Exactly -ParameterFilter {
+            $FilePath -eq 'http://pc:8080/r/AbCdEfGhIjKlMnOpQrSt_-12'
+        }
+        @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'pcdoctor-link-*.txt').Count | Should -Be 0
+    }
+
+    It 'stops waiting when the administrator window closes, and says no when Windows refuses' {
+        Mock -ModuleName PCDoctorCollector Start-Process -ParameterFilter { $Verb -eq 'RunAs' } { [pscustomobject]@{ HasExited = $true } }
+        Mock -ModuleName PCDoctorCollector Start-Process -ParameterFilter { $Verb -ne 'RunAs' } { }
+        Mock -ModuleName PCDoctorCollector Write-Host { }
+        Start-PCDoctorElevated -Self 'C:\PCDoctor.cmd' -Arguments '' -PollMilliseconds 10 | Should -Be 0
+        Should -Invoke -ModuleName PCDoctorCollector Start-Process -Times 0 -Exactly -ParameterFilter { $Verb -ne 'RunAs' }
+        Mock -ModuleName PCDoctorCollector Start-Process -ParameterFilter { $Verb -eq 'RunAs' } { throw 'The operation was canceled by the user.' }
+        Start-PCDoctorElevated -Self 'C:\PCDoctor.cmd' -Arguments '' -PollMilliseconds 10 | Should -Be 1
+    }
+}
+
 Describe 'Get-PCDoctorRevealArguments' {
     It 'selects the file, quoted, so a path with spaces works' {
         Get-PCDoctorRevealArguments -Path 'C:\Users\Me\PC Doctor\runs\PCDoctor-run-1.zip' |

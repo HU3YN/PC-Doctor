@@ -94,6 +94,12 @@ export function GetCollectorPage() {
                   </dd>
                 </dl>
                 <p>
+                  Downloaded from another PC on the network, the zip also holds <code>send-to.txt</code> with
+                  this computer&apos;s address, so the collector offers to send its result here; that copy has a
+                  different hash. <a href="/api/collector.zip?plain=1">The zip without it</a> is the one this
+                  hash is for.
+                </p>
+                <p>
                   {info.data.includes_presentmon ? (
                     <>
                       It is the same file as the collector release on GitHub for this version; check a
@@ -136,17 +142,18 @@ export function GetCollectorPage() {
               </p>
             ))}
             <p className="muted small">
-              This only works if PC Doctor was started for the network (
-              <code>Start-PCDoctor.cmd -Lan</code>). Runs, the work log and photos still need a
+              This only works if PC Doctor lets other PCs in: tick &quot;Let other PCs and phones on this
+              network in&quot; in the PC Doctor window (or start it with <code>Start-PCDoctor.cmd -Lan</code>). Runs, the work log and photos still need a
               sign-in, but anyone on the network can open the guest page and upload a run, so do
               that only on a network you trust.
             </p>
           </div>
         ) : (
           <div className="stack-8 prose">
-            <p>To send the result back without a stick, run the collector like this:</p>
             <p>
-              <code>PCDoctor.cmd -UploadUrl {window.location.origin}</code>
+              The zip downloaded from this page knows this address. Double-click{" "}
+              <code>PCDoctor.cmd</code> and say yes when it asks to send the result here: the diagnosis
+              opens in the browser by itself.
             </p>
           </div>
         )}

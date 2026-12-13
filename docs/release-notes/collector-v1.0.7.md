@@ -29,6 +29,11 @@ owner's (2026-12-13). Three new things are collected:
   did not pass its counters on. It now says that only when the collector is
   not an administrator; otherwise it says how many drives could not be read
   and why that is common.
+- Downloaded from a PC Doctor dashboard on another PC, the zip holds
+  `send-to.txt` with the dashboard's address. The collector asks whether to
+  send the result there, and after a yes the diagnosis opens in the browser
+  by itself, also when the collector ran as administrator: the first
+  PCDoctor.cmd window, which is not elevated, opens it.
 - Started from a mapped network drive, the administrator window could not
   see that drive and wrongly said the collector had been opened from inside
   the zip. It now says it is on a network drive and runs without

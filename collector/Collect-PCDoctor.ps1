@@ -42,6 +42,12 @@
 .PARAMETER UploadUrl
     Address of a PC Doctor server to send the run to, e.g. http://192.168.1.20:8080
 
+.PARAMETER ResultLinkFile
+    Set by PCDoctor.cmd when it asks for administrator rights: the file in
+    this user's temp folder to hand the result link back through, so the
+    window that is not elevated opens it in the browser. Any other path is
+    ignored.
+
 .PARAMETER EventDays
     How far back to read the event log. Default 30 days.
 
@@ -80,6 +86,7 @@ param(
     [string]$Process = '',
     [string]$OutputDir = '',
     [string]$UploadUrl = '',
+    [string]$ResultLinkFile = '',
     [ValidateRange(1, 365)]
     [int]$EventDays = 30,
     [int]$StartDelay = -1,
@@ -169,6 +176,18 @@ if (-not $Mode) {
     }
 }
 $Label = Protect-PCDoctorText -Text $Label -MaxLength 200
+
+# Downloaded from a PC Doctor dashboard: it put its address in send-to.txt.
+# Asked now, so nobody has to wait at the screen for the end.
+if (-not $UploadUrl -and $interactive) {
+    $sendTo = Get-PCDoctorSendTo -Folder $scriptDir
+    if ($sendTo) {
+        $answer = Read-PCDoctorAnswer -Prompt "  Send the result to $sendTo for the diagnosis? It goes only there [Y/n]"
+        if (-not $answer.Trim() -or $answer.Trim() -match '^(y|yes|j|ja|o|oui|s|si|sim)$') { $UploadUrl = $sendTo }
+        else { Write-Host '  Not sent. The zip stays in the runs folder.' }
+        Write-Host ''
+    }
+}
 if ($StartDelay -lt 0) { $StartDelay = $(if ($interactive -and $Mode -eq 'Capture') { 10 } else { 0 }) }
 
 # ---- where it goes ------------------------------------------------------
@@ -791,7 +810,10 @@ if ($UploadUrl -and $zipPath) {
         } elseif ($answer.share_key) {
             Write-Host "  Uploaded. Your private diagnosis link:" -ForegroundColor Green
             Write-Host "  $link" -ForegroundColor Green
-            if ($isAdmin) {
+            if ($isAdmin -and $ResultLinkFile -and (Write-PCDoctorResultLink -Path $ResultLinkFile -Link $link)) {
+                # PCDoctor.cmd's first window (not elevated) opens it.
+                Write-Host '  It opens in your browser now.'
+            } elseif ($isAdmin) {
                 # Never start a browser from an administrator process: copy the link instead.
                 Write-Host '  Open it in your browser (it is not opened from here, because this window runs as administrator).'
             } elseif ([Environment]::UserInteractive -and -not $NonInteractive) {
