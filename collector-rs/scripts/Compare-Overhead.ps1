@@ -14,7 +14,8 @@
     the order alternating (PowerShell first in round 1, Rust first in round 2,
     ...), so neither always gets the warmer PC. Between captures it waits
     -PauseSeconds. Keep the game in front the whole time: about
-    Rounds x 2 x (Seconds + PauseSeconds), 35 minutes with the defaults.
+    (BaselineRounds + Rounds x 2) x (Seconds + PauseSeconds), about 40 minutes
+    with the defaults.
 
     Both use PresentMon from the collector's tools folder and the same sensor
     source: LibreHardwareMonitor if it is running (Options > Remote Web
@@ -40,6 +41,11 @@
 
 .PARAMETER PauseSeconds
     Wait between captures. Default 30.
+
+.PARAMETER BaselineRounds
+    Captures with PresentMon alone (no collector) before the rounds, so the
+    table shows the game's frame rate and PresentMon's own CPU use without
+    either collector. Default 1; 0 skips it.
 
 .PARAMETER StartIn
     Seconds before the first capture, to switch back to the game (it draws
@@ -71,6 +77,8 @@ param(
     [int]$PauseSeconds = 30,
     [ValidateRange(0, 300)]
     [int]$StartIn = 15,
+    [ValidateRange(0, 10)]
+    [int]$BaselineRounds = 1,
     [string]$RustExe = '',
     [string]$CollectorDir = '',
     [string]$OutDir = '',
@@ -201,7 +209,7 @@ $null = New-Item -ItemType Directory -Path $OutDir -Force
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
-$minutes = [Math]::Ceiling($Rounds * 2 * ($Seconds + $PauseSeconds) / 60)
+$minutes = [Math]::Ceiling(($Rounds * 2 + $BaselineRounds) * ($Seconds + $PauseSeconds) / 60)
 Write-Host "Comparing the collectors on $Process : $Rounds rounds of $Seconds s each, about $minutes minutes." -ForegroundColor Cyan
 Write-Host "Keep the game in front and in the same scene. Results go to $OutDir"
 
@@ -216,6 +224,43 @@ if ($StartIn -gt 0) {
 }
 $results = New-Object System.Collections.Generic.List[object]
 $first = $true
+
+# The baseline: PresentMon alone, with the collector's own flags (the same
+# ones Collect-PCDoctor.ps1 uses), so only the collectors' work differs.
+if ($BaselineRounds -gt 0) {
+    Import-Module (Join-Path $CollectorDir 'PCDoctorCollector.psm1') -Force -DisableNameChecking
+    $logical = [int](Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).NumberOfLogicalProcessors
+    if ($logical -lt 1) { $logical = [Environment]::ProcessorCount }
+}
+for ($base = 1; $base -le $BaselineRounds; $base++) {
+    if (-not $first -and $PauseSeconds -gt 0) { Start-Sleep -Seconds $PauseSeconds }
+    $first = $false
+    $folder = Join-Path $OutDir ('baseline-{0}' -f $base)
+    $null = New-Item -ItemType Directory -Path $folder -Force
+    $csv = Join-Path $folder 'presentmon.csv'
+    Write-Host ("Baseline {0}: PresentMon alone, {1} s ..." -f $base, $Seconds) -ForegroundColor Cyan
+    $arguments = Get-PCDoctorPresentMonArguments -OutputFile $csv -Seconds $Seconds -Process $Process
+    $entry = [ordered]@{
+        round = $base; collector = 'baseline'; seconds = $Seconds; sensors = $null; samples = $null
+        collector_cpu_pct = $null; collector_peak_mb = $null; presentmon_cpu_pct = $null
+        total_cpu_pct = $null; frames = $null; avg_fps = $null; low_1_fps = $null; note = ''
+    }
+    try {
+        $pm = Start-Process -FilePath $presentMon.FullName -ArgumentList $arguments -WorkingDirectory $presentMon.DirectoryName -PassThru -NoNewWindow -ErrorAction Stop
+        $null = $pm.Handle  # keep a handle, so its CPU time can be read after it exits
+        $pm.WaitForExit()
+        $cpu = $pm.TotalProcessorTime.TotalSeconds
+        $entry.presentmon_cpu_pct = [Math]::Round(100.0 * $cpu / $Seconds / $logical, 2)
+        $entry.total_cpu_pct = $entry.presentmon_cpu_pct
+    } catch { $entry.note = "PresentMon did not run: $($_.Exception.Message)" }
+    $frames = Get-FrameStats $csv
+    if ($frames) {
+        $entry.frames = $frames.frames; $entry.avg_fps = $frames.avg_fps; $entry.low_1_fps = $frames.low_1
+    } elseif (-not $entry.note) { $entry.note = 'no frames of the game recorded' }
+    $results.Add([pscustomobject]$entry)
+    Write-Host ('  PresentMon {0}%, {1} FPS average, {2} 1% low {3}' -f $entry.presentmon_cpu_pct, $entry.avg_fps, $entry.low_1_fps, $entry.note)
+}
+
 for ($round = 1; $round -le $Rounds; $round++) {
     $order = if ($round % 2 -eq 1) { @('powershell', 'rust') } else { @('rust', 'powershell') }
     foreach ($collector in $order) {
@@ -248,7 +293,7 @@ $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add("### Collector overhead, $((Get-Date).ToString('yyyy-MM-dd'))")
 $lines.Add('')
 $lines.Add("- **Machine:** $(Get-Machine)")
-$lines.Add("- **Game:** $Process, $Rounds rounds of $Seconds s per collector, order alternating, $PauseSeconds s between captures")
+$lines.Add("- **Game:** $Process, $BaselineRounds baseline capture(s) with PresentMon alone, then $Rounds rounds of $Seconds s per collector, order alternating, $PauseSeconds s between captures")
 $lines.Add("- **PresentMon:** $($presentMon.Name) for both")
 $sources = @($results | ForEach-Object { $_.sensors } | Where-Object { $_ } | Sort-Object -Unique)
 $lines.Add("- **Sensor source:** $(if ($sources) { $sources -join ', ' } else { 'none recorded' })")
@@ -260,9 +305,11 @@ $lines.Add('CPU figures are % of the whole CPU over the capture (capture.overhea
 $lines.Add('')
 $lines.Add('| Collector | Collector CPU | Collector peak memory | PresentMon CPU | Average FPS | 1% low FPS |')
 $lines.Add('|---|---|---|---|---|---|')
-foreach ($collector in @('powershell', 'rust')) {
+foreach ($collector in @('baseline', 'powershell', 'rust')) {
     $runs = @($results | Where-Object { $_.collector -eq $collector })
-    $lines.Add(('| {0} ({1} runs) | {2} | {3} | {4} | {5} | {6} |' -f $collector, $runs.Count,
+    if ($runs.Count -eq 0) { continue }
+    $name = if ($collector -eq 'baseline') { 'none: PresentMon alone' } else { $collector }
+    $lines.Add(('| {0} ({1} runs) | {2} | {3} | {4} | {5} | {6} |' -f $name, $runs.Count,
             (Format-Spread ($runs | ForEach-Object { $_.collector_cpu_pct }) '%'),
             (Format-Spread ($runs | ForEach-Object { $_.collector_peak_mb }) ' MB'),
             (Format-Spread ($runs | ForEach-Object { $_.presentmon_cpu_pct }) '%'),
@@ -270,7 +317,7 @@ foreach ($collector in @('powershell', 'rust')) {
             (Format-Spread ($runs | ForEach-Object { $_.low_1_fps }) '')))
 }
 $lines.Add('')
-$lines.Add('Mean (lowest to highest). A difference smaller than the run-to-run spread is no difference.')
+$lines.Add('Mean (lowest to highest). A difference smaller than the run-to-run spread is no difference. The baseline row is the game with PresentMon alone: a collector whose FPS is within the baseline''s spread costs the game nothing measurable.')
 $problems = @($results | Where-Object { $_.note })
 if ($problems) {
     $lines.Add('')

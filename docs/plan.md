@@ -54,7 +54,7 @@ session', starting at Step 0."
   (SignPath); an update check that contacts GitHub.
 - **Waiting on the owner (a reminder was sent 2026-12-13 19:00 Pacific):** the
   Rust vs PowerShell overhead test, `collector-rs\scripts\Compare-Overhead.ps1
-  -Process GTA5.exe` as administrator with GTA V in front (about 35 min; the
+  -Process GTA5.exe` as administrator with GTA V in front (about 40 min with the baseline; the
   exe from the `pcdoctor-capture-windows` CI artifact, run 49151131452,
   expires 2026-12-27). Later: the laptop test of send-back (does the
   diagnosis open by itself after the admin prompt?), a capture of another

@@ -119,7 +119,9 @@ window from the repository folder:
 powershell -ExecutionPolicy Bypass -File collector-rs\scripts\Compare-Overhead.ps1 -Process GTA5.exe
 ```
 
-It runs 3 rounds of 5 minutes per collector, the order alternating, and
+It first captures once with PresentMon alone (the baseline: no collector),
+then runs 3 rounds of 5 minutes per collector, the order alternating (about
+40 minutes in all), and
 writes `overhead.md` (paste into `docs/results.md`) and `overhead.csv`:
 each collector's CPU use and peak memory, PresentMon's CPU use, and the
 game's average FPS and 1% low, as mean (lowest to highest). It warns when
