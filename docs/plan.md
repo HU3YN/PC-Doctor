@@ -27,6 +27,14 @@ session', starting at Step 0."
   (about 0.41 ms). PyTorch's GPU rows in those runs left out the copies that
   ONNX Runtime's include; benchmark.py times both the same way since, so a
   third run gives comparable PyTorch GPU figures.
+- **Also done 2026-12-13/14 (no owner input):** the ESP32 firmware is built
+  for esp32dev in CI (job "sensor node firmware (ESP32 build)", 24 checks
+  now; no warnings, RAM 15.8%, flash 74.5%; never flashed); rules 2026.12.11
+  (disk errors on a drive that is not listed: no "replace the SATA cable",
+  but still a warning, since a dead internal drive also drops out of the
+  list) and 2026.12.12 (`os.long_uptime`, a note from 7 days without a
+  restart; 38 fault types); benchmark.py times PyTorch on the GPU with the
+  same copies as ONNX Runtime (`timing_includes` in the report).
 - **Owner's choices (2026-12-13):** PC Doctor stands on its own: no API key
   (the AI helper stays off) and no Discord or Google sign-in (both hidden
   unless set up; the code stays, off). Waiting on decisions: an offline
