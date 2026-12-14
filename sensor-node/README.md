@@ -18,8 +18,9 @@ receiver/                 Python receiver, standard library only
   tests/                  pytest
 ```
 
-> **Not verified.** The firmware has never been compiled for the ESP32 and
-> nothing here has run on real hardware. See [Not verified](#not-verified).
+> **Compiled, not run.** Since 2026-12-13 CI builds the firmware for the
+> ESP32 on every change (no warnings with `-Wall -Wextra`), but nothing here
+> has run on real hardware. See [Not verified](#not-verified).
 
 ## Safety first
 
@@ -214,10 +215,15 @@ top of `firmware/lib/pcd_protocol/src/pcd_protocol.h`, and
 
 Be clear about what has and has not been checked:
 
-- **The firmware has never been compiled for the ESP32.** PlatformIO (and so
-  the ESP32 toolchain and the Arduino core) could not be reached from the
-  environment this was written in, so `pio run` has never been run.
-  `src/main.cpp` may not even compile yet.
+- **Compiled for the ESP32 in CI, never flashed.** The `sensor node firmware
+  (ESP32 build)` job runs `pio run` (PlatformIO 6.2.0) with the example
+  secrets. First build, 2026-12-13: Espressif 32 platform 9.0.0, Arduino core
+  `framework-arduinoespressif32` 4.0.0, toolchain `xtensa-esp-elf`
+  15.2.0+20251204; no compiler warnings; RAM 51,744 of 327,680 bytes (15.8%),
+  flash 976,833 of 1,310,720 bytes (74.5% of the app partition). The
+  platform is not pinned in `platformio.ini`, so a later build may use newer
+  versions (the job prints them). `firmware.bin` is kept as a CI artifact for
+  14 days. Whether it runs, joins Wi-Fi and reads the SHT31 is untested.
 - **Nothing has run on real hardware.** No ESP32, no SHT31, no Wi-Fi. The
   wiring above is from the boards' usual pinouts and the SHT3x datasheet, not
   from a tested build.
