@@ -52,7 +52,7 @@ session', starting at Step 0."
   unless set up; the code stays, off). Waiting on decisions: an offline
   report or a hosted site for normal users; a new name; code signing
   (SignPath); an update check that contacts GitHub.
-- **Waiting on the owner (a reminder fires 2026-12-13 19:00 Pacific):** the
+- **Waiting on the owner (a reminder was sent 2026-12-13 19:00 Pacific):** the
   Rust vs PowerShell overhead test, `collector-rs\scripts\Compare-Overhead.ps1
   -Process GTA5.exe` as administrator with GTA V in front (about 35 min; the
   exe from the `pcdoctor-capture-windows` CI artifact, run 49151131452,

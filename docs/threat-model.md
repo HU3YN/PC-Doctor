@@ -206,7 +206,7 @@ each with a test; they stay in the table so the history is visible.
 
 **Status: built on 2026-11-14, changed on 2026-11-17, in use since
 2026-12-01.** collector-v1.0.0 (2026-12-01) and collector-v1.0.1
-(2026-12-08) to collector-v1.0.5 (2026-12-09) are published and attested,
+(2026-12-08) to collector-v1.0.7 (2026-12-13) are published and attested,
 and each rebuilds from its tag to the published SHA-256. The workflow runs on
 such a tag, or by hand ("Run workflow" only builds the zip: from 2026-12-10 it
 is neither attested nor published, so a branch build can never carry a valid

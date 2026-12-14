@@ -45,7 +45,10 @@ capture and is not installed.
 | Active power plan | `powercfg /getactivescheme` | Power saver slows a PC down |
 | Battery design and current capacity (laptops) | Windows (WMI) | Worn batteries |
 | Disk model, type, firmware, Windows disk number, health, wear, temperature, error counts | `Get-PhysicalDisk`, `Get-StorageReliabilityCounter` | Failing or worn drives |
-| Size and free space of each drive letter | `Get-Volume` | Full drives |
+| Size and free space of each drive letter, and which disk number holds it (from 1.0.7) | `Get-Volume`, `Get-Partition` | Full drives; whether Windows runs from a hard disk |
+| Devices Device Manager shows with a problem: problem code and device class, and the device name only for hardware classes such as graphics, disks and network (from 1.0.7). Names of Bluetooth, audio, phone, printer and input devices are not kept: people name those | Windows (CIM, `Win32_PnPEntity`) | Missing drivers, devices Windows stopped |
+| Page file: managed by Windows or not, how many, total size; no file paths (from 1.0.7) | Windows (CIM, `Win32_PageFileUsage`) | A page file turned off makes programs crash when RAM fills |
+| Whether Windows is waiting for a restart to finish updates: yes or no only (from 1.0.8) | Two registry keys Windows Update and component servicing set | A restart that is due is a common reason a PC acts oddly |
 | Hardware events from the last 30 days: hardware errors (WHEA), unexpected shutdowns, blue-screen stop codes, thermal shutdowns, memory test results, disk errors, graphics driver resets, firmware speed limits | Windows System event log | Crashes and failing parts |
 | Frame times of **one** program during a capture | PresentMon | Stutter and frame rate |
 | Temperatures, loads, clock speeds, power, fan speed, memory use during a capture | LibreHardwareMonitor (if running), LibreHardwareMonitorLib through the temporary driver (if you allowed it), or Windows itself and `nvidia-smi` | Overheating, throttling, bottlenecks |
@@ -130,8 +133,11 @@ collector it offers has PresentMon inside.
 ## What is uploaded
 
 Nothing, unless you upload it. The collector writes a folder and a zip next to
-itself. You upload the zip by dropping it on the dashboard, or by giving the
-collector `-UploadUrl`. The server keeps only the known files from the zip
+itself. You upload the zip by dropping it on the dashboard, by giving the
+collector `-UploadUrl`, or (from 1.0.7) by answering yes when a collector
+downloaded from a dashboard on another PC asks "Send the result to <that
+dashboard's address>?" (its `send-to.txt`; with no answer, a no, or
+`-NonInteractive`, nothing is sent). The server keeps only the known files from the zip
 (`manifest.json`, `specs.json`, `events.json`, `disks.json`, `presentmon.csv`,
 `sensors.csv`, `sensors_raw.json`, `collector.log`) and ignores anything else.
 
@@ -231,5 +237,6 @@ Kubernetes volume.
 - Ask the owner before running the collector on a shop or customer machine.
 - Never put customer names, serial numbers or customer data in this
   repository, in sample data, or in the work log.
-- The label you type for a run is yours to choose: "bench 3, GPU swap", never
-  a customer's name.
+- A run's label (set with `-Label`, or by renaming the run on the dashboard;
+  the collector no longer asks for one) is yours to choose: "bench 3, GPU
+  swap", never a customer's name.

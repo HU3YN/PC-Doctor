@@ -56,8 +56,8 @@ Example `label.json`:
 other fields are for people.
 
 There are 9 real cases (GTA V on the owner's PC); the rules get 9 of 9
-with `--real-only` (rules 2026.12.10, 2026-12-13; the ninth was added after
-the last rule change; the one-burst and
+with `--real-only` (rules 2026.12.13, 2026-12-14; the ninth was added after
+the last rule change that touched stutter; the one-burst and
 separate-hitches rules were written with these cases in view). One game on one PC is a start, not an accuracy figure.
 The built-in synthetic cases only prove the pipeline runs; never quote their
 score as accuracy.

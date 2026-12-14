@@ -321,9 +321,10 @@ modes are gone on this capture, nothing more.
   2.11.0+cu128 and ONNX Runtime 1.32.0 with `onnxruntime-gpu[cuda,cudnn]`.
   The first run, without those libraries, showed ONNX Runtime falling back
   to the CPU, which the benchmark caught. No other GPU tried.
-- Timings on a real desktop or laptop have not been measured.
-- Windows and macOS: `benchmark.py` has code to read CPU and RAM details there,
-  but it has only run on Linux.
+- Timings measured on one real desktop only (the owner's Ryzen 7 9800X3D and
+  RTX 5080, 2026-12-13, docs/results.md); no laptop yet.
+- `benchmark.py` has run on Linux and on Windows (the owner's PC, and CI's
+  Windows job); its macOS code has never run.
 - Training is repeatable on the same machine with the same thread count. A
   different thread count or CPU can change the last decimals, and so the
   chosen epoch.
