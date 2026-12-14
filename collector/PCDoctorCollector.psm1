@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.7'
+$script:CollectorVersion = '1.0.8'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -2390,14 +2390,15 @@ function Get-PCDoctorResultLink {
     # other address.
     param([string]$BaseUrl, $Answer)
     $base = $BaseUrl.TrimEnd('/')
-    if ($base -notmatch '^https?://[^\s/?#]+$') { return $null }
+    # \z, not $: .NET's $ also matches before a final newline (review 2026-12-14).
+    if ($base -notmatch '^https?://[^\s/?#]+\z') { return $null }
     $key = [string]$Answer.share_key
     if ($key) {
-        if ($key -cmatch '^[A-Za-z0-9_-]{16,128}$') { return "$base/r/$key" }
+        if ($key -cmatch '^[A-Za-z0-9_-]{16,128}\z') { return "$base/r/$key" }
         return $null
     }
     $id = [string]$Answer.run.id
-    if ($id -cmatch '^[0-9a-f]{32}$') { return "$base/runs/$id" }
+    if ($id -cmatch '^[0-9a-f]{32}\z') { return "$base/runs/$id" }
     return $null
 }
 
@@ -2412,7 +2413,9 @@ function Get-PCDoctorSendTo {
     $url = (@($lines | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) | Select-Object -First 1)
     if (-not $url -or $url.Length -gt 200) { return $null }
     $url = $url.TrimEnd('/')
-    if ($url -notmatch '^https?://[A-Za-z0-9.:\[\]-]+$') { return $null }
+    # Case-sensitive: with case folding .NET lets look-alikes such as the
+    # Kelvin sign (U+212A) match [A-Za-z] (review 2026-12-14).
+    if ($url -cnotmatch '^https?://[A-Za-z0-9.:\[\]-]+\z') { return $null }
     return $url
 }
 
@@ -2429,7 +2432,7 @@ function Test-PCDoctorResultLinkFile {
         $folder = [System.IO.Path]::GetDirectoryName($full).TrimEnd('\', '/')
     } catch { return $false }
     if (-not [string]::Equals($folder, $temp, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
-    return ([System.IO.Path]::GetFileName($full) -cmatch '^pcdoctor-link-[0-9a-f]{32}\.txt$')
+    return ([System.IO.Path]::GetFileName($full) -cmatch '^pcdoctor-link-[0-9a-f]{32}\.txt\z')
 }
 
 function Write-PCDoctorResultLink {
@@ -2439,8 +2442,21 @@ function Write-PCDoctorResultLink {
     if (-not (Test-PCDoctorResultLinkFile -Path $Path)) { return $false }
     if (-not (Read-PCDoctorHandedLink -Text $Link)) { return $false }
     $partial = "$Path.partial"
+    # This runs as administrator in a folder the user owns: never follow a
+    # link planted there (review 2026-12-14). The temp folder must not be a
+    # junction or link, and the side file must not exist in any form: it is
+    # created new, so an existing file or link makes the open fail.
     try {
-        [System.IO.File]::WriteAllText($partial, $Link, (New-Object System.Text.ASCIIEncoding))
+        $folder = Get-Item -LiteralPath ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($Path))) -Force -ErrorAction Stop
+        if ($folder.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
+        if (Get-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue) { return $false }
+    } catch { return $false }
+    try {
+        $stream = [System.IO.File]::Open($partial, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        try {
+            $bytes = [System.Text.Encoding]::ASCII.GetBytes($Link)
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
         Move-Item -LiteralPath $partial -Destination $Path -Force -ErrorAction Stop
         return $true
     } catch {
@@ -2459,7 +2475,7 @@ function Read-PCDoctorHandedLink {
     }
     if (-not $Text) { return $null }
     $Text = $Text.Trim()
-    if ($Text -cmatch '^https?://[A-Za-z0-9.:\[\]-]+/(r/[A-Za-z0-9_-]{16,128}|runs/[0-9a-f]{32})$') { return $Text }
+    if ($Text -cmatch '^https?://[A-Za-z0-9.:\[\]-]+/(r/[A-Za-z0-9_-]{16,128}|runs/[0-9a-f]{32})\z') { return $Text }
     return $null
 }
 

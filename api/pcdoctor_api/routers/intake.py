@@ -100,19 +100,24 @@ _SEND_TO = re.compile(r"https?://[A-Za-z0-9.:\[\]-]{1,190}")
 _PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded", "x-forwarded-host")
 
 
-def _loopback(host: str) -> bool:
-    """Whether a Host header names this PC only ("localhost:8080", "[::1]")."""
+def _local_only(host: str) -> bool:
+    """Whether a Host header names an address that does not reach this PC
+    from another one: localhost, a loopback or unspecified address, or a
+    number Windows would read as an address but is not written as one
+    ("127.1", "2130706433": review 2026-12-14). Those get no send-to.txt."""
     if host.startswith("["):
         name = host[1 : host.find("]")] if "]" in host else host[1:]
     else:
         name = host.rsplit(":", 1)[0]
-    name = name.lower()
-    if name == "localhost" or name.endswith(".localhost"):
+    name = name.lower().rstrip(".")
+    if name == "localhost" or name.endswith(".localhost") or not name:
         return True
     try:
-        return ipaddress.ip_address(name).is_loopback
+        address = ipaddress.ip_address(name)
     except ValueError:
-        return False
+        # Digits and dots only, but not a dotted IPv4 address: a shorthand.
+        return all(part.isdigit() for part in name.split("."))
+    return address.is_loopback or address.is_unspecified
 
 
 def send_to_address(request: Request, settings: Settings) -> str | None:
@@ -126,7 +131,7 @@ def send_to_address(request: Request, settings: Settings) -> str | None:
         if settings.trust_proxy or any(h in request.headers for h in _PROXY_HEADERS):
             return None
         host = request.headers.get("host", "")
-        if not host or _loopback(host):
+        if not host or _local_only(host):
             return None
         url = f"{request.url.scheme}://{host}"
     return url if _SEND_TO.fullmatch(url) else None
@@ -150,9 +155,14 @@ def collector_zip(request: Request, settings: Config, plain: bool = False) -> Re
         raise HTTPException(status_code=404, detail="The collector is not on this server.")
     data = collector_build.collector_zip_cached(folder)
     address = None if plain else send_to_address(request, settings)
-    if address:
-        data = collector_build.with_send_to(data, address)
-    return _zip_response(data, "PCDoctor-collector.zip")
+    if not address:
+        return _zip_response(data, "PCDoctor-collector.zip")
+    response = _zip_response(collector_build.with_send_to(data, address), "PCDoctor-collector.zip")
+    # This copy names the address it was asked for: no cache may keep it
+    # and hand it to someone who asked another way (review 2026-12-14).
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Host"
+    return response
 
 
 @router.get("/noboot")

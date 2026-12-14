@@ -112,6 +112,19 @@ export function compareRows(a: RunDetail, b: RunDetail): CompareRow[] {
   });
 }
 
+/** Whether two runs come from the same PC: the same CPU and the same
+ *  motherboard (or, without a board name, the same PC model). The RAM and
+ *  the graphics card may differ: changing them is a fix worth comparing. */
+export function samePc(a: RunDetail, b: RunDetail): boolean {
+  const text = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
+  const cpu = [text(a.device?.cpu), text(b.device?.cpu)];
+  if (!cpu[0] || cpu[0] !== cpu[1]) return false;
+  const board = [text(a.device?.motherboard), text(b.device?.motherboard)];
+  if (board[0] || board[1]) return board[0] === board[1];
+  const model = [text(a.device?.system), text(b.device?.system)];
+  return Boolean(model[0]) && model[0] === model[1];
+}
+
 /** Reasons the two runs may not be a fair comparison, in plain words. */
 export function compareWarnings(a: RunDetail, b: RunDetail, guest = false): string[] {
   const out: string[] = [];

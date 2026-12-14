@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RunDetail } from "./api";
-import { compareRows, compareValues, compareWarnings } from "./compare";
+import { compareRows, compareValues, compareWarnings, samePc } from "./compare";
 
 describe("compareValues", () => {
   it("calls more FPS better and less FPS worse", () => {
@@ -85,5 +85,22 @@ describe("compareWarnings", () => {
     const guest = compareWarnings(a, b, true).join("\n");
     expect(guest).toMatch(/different versions of PC Doctor's rules/);
     expect(guest).not.toMatch(/Analyse/);
+  });
+});
+
+
+describe("samePc", () => {
+  const pc = (device: Record<string, string | null>) => run({ device });
+  it("needs the same CPU and board, and allows a new GPU or more RAM", () => {
+    const before = pc({ cpu: "Ryzen 7 9800X3D", gpu: "RTX 4070", motherboard: "ASUS X870", ram_gb: "32" });
+    expect(samePc(before, pc({ cpu: "ryzen 7 9800x3d ", gpu: "RTX 5080", motherboard: "ASUS X870", ram_gb: "64" }))).toBe(true);
+    expect(samePc(before, pc({ cpu: "Ryzen 7 9800X3D", gpu: "RTX 4070", motherboard: "MSI B650" }))).toBe(false);
+    expect(samePc(before, pc({ cpu: "Core i5-12400F", gpu: "RTX 4070", motherboard: "ASUS X870" }))).toBe(false);
+  });
+  it("uses the PC model when there is no board name, and refuses with nothing to go on", () => {
+    expect(samePc(pc({ cpu: "A", system: "Dell XPS 15" }), pc({ cpu: "A", system: "Dell XPS 15" }))).toBe(true);
+    expect(samePc(pc({ cpu: "A", system: "Dell XPS 15" }), pc({ cpu: "A", system: "HP Envy" }))).toBe(false);
+    expect(samePc(pc({ cpu: "A" }), pc({ cpu: "A" }))).toBe(false);
+    expect(samePc(pc({ cpu: null }), pc({ cpu: null }))).toBe(false);
   });
 });

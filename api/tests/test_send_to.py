@@ -19,9 +19,10 @@ def entries(data: bytes) -> dict[str, bytes]:
 
 
 def test_a_download_from_another_pc_names_this_server(client):
-    served = entries(
-        client.get("/api/collector.zip", headers={"host": "192.168.1.20:8080"}).content
-    )
+    response = client.get("/api/collector.zip", headers={"host": "192.168.1.20:8080"})
+    # This copy names an address: no cache may keep it for someone else.
+    assert response.headers["cache-control"] == "no-store"
+    served = entries(response.content)
     plain = entries(client.get("/api/collector.zip?plain=1").content)
     assert served[SEND_TO] == b"http://192.168.1.20:8080\r\n"
     # Everything else is the release's bytes.
@@ -39,6 +40,13 @@ def test_a_download_from_another_pc_names_this_server(client):
         {"host": "192.168.1.20:8080", "x-forwarded-for": "10.0.0.5"},
         {"host": "192.168.1.20:8080", "forwarded": "for=10.0.0.5"},
         {"host": "evil.example@attacker"},
+        {"host": "localhost.:8080"},
+        {"host": "127.1:8080"},
+        {"host": "2130706433"},
+        {"host": "0.0.0.0:8080"},
+        {"host": "[::]:8080"},
+        {"host": "192.168.1.20:8080", "x-real-ip": "10.0.0.5"},
+        {"host": "192.168.1.20:8080", "x-forwarded-host": "pc"},
     ],
 )
 def test_no_address_when_it_would_not_work_or_is_not_known(client, headers):

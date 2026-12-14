@@ -1,5 +1,7 @@
-/** Checks uploaded from this browser, so a guest who fixed something and
- *  checks again can compare before and after. Only the private link keys
+/** Checks uploaded from this browser (not links merely opened in it), so a
+ *  guest who fixed something and checks again can compare before and after.
+ *  Only uploads: on a shared browser (a shop's front desk) a link someone
+ *  else opened must not be offered to the next person (review 2026-12-14). Only the private link keys
  *  and a date are kept, in this browser's storage; nothing is sent anywhere.
  *  Storage can be missing or blocked, so every call is wrapped. */
 
@@ -33,6 +35,14 @@ export function rememberCheck(check: MyCheck): void {
     window.localStorage.setItem(STORE, JSON.stringify(list));
   } catch {
     // Storage is blocked or full: the page works without it.
+  }
+}
+
+export function forgetChecks(): void {
+  try {
+    window.localStorage.removeItem(STORE);
+  } catch {
+    // Nothing kept, or storage blocked: nothing to forget.
   }
 }
 

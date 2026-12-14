@@ -13,7 +13,8 @@ import { Swap } from "../components/Motion";
 import { deleteLater } from "../components/Undo";
 import { StartHere } from "../components/StartHere";
 import { stepsPerFinding, type StepsToShow } from "../steps";
-import { earlierCheck, rememberCheck } from "../myChecks";
+import { earlierCheck, forgetChecks, myChecks } from "../myChecks";
+import { samePc } from "../compare";
 import { termsIn } from "../glossary";
 import { UploadZone } from "../components/UploadZone";
 import { CopyLink } from "../components/CopyLink";
@@ -485,18 +486,29 @@ function WordsOnThisPage({ run }: { run: RunDetail }) {
 
 /** For a guest's private link: run the check again after a fix, and compare
  *  with the check made before it in this browser. */
-function CheckAgain({ shareKey, at }: { shareKey: string; at: string }) {
-  const before = earlierCheck(shareKey, at);
+function CheckAgain({ shareKey, run }: { shareKey: string; run: RunDetail }) {
+  const [forgotten, setForgotten] = useState(false);
+  const before = forgotten ? undefined : earlierCheck(shareKey, run.captured_at ?? run.created_at);
+  // Offered only for the same PC, so a browser shared by several people
+  // never leads one of them to another's run.
+  const earlier = useQuery({
+    queryKey: ["shared", before?.key],
+    queryFn: () => api.sharedRun(before?.key ?? ""),
+    enabled: Boolean(before),
+    retry: false,
+  });
+  const offer = before && earlier.data && samePc(earlier.data, run);
+  const kept = !forgotten && myChecks().length > 0;
   return (
     <section className="section no-print" aria-labelledby="check-again">
       <div className="section-title">
         <h2 id="check-again">Fixed something? Check again</h2>
       </div>
-      {before && (
+      {offer && before && (
         <div className="notice">
           <Icon name="info" />
           <span className="grow">
-            This browser also sent a check on {formatDateTime(before.at)}. See what changed since then.
+            This browser also sent a check of this PC on {formatDateTime(before.at)}. See what changed since then.
           </span>
           <Link className="btn small" to={`/compare?ka=${encodeURIComponent(before.key)}&kb=${encodeURIComponent(shareKey)}`}>
             Before and after
@@ -505,9 +517,23 @@ function CheckAgain({ shareKey, at }: { shareKey: string; at: string }) {
       )}
       <p className="muted small prose">
         Run the same collector again on that PC (PCDoctor.cmd), then drop its new zip here. This browser keeps the
-        links to its checks so the new result can be compared with this one.
+        links to the checks uploaded from it, so the new result can be compared with this one.
       </p>
       <UploadZone />
+      {kept && (
+        <p className="muted small">
+          <button
+            className="btn quiet small"
+            onClick={() => {
+              forgetChecks();
+              setForgotten(true);
+            }}
+          >
+            Forget the checks uploaded from this browser
+          </button>{" "}
+          On a shared computer, do this before you leave.
+        </p>
+      )}
     </section>
   );
 }
@@ -527,12 +553,6 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
     enabled: shared || !deletedRuns.has(id),
   });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
-  // A private link opened in this browser (after an upload, or from the
-  // launcher's "Check this PC") counts as one of its checks for before/after.
-  const seenAt = run.data ? (run.data.captured_at ?? run.data.created_at) : null;
-  useEffect(() => {
-    if (shared && key && seenAt) rememberCheck({ key, at: seenAt });
-  }, [shared, key, seenAt]);
   const hasCharts = Boolean(run.data?.has_frames || run.data?.has_sensors);
   const series = useQuery({
     queryKey: shared ? ["shared-series", key] : mine ? ["my-series", id] : ["series", id],
@@ -756,7 +776,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
 
       <WordsOnThisPage run={data} />
 
-      {shared && <CheckAgain shareKey={key} at={data.captured_at ?? data.created_at} />}
+      {shared && <CheckAgain shareKey={key} run={data} />}
 
       {hasCharts && (
         <section className="section" aria-labelledby="during">

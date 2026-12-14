@@ -2,7 +2,9 @@
 
 A guest's private link (/r/<key>, /api/shared/<key>), a phone's photo link
 (/snap/<token>, /api/photo-links/<token>) and a live session's samples
-address (/api/live/<token>/samples) carry the secret in the path. Anyone who
+address (/api/live/<token>/samples) carry the secret in the path, and a
+guest's before and after page (/compare?ka=<key>&kb=<key>) in the query.
+Anyone who
 can read the server's logs could otherwise open those runs. The same paths
 are redacted in nginx's log (web/nginx.conf).
 """
@@ -16,6 +18,8 @@ import re
 _SECRETS = [
     (re.compile(r"^(/api/shared/|/r/|/api/photo-links/|/snap/)[^/?#]+"), r"\1<key>"),
     (re.compile(r"^/api/live/[^/?#]+/samples"), "/api/live/<token>/samples"),
+    # Two private links in the query (review 2026-12-14): the whole query goes.
+    (re.compile(r"^/compare\?.*$"), "/compare?<keys>"),
 ]
 
 

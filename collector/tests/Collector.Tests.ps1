@@ -51,8 +51,11 @@ Describe 'Sending the result back and opening it' {
         Get-PCDoctorSendTo -Folder $folder | Should -BeNullOrEmpty
         Set-Content -LiteralPath (Join-Path $folder 'send-to.txt') -Value @('', '  http://192.168.1.20:8080/  ')
         Get-PCDoctorSendTo -Folder $folder | Should -Be 'http://192.168.1.20:8080'
-        foreach ($bad in @('file:///C:/x', 'http://host/path', 'http://user@host', 'javascript:alert(1)', 'http://a b')) {
-            Set-Content -LiteralPath (Join-Path $folder 'send-to.txt') -Value $bad
+        # Also a look-alike letter (the Kelvin sign, U+212A, written as a
+        # number to keep this file ASCII) and an upper-case scheme.
+        $kelvin = 'http://' + [char]0x212A + 'ey.example'
+        foreach ($bad in @('file:///C:/x', 'http://host/path', 'http://user@host', 'javascript:alert(1)', 'http://a b', $kelvin, 'HTTP://HOST')) {
+            Set-Content -LiteralPath (Join-Path $folder 'send-to.txt') -Value $bad -Encoding UTF8
             Get-PCDoctorSendTo -Folder $folder | Should -BeNullOrEmpty -Because $bad
         }
     }
@@ -69,7 +72,14 @@ Describe 'Sending the result back and opening it' {
             Read-PCDoctorHandedLink -Path $good | Should -Be $link
             Write-PCDoctorResultLink -Path $good -Link 'http://evil.example/download.exe' | Should -BeFalse
             Read-PCDoctorHandedLink -Path $good | Should -Be $link
-        } finally { Remove-Item -LiteralPath $good -Force -ErrorAction SilentlyContinue }
+            # Something already where the side file goes (a planted file or
+            # link): refused, and left as it was.
+            Set-Content -LiteralPath "$good.partial" -Value 'planted'
+            Write-PCDoctorResultLink -Path $good -Link $link | Should -BeFalse
+            (Get-Content -LiteralPath "$good.partial" -Raw).Trim() | Should -Be 'planted'
+        } finally {
+            Remove-Item -LiteralPath $good, "$good.partial" -Force -ErrorAction SilentlyContinue
+        }
     }
 
     It 'accepts only a result link' {
@@ -1106,7 +1116,7 @@ Describe 'The link after an upload' {
     }
 
     It 'gives no link for a hostile or broken answer' {
-        foreach ($key in @('x', '../../evil', 'abc def ghi jkl mno', 'aaaaaaaaaaaaaaaa?x=1', "aaaaaaaaaaaaaaaa`nfile:///")) {
+        foreach ($key in @('x', '../../evil', 'abc def ghi jkl mno', 'aaaaaaaaaaaaaaaa?x=1', "aaaaaaaaaaaaaaaa`nfile:///", "aaaaaaaaaaaaaaaa`n")) {
             $answer = [pscustomobject]@{ share_key = $key; run = [pscustomobject]@{ id = 'a' * 32 } }
             Get-PCDoctorResultLink -BaseUrl 'http://localhost:8080' -Answer $answer | Should -BeNullOrEmpty
         }

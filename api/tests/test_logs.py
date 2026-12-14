@@ -20,6 +20,8 @@ from pcdoctor_api import logs
         ("/api/live/abcDEF123/samples", "/api/live/<token>/samples"),
         ("/api/live/0123abcd", "/api/live/0123abcd"),  # a session id, master only: not secret
         ("/api/runs/0123abcd", "/api/runs/0123abcd"),
+        ("/compare?ka=k3Jv9Qp_2xZr-7LmN0aBc&kb=Zz9Qp_2xZr-7LmN0aBcK", "/compare?<keys>"),
+        ("/compare", "/compare"),
     ],
 )
 def test_secrets_in_paths_are_replaced(path, logged):

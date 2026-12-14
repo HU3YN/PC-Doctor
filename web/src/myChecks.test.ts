@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { earlierCheck, myChecks, rememberCheck } from "./myChecks";
+import { earlierCheck, forgetChecks, myChecks, rememberCheck } from "./myChecks";
 
 describe("myChecks", () => {
   beforeEach(() => window.localStorage.clear());
@@ -18,6 +18,12 @@ describe("myChecks", () => {
     rememberCheck({ key: "now", at: "2026-12-09T10:00:00Z" });
     expect(earlierCheck("now", "2026-12-09T10:00:00Z")?.key).toBe("mid");
     expect(earlierCheck("old", "2026-12-01T10:00:00Z")).toBeUndefined();
+  });
+
+  it("forgets everything on request", () => {
+    rememberCheck({ key: "a", at: "2026-12-01T10:00:00Z" });
+    forgetChecks();
+    expect(myChecks()).toEqual([]);
   });
 
   it("ignores damaged storage", () => {
