@@ -516,6 +516,11 @@ export const api = {
   updateRun: (id: string, patch: { label?: string; notes?: string }) =>
     request<RunDetail>(`/api/runs/${part(id)}`, json("PATCH", patch)),
   reanalyzeRun: (id: string) => request<RunDetail>(`/api/runs/${part(id)}/reanalyze`, { method: "POST" }),
+  outdatedRuns: () => request<{ outdated: number; rules_version: string }>("/api/runs/reanalysis"),
+  reanalyzeOutdated: () =>
+    request<{ done: number; failed: number; missing: number; remaining: number }>("/api/runs/reanalysis", {
+      method: "POST",
+    }),
   deleteRun: (id: string, extra?: RequestInit) => request<void>(`/api/runs/${part(id)}`, { method: "DELETE", ...extra }),
   runLinks: (id: string) => request<ShareLink[]>(`/api/runs/${part(id)}/links`),
   revokeRunLink: (id: string, linkId: number) =>

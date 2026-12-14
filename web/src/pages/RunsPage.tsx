@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api";
-import { ErrorNotice, Loading, SeverityBadge, TableWrap } from "../components/Bits";
+import { ErrorNotice, Icon, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { UploadZone } from "../components/UploadZone";
 import { formatDateTime, formatNumber, shortCpu } from "../format";
 import { Swap } from "../components/Motion";
@@ -46,6 +46,39 @@ function GettingStarted() {
   );
 }
 
+/** Runs analysed with older rules than the server's: one click runs the
+ *  current rules over them (100 per click, see REANALYZE_BATCH). */
+function OutdatedRuns() {
+  const client = useQueryClient();
+  const outdated = useQuery({ queryKey: ["outdated-runs"], queryFn: api.outdatedRuns });
+  const again = useMutation({
+    mutationFn: api.reanalyzeOutdated,
+    onSuccess: () => client.invalidateQueries(),
+  });
+  const count = outdated.data?.outdated ?? 0;
+  const result = again.data;
+  if (count === 0 && !result) return null;
+  return (
+    <div className={count > 0 ? "notice warn" : "notice"}>
+      <Icon name={count > 0 ? "warning" : "ok"} />
+      <span className="grow">
+        {count > 0
+          ? `${count} ${count === 1 ? "run was" : "runs were"} analysed with older rules than this server's (${outdated.data?.rules_version}).`
+          : "Every run is analysed with the current rules."}
+        {result && (result.failed > 0 || result.missing > 0)
+          ? ` ${result.missing} could not be analysed again because the upload is no longer on disk, ${result.failed} because it could not be read.`
+          : ""}
+      </span>
+      {count > 0 && !(result && result.done === 0) && (
+        <button className="btn small" onClick={() => again.mutate()} disabled={again.isPending}>
+          <Swap>{again.isPending ? "Analysing..." : "Analyse them again"}</Swap>
+        </button>
+      )}
+      <ErrorNotice error={again.error} />
+    </div>
+  );
+}
+
 export function RunsPage() {
   const navigate = useNavigate();
   const runs = useQuery({ queryKey: ["runs"], queryFn: api.runs });
@@ -65,6 +98,7 @@ export function RunsPage() {
         </div>
       </div>
       <UploadZone />
+      <OutdatedRuns />
       <ErrorNotice error={runs.error} />
       {runs.isLoading && <Loading what="Loading runs" />}
       {runs.isSuccess && items.length === 0 && <GettingStarted />}

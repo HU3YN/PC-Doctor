@@ -147,6 +147,8 @@ MASTER_ONLY = [
     ("get", "/api/runs/abc/compare"),
     ("delete", "/api/runs/abc"),
     ("post", "/api/runs/abc/reanalyze"),
+    ("get", "/api/runs/reanalysis"),
+    ("post", "/api/runs/reanalysis"),
     ("patch", "/api/runs/abc"),
     ("get", "/api/runs/abc/links"),
     ("delete", "/api/runs/abc/links/1"),

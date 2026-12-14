@@ -382,6 +382,49 @@ def list_runs(
     return RunList(items=[RunSummary.model_validate(r) for r in runs], total=db.scalar(count) or 0)
 
 
+# Runs analysed again per request; a bigger backlog takes a few clicks, and
+# no single request runs for minutes.
+REANALYZE_BATCH = 100
+
+
+@router.get("/reanalysis")
+def outdated_runs(db: Db, _: Master) -> dict[str, Any]:
+    """How many runs were analysed with older rules than this server's."""
+    outdated = db.scalar(
+        select(func.count()).select_from(Run).where(Run.rules_version != RULES_VERSION)
+    )
+    return {"outdated": outdated or 0, "rules_version": RULES_VERSION}
+
+
+@router.post("/reanalysis")
+def reanalyze_outdated(db: Db, settings: Config, _: Master) -> dict[str, Any]:
+    """Run the current rules again over up to REANALYZE_BATCH outdated runs,
+    oldest first. A run whose upload is gone is counted as missing, one that
+    cannot be read as failed; both are left as they were."""
+    outdated = db.scalars(
+        select(Run).where(Run.rules_version != RULES_VERSION).order_by(Run.created_at)
+    ).all()
+    done = failed = missing = 0
+    for run in outdated:
+        # A run whose upload is gone can never be analysed again; skipping it
+        # (not counting it in the batch) keeps it from blocking the others.
+        if not (settings.runs_dir / run.file_name).is_file():
+            missing += 1
+            continue
+        if done + failed >= REANALYZE_BATCH:
+            break
+        try:
+            ingest_service.reanalyze(db, settings, run)
+            done += 1
+        except Exception:  # noqa: BLE001 - one bad upload must not stop the rest
+            db.rollback()
+            failed += 1
+    remaining = db.scalar(
+        select(func.count()).select_from(Run).where(Run.rules_version != RULES_VERSION)
+    )
+    return {"done": done, "failed": failed, "missing": missing, "remaining": remaining or 0}
+
+
 @router.get("/{run_id}", response_model=RunDetail)
 def read_run(run_id: str, db: Db, _: Master) -> RunDetail:
     return detail(db, get_run(db, run_id))

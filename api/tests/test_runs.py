@@ -335,3 +335,53 @@ def test_capture_facts_drawing_process_only_when_it_is_the_target(client):
         client, {"target_process": "Game.EXE", "load_at_start": {"drawing_process": "game.exe"}}
     )
     assert same["load_at_start"]["drawing_process"] == "game.exe"
+
+
+def _make_outdated(*run_ids: str) -> None:
+    from sqlalchemy import text
+
+    from pcdoctor_api import db
+
+    with db.get_engine().begin() as connection:
+        for run_id in run_ids:
+            connection.execute(
+                text("UPDATE runs SET rules_version = 'old' WHERE id = :id"), {"id": run_id}
+            )
+
+
+def test_reanalyze_all_outdated_runs(client, upload):
+    first = upload("bad_ram")["run"]["id"]
+    second = upload("healthy")["run"]["id"]
+    current = upload("cpu_overheat")["run"]["id"]
+    assert client.get("/api/runs/reanalysis").json() == {
+        "outdated": 0,
+        "rules_version": RULES_VERSION,
+    }
+    _make_outdated(first, second)
+    (get_settings().runs_dir / f"{second}.zip").unlink()  # its upload is gone
+    assert client.get("/api/runs/reanalysis").json()["outdated"] == 2
+
+    result = client.post("/api/runs/reanalysis").json()
+    # The missing one is skipped and stays as it was; the other is current again.
+    assert result == {"done": 1, "failed": 0, "missing": 1, "remaining": 1}
+    assert client.get(f"/api/runs/{first}").json()["rules_outdated"] is False
+    assert client.get(f"/api/runs/{second}").json()["rules_outdated"] is True
+    assert len(client.get(f"/api/runs/{first}").json()["findings"]) == 4  # replaced, not doubled
+    assert client.get(f"/api/runs/{current}").json()["rules_outdated"] is False
+
+
+def test_reanalyze_all_works_in_batches(client, upload, monkeypatch):
+    from pcdoctor_api.routers import runs as runs_router
+
+    monkeypatch.setattr(runs_router, "REANALYZE_BATCH", 1)
+    ids = [
+        upload(name)["run"]["id"] for name in ("healthy", "bad_ram")
+    ]  # one sample twice is one run
+    _make_outdated(*ids)
+    assert client.post("/api/runs/reanalysis").json() == {
+        "done": 1,
+        "failed": 0,
+        "missing": 0,
+        "remaining": 1,
+    }
+    assert client.post("/api/runs/reanalysis").json()["remaining"] == 0
