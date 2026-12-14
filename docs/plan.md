@@ -35,6 +35,18 @@ session', starting at Step 0."
   list) and 2026.12.12 (`os.long_uptime`, a note from 7 days without a
   restart; 38 fault types); benchmark.py times PyTorch on the GPU with the
   same copies as ONNX Runtime (`timing_includes` in the report).
+- **Collector 1.0.8 is merged, not tagged** (release notes
+  `docs/release-notes/collector-v1.0.8.md`): hardening from an independent
+  review of the send-back feature (2026-12-14: the hand-off creates its side
+  file new and refuses a reparse-point temp folder; `\z` anchors;
+  case-sensitive send-to.txt) and `restart_pending`. The same review's web
+  and API fixes are live: only uploads are remembered for before/after, and
+  only the same PC (CPU and motherboard) is offered; `/compare?ka=&kb=`
+  redacted in both logs; no send-to.txt for `127.1`/`0.0.0.0`/`localhost.`;
+  `no-store` on a zip that has one. Next for the owner: tag 1.0.8.
+- **Also new 2026-12-14:** "Analyse them again" on the Runs page
+  (`GET`/`POST /api/runs/reanalysis`, 100 runs per click, missing uploads
+  skipped); rules 2026.12.13 (`os.restart_pending`, 39 fault types).
 - **Owner's choices (2026-12-13):** PC Doctor stands on its own: no API key
   (the AI helper stays off) and no Discord or Google sign-in (both hidden
   unless set up; the code stays, off). Waiting on decisions: an offline
