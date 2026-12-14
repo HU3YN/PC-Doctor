@@ -1309,3 +1309,18 @@ def test_no_page_file():
     # Managed by Windows but none in use: unclear, not checked.
     assert system.no_page_file(specs({"files": 0, "automatic": True}), T) is None
     assert system.no_page_file(specs({"automatic": False}), T) is None
+
+
+def test_long_uptime():
+    def run(hours):
+        return make_run(specs={"os": {"uptime_hours": hours}})
+
+    assert system.long_uptime(make_run(), T) is None
+    assert system.long_uptime(run(None), T) is None
+    assert system.long_uptime(run(5.0), T) == []
+    assert system.long_uptime(run(6.9 * 24), T) == []
+    found = one(system.long_uptime(run(15 * 24 + 3), T))
+    assert found.severity is Severity.INFO
+    assert found.title == "Windows has not restarted for 15 days"
+    assert "Fast Startup" in found.summary
+    assert found.evidence == {"days_since_start": 15.1}

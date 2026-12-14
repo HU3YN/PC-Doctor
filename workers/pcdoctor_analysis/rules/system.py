@@ -929,3 +929,41 @@ def no_page_file(run: RunData, t: Thresholds) -> list[Finding] | None:
             evidence={"page_files": 0, "managed_by_windows": page.get("automatic")},
         )
     ]
+
+
+@rule(
+    "os.long_uptime",
+    "os",
+    "Time since the last restart",
+    "Windows has run for a week or more without a restart (a note, not a fault).",
+    "the last start time from the collector",
+)
+def long_uptime(run: RunData, t: Thresholds) -> list[Finding] | None:
+    os_info = run.specs.get("os") if run.specs else None
+    hours = _number(os_info.get("uptime_hours")) if isinstance(os_info, dict) else None
+    if hours is None or hours < 0:
+        return None
+    days = hours / 24
+    if days < t.uptime_note_days:
+        return []
+    return [
+        Finding(
+            code="os.long_uptime",
+            category="os",
+            severity=Severity.INFO,
+            title=f"Windows has not restarted for {days:.0f} days",
+            summary=(
+                f"Windows has been running for {days:.0f} days since it last started. Shutting "
+                "down does not reset this when Fast Startup is on (the Windows default): only "
+                "Restart starts Windows fresh. Drivers and updates that wait for a restart, "
+                "and slowdowns that build up over time, are common reasons a PC acts oddly."
+            ),
+            next_checks=[
+                "Restart the PC (Start > Power > Restart, not Shut down), then check whether "
+                "the problem is still there.",
+                "If it goes away after the restart, note it: it points at a driver or an "
+                "update that needed one.",
+            ],
+            evidence={"days_since_start": round(days, 1)},
+        )
+    ]

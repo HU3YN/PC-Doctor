@@ -143,6 +143,7 @@ class Thresholds:
     # --- system
     gpu_driver_old_months: int = 18
     battery_wear_warn_pct: float = 40.0  # capacity lost versus design
+    uptime_note_days: float = 7.0  # Windows running this long without a restart
     # A screen counts as running slow when a higher rate is offered that is at
     # least this many times, and this many Hz, above the current one (so 59 vs
     # 60 never fires).
