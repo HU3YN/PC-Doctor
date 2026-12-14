@@ -1324,3 +1324,12 @@ def test_long_uptime():
     assert found.title == "Windows has not restarted for 15 days"
     assert "Fast Startup" in found.summary
     assert found.evidence == {"days_since_start": 15.1}
+
+
+def test_restart_pending():
+    assert system.restart_pending(make_run(), T) is None
+    assert system.restart_pending(make_run(specs={"restart_pending": None}), T) is None
+    assert system.restart_pending(make_run(specs={"restart_pending": False}), T) == []
+    found = one(system.restart_pending(make_run(specs={"restart_pending": True}), T))
+    assert found.severity is Severity.INFO
+    assert "Restart, not Shut down" in found.next_checks[0]

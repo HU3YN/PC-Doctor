@@ -967,3 +967,35 @@ def long_uptime(run: RunData, t: Thresholds) -> list[Finding] | None:
             evidence={"days_since_start": round(days, 1)},
         )
     ]
+
+
+@rule(
+    "os.restart_pending",
+    "os",
+    "Restart waiting",
+    "Windows is waiting for a restart to finish installing updates (a note, not a fault).",
+    "the restart flags Windows sets, from collector 1.0.8",
+)
+def restart_pending(run: RunData, t: Thresholds) -> list[Finding] | None:
+    pending = run.specs.get("restart_pending") if run.specs else None
+    if not isinstance(pending, bool):
+        return None
+    if not pending:
+        return []
+    return [
+        Finding(
+            code="os.restart_pending",
+            category="os",
+            severity=Severity.INFO,
+            title="Windows is waiting for a restart",
+            summary=(
+                "Windows has updates or components that finish installing only when the PC "
+                "restarts. Until then, a driver or part of Windows can be half updated, which "
+                "is a common reason for odd behaviour."
+            ),
+            next_checks=[
+                "Restart the PC (Start > Power > Restart, not Shut down) and let the updates "
+                "finish, then check whether the problem is still there.",
+            ],
+        )
+    ]

@@ -1236,6 +1236,17 @@ Describe 'Get-PCDoctorPageFile' {
     }
 }
 
+Describe 'Get-PCDoctorRestartPending' {
+    It 'is true when either key is there, false when neither, $null when the registry fails' {
+        Mock -ModuleName PCDoctorCollector Test-Path { $LiteralPath -like '*RebootPending' }
+        Get-PCDoctorRestartPending | Should -BeTrue
+        Mock -ModuleName PCDoctorCollector Test-Path { $false }
+        Get-PCDoctorRestartPending | Should -BeFalse
+        Mock -ModuleName PCDoctorCollector Test-Path { throw 'registry unavailable' }
+        Get-PCDoctorRestartPending | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Reading this PC' {
     It 'reads specs without names or serial numbers' {
         $specs = Get-PCDoctorSpecs
@@ -1246,6 +1257,7 @@ Describe 'Reading this PC' {
         $specs.system.type | Should -BeIn @('desktop', 'laptop', 'server')
         , $specs.device_problems | Should -BeOfType [array]
         $specs.page_file.Contains('files') | Should -BeTrue
+        $specs.restart_pending | Should -BeOfType [bool]
         foreach ($device in @($specs.device_problems)) { $device.problem_code | Should -Not -Be 0 }
         $json = ConvertTo-Json -InputObject $specs -Depth 8
         $json | Should -Not -Match ([regex]::Escape($env:COMPUTERNAME))

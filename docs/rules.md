@@ -45,6 +45,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `os.windows_10_end_of_support` | Windows / software | The PC runs Windows 10, which no longer gets regular security updates. | Windows edition from the collector |
 | `os.no_page_file` | Windows / software | Windows has no page file, so programs crash when the RAM fills up. Not checked when Windows says it manages one but none is in use. | page file settings (collector 1.0.7) |
 | `os.long_uptime` | Windows / software | Windows has run for a week or more without a restart (a note, not a fault). | the last start time from the collector |
+| `os.restart_pending` | Windows / software | Windows is waiting for a restart to finish installing updates (a note, not a fault). | the restart flags Windows sets (collector 1.0.8) |
 | `display.refresh_below_max` | Peripheral / display | A screen runs at a much lower refresh rate than it can do. | the screens and their refresh rates from the collector |
 | `power.battery_worn` | Power / PSU | The laptop battery has lost a large part of its capacity. | battery capacities from the collector |
 | `thermal.cpu_hot` | Thermal / cooling | The processor runs too hot under load. | CPU temperature from sensors |

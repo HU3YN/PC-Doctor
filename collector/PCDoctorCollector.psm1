@@ -581,6 +581,23 @@ function Get-PCDoctorDeviceProblems {
     return , @($found)
 }
 
+function Get-PCDoctorRestartPending {
+    # Whether Windows is waiting for a restart to finish installing updates or
+    # components: the keys Windows Update and Component Based Servicing create
+    # for that, and remove after the restart. $true / $false; $null when the
+    # registry cannot be read. Reading these keys needs no administrator rights.
+    $keys = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired',
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+    )
+    try {
+        foreach ($key in $keys) {
+            if (Test-Path -LiteralPath $key -ErrorAction Stop) { return $true }
+        }
+        return $false
+    } catch { return $null }
+}
+
 function Get-PCDoctorPageFile {
     # Whether Windows has a page file, and how big. File paths are not kept.
     # $null when the list cannot be read.
@@ -704,6 +721,7 @@ function Get-PCDoctorSpecs {
         battery         = Get-PCDoctorBattery
         device_problems = Get-PCDoctorDeviceProblems
         page_file       = Get-PCDoctorPageFile -ComputerSystem $system
+        restart_pending = Get-PCDoctorRestartPending
     }
 }
 

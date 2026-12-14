@@ -8,8 +8,11 @@ writes (SHA-256, verify command, bundled tools).
 ## What changed since 1.0.7
 
 Hardening from an independent security review of 1.0.7's "send the result
-back" feature (2026-12-14). Nothing new is collected and nothing changes for
-someone using it normally.
+back" feature (2026-12-14), and one new reading.
+
+- New: whether Windows is waiting for a restart to finish installing updates
+  (`restart_pending` in `specs.json`, from the two registry keys Windows
+  Update and component servicing set for that). The diagnosis then notes it.
 
 - The result link handed from the administrator window to the first window
   is written more carefully: the temp folder must not be a junction or link,
