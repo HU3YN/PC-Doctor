@@ -7,7 +7,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, Utc};
 use serde::Serialize;
@@ -57,7 +57,25 @@ pub fn write_lines(path: &Path, lines: &[String]) -> io::Result<()> {
 
 /// Zip the known run files found in `run_dir` into `zip_path`. Returns the
 /// names that went in, in [`RUN_FILES`] order.
+///
+/// The zip is written as `<name>.zip.partial` and renamed when complete, so
+/// a `.zip` is never a half-written one; on any error the partial file is
+/// deleted.
 pub fn zip_run(run_dir: &Path, zip_path: &Path) -> io::Result<Vec<String>> {
+    let mut partial = zip_path.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = PathBuf::from(partial);
+    let result = write_zip(run_dir, &partial).and_then(|added| {
+        fs::rename(&partial, zip_path)?;
+        Ok(added)
+    });
+    if result.is_err() {
+        let _ = remove_if_exists(&partial);
+    }
+    result
+}
+
+fn write_zip(run_dir: &Path, zip_path: &Path) -> io::Result<Vec<String>> {
     let mut zip = ZipWriter::new(File::create(zip_path)?);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let mut added = Vec::new();
@@ -71,7 +89,7 @@ pub fn zip_run(run_dir: &Path, zip_path: &Path) -> io::Result<Vec<String>> {
         io::copy(&mut File::open(&path)?, &mut zip)?;
         added.push(name.to_string());
     }
-    zip.finish().map_err(io::Error::other)?;
+    zip.finish().map_err(io::Error::other)?.sync_all()?;
     Ok(added)
 }
 
@@ -129,6 +147,54 @@ mod tests {
             .unwrap();
         assert!(!text.starts_with('\u{feff}'));
         assert!(text.contains("\"schema_version\": 1"));
+    }
+
+    #[test]
+    fn a_failed_zip_leaves_no_zip_and_no_partial_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        fs::create_dir(&run).unwrap();
+        write_lines(&run.join("collector.log"), &["x".to_string()]).unwrap();
+        // The zip's name is taken by a folder with something in it, so the
+        // final rename fails after the zip was written.
+        let zip_path = dir.path().join("run.zip");
+        fs::create_dir(&zip_path).unwrap();
+        fs::write(zip_path.join("keep"), "x").unwrap();
+        assert!(zip_run(&run, &zip_path).is_err());
+        assert!(!dir.path().join("run.zip.partial").exists());
+        assert!(zip_path.join("keep").exists());
+        // A folder that cannot be written to at all: nothing is left either.
+        let nowhere = dir.path().join("missing").join("run.zip");
+        assert!(zip_run(&run, &nowhere).is_err());
+        assert!(!dir.path().join("missing").exists());
+    }
+
+    /// A file that is listed but cannot be read fails the zip part-way.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_read_error_part_way_removes_the_partial_zip() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        fs::create_dir(&run).unwrap();
+        write_lines(&run.join("manifest.json"), &["{}".to_string()]).unwrap();
+        // Reading /proc/self/mem from offset 0 fails (nothing is mapped there).
+        std::os::unix::fs::symlink("/proc/self/mem", run.join("sensors.csv")).unwrap();
+        let zip_path = dir.path().join("run.zip");
+        assert!(zip_run(&run, &zip_path).is_err());
+        assert!(!zip_path.exists());
+        assert!(!dir.path().join("run.zip.partial").exists());
+    }
+
+    #[test]
+    fn a_zip_replaces_no_partial_file_on_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        fs::create_dir(&run).unwrap();
+        write_lines(&run.join("collector.log"), &["x".to_string()]).unwrap();
+        let zip_path = dir.path().join("run.zip");
+        assert_eq!(zip_run(&run, &zip_path).unwrap(), vec!["collector.log"]);
+        assert!(zip_path.is_file());
+        assert!(!dir.path().join("run.zip.partial").exists());
     }
 
     #[test]

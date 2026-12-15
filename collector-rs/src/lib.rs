@@ -12,11 +12,14 @@
 //! - [`resources`]: this process's own CPU time and peak memory
 //! - [`overhead`]: the manifest's `capture.overhead` arithmetic
 //! - [`privacy`]: scrubbing the one piece of free text (the label)
+//! - [`live`]: streaming to a live session from a background thread
+//! - [`interrupt`]: Ctrl+C stops the capture and lets it clean up
 //!
 //! READ-ONLY BY DESIGN: nothing here changes a setting or installs anything.
 //! The output format is the one in `docs/run-format.md`, the same the
 //! PowerShell collector writes, so the analyzer reads both.
 
+pub mod interrupt;
 pub mod lhm;
 pub mod live;
 pub mod manifest;

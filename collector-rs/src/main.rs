@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use chrono::{Local, Utc};
 use clap::{ArgGroup, Parser};
 
+use pcdoctor_capture::interrupt;
 use pcdoctor_capture::lhm::LhmSource;
 use pcdoctor_capture::live;
 use pcdoctor_capture::manifest::{
@@ -25,7 +26,7 @@ use pcdoctor_capture::resources::{self, ResourceUsage};
 use pcdoctor_capture::run::{self, remove_if_exists};
 use pcdoctor_capture::sensors::{self, Sample};
 use pcdoctor_capture::signature::signed_by;
-use pcdoctor_capture::tail::FileTail;
+use pcdoctor_capture::tail::{self, FileTail};
 use pcdoctor_capture::winsensors::WindowsSensors;
 use pcdoctor_capture::{privacy, COLLECTOR_NAME, COLLECTOR_VERSION, SCHEMA_VERSION};
 
@@ -110,6 +111,8 @@ struct Args {
 struct Live {
     sender: live::LiveSender,
     times: Option<live::FrameTimes>,
+    /// A failure to deliver has been reported once already.
+    warned: bool,
 }
 
 /// What the run did, in plain words, for collector.log and the console.
@@ -140,11 +143,32 @@ impl Log {
 struct FrameSource {
     tail: FileTail,
     filter: FrameFilter<BufWriter<File>>,
-    /// The PresentMon we started, if any.
-    child: Option<Child>,
-    /// Our own copy of PresentMon's unfiltered CSV, deleted at the end.
-    raw_csv: Option<PathBuf>,
+    presentmon: PresentMonGuard,
     version: Option<String>,
+}
+
+/// The PresentMon this program started and its unfiltered CSV. However
+/// `capture` ends (an error, a panic), dropping this closes PresentMon and
+/// deletes the file, which names every program on screen (docs/privacy.md:
+/// never kept). The normal path deletes it itself and reports a failure.
+#[derive(Default)]
+struct PresentMonGuard {
+    child: Option<Child>,
+    raw_csv: Option<PathBuf>,
+}
+
+impl Drop for PresentMonGuard {
+    fn drop(&mut self) {
+        if let Some(child) = self.child.as_mut() {
+            if let Ok(None) = child.try_wait() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        if let Some(raw) = &self.raw_csv {
+            let _ = remove_if_exists(raw);
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -171,6 +195,9 @@ fn capture(args: &Args) -> Result<(), String> {
         lines: Vec::new(),
         warnings: Vec::new(),
     };
+    // Ctrl+C then stops the capture early instead of killing this program,
+    // so PresentMon is closed and its unfiltered file deleted.
+    interrupt::install();
     let label = privacy::scrub(&args.label, 200);
 
     // ---- where it goes
@@ -236,7 +263,13 @@ fn capture(args: &Args) -> Result<(), String> {
             "  Switch to your game now. Capturing {} seconds, starting in {} ...",
             args.seconds, args.start_delay
         );
-        std::thread::sleep(Duration::from_secs(args.start_delay));
+        let until = Instant::now() + Duration::from_secs(args.start_delay);
+        while Instant::now() < until {
+            if interrupt::requested() {
+                return Err("stopped with Ctrl+C before the capture started".into());
+            }
+            std::thread::sleep(POLL_INTERVAL.min(until.saturating_duration_since(Instant::now())));
+        }
     }
 
     // ---- live view (optional, best effort: the run on disk is the record)
@@ -247,6 +280,7 @@ fn capture(args: &Args) -> Result<(), String> {
             Some(Live {
                 sender,
                 times: None,
+                warned: false,
             })
         }
         None => None,
@@ -268,6 +302,10 @@ fn capture(args: &Args) -> Result<(), String> {
     let mut next_sample = Duration::ZERO;
     let mut sample_errors = 0u64;
     while clock.elapsed() < duration {
+        if interrupt::requested() {
+            log.warn("The capture was stopped early with Ctrl+C.");
+            break;
+        }
         let sampling = sensor_source.is_some() || windows_sensors.is_some();
         if sampling && clock.elapsed() >= next_sample {
             let elapsed = clock.elapsed().as_secs_f64();
@@ -324,12 +362,16 @@ fn capture(args: &Args) -> Result<(), String> {
         feed(source, false, live.as_mut())?;
     }
     if let Some(live) = live.as_mut() {
-        if let live::Sent::Stopped(reason) | live::Sent::Later(reason) = live.sender.finish() {
+        send_live(live, &mut log);
+        if let live::Sent::Stopped(reason) | live::Sent::Later(reason) =
+            live.sender.finish(live::FINISH_DEADLINE)
+        {
             log.warn(&format!("Live view: {reason}"));
         }
         log.step(&format!(
             "Live view: {} lines sent, {} not delivered",
-            live.sender.lines_sent, live.sender.lines_dropped
+            live.sender.lines_sent(),
+            live.sender.lines_dropped()
         ));
     }
     if sample_errors > 0 {
@@ -436,11 +478,17 @@ fn capture(args: &Args) -> Result<(), String> {
 
     println!();
     println!("  Run folder: {}", run_dir.display());
+    let mut zip_error = None;
     if !args.no_zip {
         let zip_path = output_dir.join(format!("{name}.zip"));
         match run::zip_run(&run_dir, &zip_path) {
             Ok(_) => println!("  Zip file:   {}", zip_path.display()),
-            Err(e) => println!("  ! Could not create the zip: {e}"),
+            Err(e) => {
+                println!("  ! Could not create the zip: {e}");
+                zip_error = Some(format!(
+                    "could not create the zip ({e}); the run folder is complete"
+                ));
+            }
         }
     }
     // Measured again after zipping: the total for the whole program.
@@ -451,7 +499,10 @@ fn capture(args: &Args) -> Result<(), String> {
         );
     }
     println!();
-    Ok(())
+    match zip_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }
 
 /// "0.42 s CPU (user 0.30 s, kernel 0.12 s), peak memory 5.1 MB"
@@ -504,7 +555,7 @@ fn open_frame_source(
     log: &mut Log,
     is_trusted: &dyn Fn(&Path) -> bool,
 ) -> Result<Option<FrameSource>, String> {
-    let (csv_path, child, raw_csv, version) = if let Some(given) = &args.start_presentmon {
+    let (csv_path, presentmon, version) = if let Some(given) = &args.start_presentmon {
         // Resolve once, then check and start exactly this absolute path: on
         // Windows `Command::new` does not search the current directory, so a
         // relative name could otherwise run a different file than was checked.
@@ -539,7 +590,13 @@ fn open_frame_source(
                     "Frame times: PresentMon {}",
                     version.as_deref().unwrap_or("(version unknown)")
                 ));
-                (raw.clone(), Some(child), Some(raw), version)
+                // From here on, any way out closes PresentMon and deletes
+                // its unfiltered file.
+                let guard = PresentMonGuard {
+                    child: Some(child),
+                    raw_csv: Some(raw.clone()),
+                };
+                (raw, guard, version)
             }
             Err(e) => {
                 log.warn(&format!(
@@ -551,7 +608,7 @@ fn open_frame_source(
         }
     } else if let Some(path) = &args.presentmon_csv {
         log.step("Frame times: following an existing PresentMon file");
-        (path.clone(), None, None, None)
+        (path.clone(), PresentMonGuard::default(), None)
     } else {
         log.warn("No PresentMon source was given (--start-presentmon or --presentmon-csv), so frame times are skipped.");
         return Ok(None);
@@ -562,32 +619,37 @@ fn open_frame_source(
     Ok(Some(FrameSource {
         tail: FileTail::new(csv_path),
         filter: FrameFilter::new(&args.process, BufWriter::new(out)),
-        child,
-        raw_csv,
+        presentmon,
         version,
     }))
+}
+
+/// Report what the live sender did since the last call: once if the session
+/// has stopped, and the first failure to deliver. Never waits: the sending
+/// happens on its own thread.
+fn send_live(live: &mut Live, log: &mut Log) {
+    for sent in live.sender.poll() {
+        match sent {
+            live::Sent::Stopped(reason) => log.warn(&format!(
+                "Live view stopped: {reason}. The capture carries on."
+            )),
+            live::Sent::Later(reason) if !live.warned => {
+                live.warned = true;
+                log.warn(&format!(
+                    "Live view: PC Doctor did not take the samples ({reason}); retrying. The capture carries on."
+                ));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Read new PresentMon lines into the filter. With `last`, this is the final
 /// read: an unterminated last row is kept only if we started PresentMon (it
 /// has exited, so the row is complete).
-/// Send what is due to the live session, and say once if it has stopped.
-fn send_live(live: &mut Live, log: &mut Log) {
-    let was_stopped = live.sender.is_stopped();
-    match live.sender.tick(Instant::now()) {
-        live::Sent::Stopped(reason) if !was_stopped => {
-            log.warn(&format!("Live view stopped: {reason}. The capture carries on."))
-        }
-        live::Sent::Later(reason) if live.sender.failures == 1 => log.warn(&format!(
-            "Live view: PC Doctor did not take the samples ({reason}); retrying. The capture carries on."
-        )),
-        _ => {}
-    }
-}
-
 fn feed(source: &mut FrameSource, last: bool, mut live: Option<&mut Live>) -> Result<(), String> {
     let lines = if last {
-        let writer_finished = source.child.is_some();
+        let writer_finished = source.presentmon.child.is_some();
         source.tail.finish(writer_finished)
     } else {
         source.tail.poll()
@@ -625,17 +687,17 @@ fn finish_frames(
         version: source.version.clone(),
         ..PresentMonInfo::default()
     };
-    if let Some(child) = source.child.as_mut() {
+    if let Some(child) = source.presentmon.child.as_mut() {
         log.step("Waiting for PresentMon to finish ...");
         info.exit_code = wait_or_kill(child, log);
         info.usage = resources::child_reading(child);
     }
-    let last_read = if source.tail.is_open() || source.child.is_some() {
+    let last_read = if source.tail.is_open() || source.presentmon.child.is_some() {
         feed(&mut source, true, None)
     } else {
         Err("the PresentMon file was never found".to_string())
     };
-    if let Some(raw) = &source.raw_csv {
+    if let Some(raw) = &source.presentmon.raw_csv {
         // The unfiltered file names every program on screen: never keep it.
         remove_if_exists(raw)
             .map_err(|e| format!("cannot delete PresentMon's unfiltered file: {e}"))?;
@@ -662,6 +724,13 @@ fn finish_frames(
         log.warn(&format!(
             "{} short PresentMon rows were skipped.",
             summary.malformed_rows
+        ));
+    }
+    let too_long = source.tail.too_long();
+    if too_long > 0 {
+        log.warn(&format!(
+            "{too_long} PresentMon lines longer than {} KiB were skipped as malformed.",
+            tail::MAX_LINE_BYTES / 1024
         ));
     }
     if summary.frames > 0 {
@@ -694,9 +763,13 @@ fn wait_or_kill(child: &mut Child, log: &mut Log) -> Option<i32> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.code(),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL_INTERVAL),
+            Ok(None) if Instant::now() < deadline && !interrupt::requested() => {
+                std::thread::sleep(POLL_INTERVAL)
+            }
             Ok(None) => {
-                log.warn("PresentMon did not stop by itself and was closed.");
+                if !interrupt::requested() {
+                    log.warn("PresentMon did not stop by itself and was closed.");
+                }
                 let _ = child.kill();
                 return child.wait().ok().and_then(|s| s.code());
             }
@@ -754,13 +827,37 @@ mod tests {
             true
         })
         .unwrap();
-        let mut source = source.expect("a trusted file is started");
+        let source = source.expect("a trusted file is started");
         assert_eq!(*asked.borrow(), vec![exe.canonicalize().unwrap()]);
         assert!(log.warnings.is_empty());
-        if let Some(child) = source.child.as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        drop(source); // closes the shell it started
+    }
+
+    /// Any error after PresentMon started (or a panic) drops the frame
+    /// source: PresentMon is closed and its unfiltered file deleted.
+    #[cfg(unix)]
+    #[test]
+    fn dropping_the_frame_source_closes_presentmon_and_deletes_its_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        // A stand-in PresentMon that ignores its flags and keeps running.
+        let exe = folder.path().join("PresentMon.sh");
+        fs::write(&exe, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut log = new_log();
+        let source = open_frame_source(&args_for(&exe), folder.path(), &mut log, &|_| true)
+            .unwrap()
+            .expect("started");
+        let raw = folder.path().join("presentmon_raw.csv");
+        // What PresentMon would have written: every program on screen.
+        fs::write(&raw, "Application,ProcessID\nchrome.exe,1\n").unwrap();
+        let child = source.presentmon.child.as_ref().unwrap();
+        let pid = child.id() as libc::pid_t;
+        drop(source);
+        assert!(!raw.exists(), "the unfiltered file is deleted");
+        // SAFETY: signal 0 only checks whether the process still exists.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(!alive, "PresentMon is closed and reaped");
     }
 
     #[test]

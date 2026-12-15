@@ -325,3 +325,47 @@ fn a_silent_sensor_source_is_a_warning_not_a_failure() {
         .any(|w| w.contains("LibreHardwareMonitor did not answer")));
     assert!(warnings.iter().any(|w| w.contains("No PresentMon source")));
 }
+
+#[test]
+fn a_live_server_that_never_answers_does_not_slow_the_capture() {
+    let output = tempfile::tempdir().unwrap();
+    // Connections are accepted (by the kernel) but never answered.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "http://{}/api/live/token/samples",
+        listener.local_addr().unwrap()
+    );
+    let lhm = fixture("lhm_intel_nvidia.json");
+    let csv = fixture("presentmon_game.csv");
+    let started = std::time::Instant::now();
+    let (run_dir, _, _) = capture(
+        output.path(),
+        &[
+            "--process",
+            "Game.exe",
+            "--seconds",
+            "4",
+            "--interval",
+            "0.5",
+            "--presentmon-csv",
+            csv.to_str().unwrap(),
+            "--lhm-file",
+            lhm.to_str().unwrap(),
+            "--live-url",
+            &url,
+        ],
+    );
+    let took = started.elapsed();
+    // 4 s of capture and at most 3 s waiting for the live server at the end.
+    assert!(took < Duration::from_secs(9), "took {took:?}");
+    let sensors = fs::read_to_string(run_dir.join("sensors.csv")).unwrap();
+    // One sample every 0.5 s: 8, give or take one at the edges.
+    let samples = sensors.lines().count() - 1;
+    assert!(samples >= 7, "{samples} samples");
+    let manifest: Value =
+        serde_json::from_str(&fs::read_to_string(run_dir.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["capture"]["presentmon"]["frames"], 900);
+    let log = fs::read_to_string(run_dir.join("collector.log")).unwrap();
+    assert!(log.contains("Live view: 0 lines sent"), "{log}");
+    drop(listener);
+}

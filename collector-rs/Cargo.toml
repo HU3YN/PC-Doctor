@@ -32,6 +32,8 @@ uuid = { version = "1", features = ["v4"] }
 # HTTP: LibreHardwareMonitor's web server (plain HTTP on localhost) and the
 # optional live view (HTTPS, with rustls and the Mozilla root certificates).
 ureq = { version = "2", default-features = false, features = ["tls"] }
+# Parsing the live address the same way ureq does (ureq already uses it).
+url = "2"
 # Number parsing of formatted sensor values and the label scrubber.
 regex = "1"
 
@@ -48,6 +50,8 @@ windows-sys = { version = "0.59", features = [
     # winsensors.rs: PDH counters and GlobalMemoryStatusEx.
     "Win32_System_Performance",
     "Win32_System_SystemInformation",
+    # interrupt.rs: Ctrl+C stops the capture and cleans up.
+    "Win32_System_Console",
 ] }
 
 [dev-dependencies]
