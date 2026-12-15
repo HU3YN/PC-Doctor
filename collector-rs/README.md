@@ -79,6 +79,13 @@ Other flags: `--lhm-url` (default `http://localhost:8085/data.json`),
 (default 1 s), `--output-dir` (default: `runs` next to the program),
 `--start-delay`, `--no-zip`. Drop the zip on the dashboard's Runs page.
 
+The zip is written as `<name>.zip.partial` and renamed when complete; if
+zipping fails, the partial file is deleted, the run folder is kept and the
+program exits with an error. Ctrl+C stops the capture early: PresentMon is
+closed, its unfiltered CSV deleted, and the run so far is written with a
+warning. If the program stops on an error after starting PresentMon, it also
+closes PresentMon and deletes that file.
+
 At the end it prints its own CPU time and peak memory, and writes them to
 `manifest.json` under `collector_resources`.
 
@@ -96,9 +103,13 @@ readings (NDJSON: `{"type":"frame","t":..,"ms":..}`, `{"type":"sensor",...}`,
 and `{"type":"end"}` at the end), and the Live page draws them. Only frame
 times and sensor values are sent: no program names, paths or anything else.
 `https://` is required, except to this PC or a private network address
-(`http://192.168.x.x`, `http://localhost`). Streaming is best effort: if the
-server cannot be reached, lines wait and the capture carries on; the run on
-disk is the record and is uploaded as usual. The token can only add samples
+(`http://192.168.x.x`, `http://localhost`); an address with a user name or
+password (`http://192.168.1.10:80@example.com/`) is refused. Streaming is best
+effort and runs on its own thread, so the capture never waits on the network:
+if the server cannot be reached, lines wait in a queue of at most 20,000 (the
+oldest are dropped first) and the capture carries on. At the end it waits at
+most 3 s for the last lines. The run on disk is the record and is uploaded as
+usual. The token can only add samples
 to that one session.
 
 Tested end to end in the build container: the binary followed a growing
@@ -123,8 +134,13 @@ It first captures once with PresentMon alone (the baseline: no collector),
 then runs 3 rounds of 5 minutes per collector, the order alternating (about
 40 minutes in all), and
 writes `overhead.md` (paste into `docs/results.md`) and `overhead.csv`:
-each collector's CPU use and peak memory, PresentMon's CPU use, and the
-game's average FPS and 1% low, as mean (lowest to highest). It warns when
+each collector's whole-process CPU time, peak memory and run time (measured
+from outside, start to exit), the CPU use each collector wrote in its own
+manifest for the capture window (a second column), PresentMon's CPU use, and
+the game's average FPS and 1% low, as mean (lowest to highest). The
+whole-process figures are the main ones because the PowerShell collector
+filters PresentMon's CSV after the capture window, after it has read its own
+usage, while this collector filters during the window. It warns when
 the two used different sensor sources. Without Rust installed, take
 `pcdoctor-capture.exe` from the `pcdoctor-capture-windows` artifact of a CI
 run (Actions > a ci run > Artifacts) and put it next to the script. CI runs
@@ -153,15 +169,15 @@ measure it fairly:
   collector's (2 decimals, halves to even). On Windows they come from
   `GetProcessTimes` / `GetProcessMemoryInfo`; on Linux/macOS (tests only) from
   `getrusage`, where the PresentMon figure is the children's total.
-- **Collector CPU time and peak memory.** Rust: `collector_resources` in the
-  manifest (`cpu_seconds`, `peak_memory_bytes` = peak working set). PowerShell:
-  run it with `-NonInteractive` and read the `powershell.exe` process's
-  `TotalProcessorTime` and `PeakWorkingSet64` at the end, e.g. in a second
-  window: `Get-Process powershell | Select TotalProcessorTime, PeakWorkingSet64`
-  just before it exits, or use Windows Performance Recorder / Process Explorer.
-  Count only the collector process in both cases: PresentMon and
-  LibreHardwareMonitor are the same programs either way, so leave them out (or
-  measure them separately and check they are the same).
+- **Collector CPU time and peak memory, whole process.** The script starts
+  each collector with `Start-Process -PassThru`, keeps its handle, and after
+  it exits reads `TotalProcessorTime` and the peak working set
+  (`GetProcessMemoryInfo`), so the work after the capture window counts too.
+  Rust also writes `collector_resources` in the manifest (`cpu_seconds`,
+  `peak_memory_bytes` = peak working set, measured after zipping). Count only
+  the collector process: PresentMon and LibreHardwareMonitor are the same
+  programs either way, so leave them out (or measure them separately and
+  check they are the same).
 - **What the game feels.** Average FPS and 1% low from the analyzer for each
   run, and the same with no collector at all (PresentMon alone) as the
   baseline. A difference smaller than the run-to-run spread is no difference.
@@ -175,8 +191,10 @@ are given here because none have been measured yet.
 
 `src/lib.rs` holds all the logic so it is tested on Linux; `src/main.rs` only
 runs the capture loop. One thread: every 250 ms it reads whatever PresentMon
-appended (a partial last line is held back until its newline arrives), and on
-a fixed schedule it reads LibreHardwareMonitor. The sensor mapping is a port of
+appended (a partial last line is held back until its newline arrives; a line
+longer than 64 KiB is dropped and counted as malformed), and on a fixed
+schedule it reads LibreHardwareMonitor. Only the optional live view sends
+from a second thread. The sensor mapping is a port of
 `ConvertTo-PCDoctorSample` in `collector/PCDoctorCollector.psm1`, with the same
 sensor names and fallbacks.
 

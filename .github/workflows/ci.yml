@@ -262,7 +262,9 @@ jobs:
           $rows = @(Import-Csv (Join-Path $out 'overhead.csv'))
           if ($rows.Count -ne 3) { throw "expected a baseline and 2 runs, got $($rows.Count)" }
           foreach ($row in @($rows | Where-Object { $_.collector -ne 'baseline' })) {
-            if (-not $row.collector_cpu_pct) { throw "no collector CPU figure for $($row.collector): $($row.note)" }
+            if (-not $row.collector_cpu_s) { throw "no whole-process CPU time for $($row.collector): $($row.note)" }
+            if (-not $row.collector_peak_mb) { throw "no whole-process peak memory for $($row.collector): $($row.note)" }
+            if (-not $row.window_cpu_pct) { throw "no in-window CPU figure for $($row.collector): $($row.note)" }
           }
           $baseline = @($rows | Where-Object { $_.collector -eq 'baseline' })[0]
           if (-not $baseline.presentmon_cpu_pct) { throw "no PresentMon CPU figure for the baseline: $($baseline.note)" }

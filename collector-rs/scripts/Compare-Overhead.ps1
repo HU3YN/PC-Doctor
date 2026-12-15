@@ -22,11 +22,18 @@
     Server > Run), otherwise Windows' own counters. The PowerShell collector
     never installs its temperature driver here (-NoTemperatureDriver).
 
-    From each run's manifest.json (capture.overhead, written by both
-    collectors in the same shape) it takes the collector's own CPU use and
-    peak memory and PresentMon's, and from presentmon.csv the average FPS and
-    1% low over all of the game's frames (simpler than the dashboard's
-    analysis, the same for both). Writes overhead.md and overhead.csv in
+    Each collector is started as its own process and measured from outside
+    once it exits: its whole CPU time (TotalProcessorTime) and peak memory
+    (peak working set), start to exit. These are the main figures, because
+    the two collectors do their work at different times: the PowerShell
+    collector reads its own usage right after its sampling loop, before it
+    imports and filters PresentMon's whole CSV (its most expensive step),
+    while the Rust collector filters during the capture. The figures each
+    collector writes itself (capture.overhead in manifest.json, the capture
+    window only) are kept as a second column. PresentMon's CPU use comes from
+    the manifest, and from presentmon.csv the average FPS and 1% low over all
+    of the game's frames (simpler than the dashboard's analysis, the same for
+    both). Writes overhead.md and overhead.csv in
     -OutDir. The machine is described by hardware only (CPU, GPU, RAM, Windows
     build): no computer or user name.
 
@@ -125,19 +132,114 @@ function Get-FrameStats([string]$Csv) {
     }
 }
 
-function Read-Run([string]$Folder, [string]$Collector, [int]$Round) {
+function Join-Arguments([string[]]$Arguments) {
+    # Start-Process in Windows PowerShell 5.1 joins its arguments with spaces
+    # and quotes nothing, so quote each one the way Windows programs read
+    # their command line (paths and the label can contain spaces).
+    $quoted = foreach ($argument in $Arguments) {
+        if ($argument -ne '' -and $argument -notmatch '[\s"]') { $argument }
+        else { '"' + (($argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }
+    }
+    return ($quoted -join ' ')
+}
+
+$script:memoryApi = [bool]('PCDoctorProcessMemory' -as [type])  # already loaded by an earlier run in this window
+if (-not $script:memoryApi) { try {
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PCDoctorProcessMemory {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Counters {
+        public uint cb; public uint PageFaultCount;
+        public UIntPtr PeakWorkingSetSize; public UIntPtr WorkingSetSize;
+        public UIntPtr QuotaPeakPagedPoolUsage; public UIntPtr QuotaPagedPoolUsage;
+        public UIntPtr QuotaPeakNonPagedPoolUsage; public UIntPtr QuotaNonPagedPoolUsage;
+        public UIntPtr PagefileUsage; public UIntPtr PeakPagefileUsage;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool K32GetProcessMemoryInfo(IntPtr process, ref Counters counters, uint size);
+    // Works on a process that has exited, as long as its handle is open.
+    public static long PeakWorkingSet(IntPtr process) {
+        Counters counters = new Counters();
+        counters.cb = (uint)Marshal.SizeOf(typeof(Counters));
+        if (!K32GetProcessMemoryInfo(process, ref counters, counters.cb)) { return -1; }
+        return (long)counters.PeakWorkingSetSize.ToUInt64();
+    }
+}
+'@
+    $script:memoryApi = $true
+} catch {
+    Write-Host "Peak memory after exit cannot be read here ($($_.Exception.Message)); it is sampled every second instead." -ForegroundColor Yellow
+} }
+
+function Invoke-Measured([string]$FilePath, [string]$ArgumentString, [int]$TimeoutSeconds) {
+    # Runs one program in this window (elevated if this window is) and
+    # measures it from outside: whole CPU time and peak working set, start
+    # to exit. Stopped after -TimeoutSeconds.
+    $measured = [ordered]@{ cpu_seconds = $null; run_seconds = $null; peak_mb = $null; exit_code = $null; note = '' }
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $p = Start-Process -FilePath $FilePath -ArgumentList $ArgumentString -WorkingDirectory (Get-Location).Path `
+            -PassThru -NoNewWindow -ErrorAction Stop
+    } catch {
+        $measured.note = "did not start: $($_.Exception.Message)"
+        return [pscustomobject]$measured
+    }
+    $null = $p.Handle  # keep a handle, so its CPU time and memory can be read after it exits
+    $peak = [long]0
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while (-not $p.WaitForExit(1000)) {
+        # Sampled as a fallback; the exact peak is read once it has exited.
+        try { $p.Refresh(); $peak = [Math]::Max($peak, [long]$p.PeakWorkingSet64) } catch { }
+        if ((Get-Date) -gt $deadline) {
+            $measured.note = "did not finish within $TimeoutSeconds s and was stopped"
+            try { $p.Kill() } catch { }
+            $null = $p.WaitForExit(10000)
+            break
+        }
+    }
+    $watch.Stop()
+    $measured.run_seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
+    try { $measured.cpu_seconds = [Math]::Round($p.TotalProcessorTime.TotalSeconds, 2) } catch { }
+    if ($script:memoryApi) {
+        try { $peak = [Math]::Max($peak, [PCDoctorProcessMemory]::PeakWorkingSet($p.Handle)) } catch { }
+    }
+    if ($peak -gt 0) { $measured.peak_mb = [Math]::Round($peak / 1MB, 2) }
+    try { $measured.exit_code = $p.ExitCode } catch { }
+    return [pscustomobject]$measured
+}
+
+function New-Entry([int]$Round, [string]$Collector) {
+    # collector_*: the collector process measured from outside, start to
+    # exit. window_*: what the collector wrote in capture.overhead (the
+    # capture window only).
+    return [ordered]@{
+        round = $Round; collector = $Collector; seconds = $null; sensors = $null; samples = $null
+        collector_cpu_s = $null; collector_cpu_pct = $null; collector_peak_mb = $null; collector_run_s = $null
+        window_cpu_pct = $null; window_peak_mb = $null; presentmon_cpu_pct = $null
+        total_cpu_pct = $null; frames = $null; avg_fps = $null; low_1_fps = $null; note = ''
+    }
+}
+
+function Read-Run([string]$Folder, [string]$Collector, [int]$Round, [object]$Measured) {
     $run = Get-ChildItem -LiteralPath $Folder -Directory -ErrorAction SilentlyContinue |
         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json') } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    $entry = [ordered]@{
-        round = $Round; collector = $Collector; seconds = $null; sensors = $null; samples = $null
-        collector_cpu_pct = $null; collector_peak_mb = $null; presentmon_cpu_pct = $null
-        total_cpu_pct = $null; frames = $null; avg_fps = $null; low_1_fps = $null; note = ''
+    $entry = New-Entry $Round $Collector
+    if ($Measured) {
+        $entry.collector_cpu_s = $Measured.cpu_seconds
+        $entry.collector_peak_mb = $Measured.peak_mb
+        $entry.collector_run_s = $Measured.run_seconds
+        if ($null -ne $Measured.cpu_seconds -and $Measured.run_seconds -gt 0) {
+            $entry.collector_cpu_pct = [Math]::Round(100.0 * $Measured.cpu_seconds / $Measured.run_seconds / $logical, 2)
+        }
+        if ($Measured.note) { $entry.note = "collector $($Measured.note)" }
     }
-    if (-not $run) { $entry.note = 'no run folder'; return [pscustomobject]$entry }
+    if (-not $run) { if (-not $entry.note) { $entry.note = 'no run folder' }; return [pscustomobject]$entry }
     try {
         $manifest = Get-Content -LiteralPath (Join-Path $run.FullName 'manifest.json') -Raw | ConvertFrom-Json
-    } catch { $entry.note = 'manifest.json unreadable'; return [pscustomobject]$entry }
+    } catch { if (-not $entry.note) { $entry.note = 'manifest.json unreadable' }; return [pscustomobject]$entry }
     $capture = $manifest.capture
     $overhead = $capture.overhead
     $entry.seconds = $capture.actual_seconds
@@ -145,12 +247,12 @@ function Read-Run([string]$Folder, [string]$Collector, [int]$Round) {
     $entry.samples = $capture.sensors.samples
     if ($overhead) {
         if ($overhead.collector) {
-            $entry.collector_cpu_pct = $overhead.collector.avg_total_pct
-            $entry.collector_peak_mb = $overhead.collector.peak_working_set_mb
+            $entry.window_cpu_pct = $overhead.collector.avg_total_pct
+            $entry.window_peak_mb = $overhead.collector.peak_working_set_mb
         }
         if ($overhead.presentmon) { $entry.presentmon_cpu_pct = $overhead.presentmon.avg_total_pct }
         $entry.total_cpu_pct = $overhead.total_avg_total_pct
-    } else { $entry.note = 'no capture.overhead in the manifest' }
+    } elseif (-not $entry.note) { $entry.note = 'no capture.overhead in the manifest' }
     $frames = Get-FrameStats (Join-Path $run.FullName 'presentmon.csv')
     if ($frames) {
         $entry.frames = $frames.frames; $entry.avg_fps = $frames.avg_fps; $entry.low_1_fps = $frames.low_1
@@ -199,6 +301,9 @@ if (-not $RustExe) {
 if (-not $RustExe -or -not (Test-Path -LiteralPath $RustExe)) {
     Fail 'pcdoctor-capture.exe was not found. Build it (cargo build --release in collector-rs) or put the one from CI next to this script, or give -RustExe.'
 }
+$RustExe = (Resolve-Path -LiteralPath $RustExe).Path
+# The same denominator as both collectors' manifests (logical_processors).
+$logical = [Math]::Max(1, [Environment]::ProcessorCount)
 if (-not $CollectorDir) { $CollectorDir = Join-Path $repo 'collector' }
 $collectScript = Join-Path $CollectorDir 'Collect-PCDoctor.ps1'
 if (-not (Test-Path -LiteralPath $collectScript)) { Fail "The PowerShell collector is not in $CollectorDir (give -CollectorDir)." }
@@ -229,8 +334,6 @@ $first = $true
 # ones Collect-PCDoctor.ps1 uses), so only the collectors' work differs.
 if ($BaselineRounds -gt 0) {
     Import-Module (Join-Path $CollectorDir 'PCDoctorCollector.psm1') -Force -DisableNameChecking
-    $logical = [int](Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).NumberOfLogicalProcessors
-    if ($logical -lt 1) { $logical = [Environment]::ProcessorCount }
 }
 for ($base = 1; $base -le $BaselineRounds; $base++) {
     if (-not $first -and $PauseSeconds -gt 0) { Start-Sleep -Seconds $PauseSeconds }
@@ -239,20 +342,16 @@ for ($base = 1; $base -le $BaselineRounds; $base++) {
     $null = New-Item -ItemType Directory -Path $folder -Force
     $csv = Join-Path $folder 'presentmon.csv'
     Write-Host ("Baseline {0}: PresentMon alone, {1} s ..." -f $base, $Seconds) -ForegroundColor Cyan
-    $arguments = Get-PCDoctorPresentMonArguments -OutputFile $csv -Seconds $Seconds -Process $Process
-    $entry = [ordered]@{
-        round = $base; collector = 'baseline'; seconds = $Seconds; sensors = $null; samples = $null
-        collector_cpu_pct = $null; collector_peak_mb = $null; presentmon_cpu_pct = $null
-        total_cpu_pct = $null; frames = $null; avg_fps = $null; low_1_fps = $null; note = ''
-    }
-    try {
-        $pm = Start-Process -FilePath $presentMon.FullName -ArgumentList $arguments -WorkingDirectory $presentMon.DirectoryName -PassThru -NoNewWindow -ErrorAction Stop
-        $null = $pm.Handle  # keep a handle, so its CPU time can be read after it exits
-        $pm.WaitForExit()
-        $cpu = $pm.TotalProcessorTime.TotalSeconds
-        $entry.presentmon_cpu_pct = [Math]::Round(100.0 * $cpu / $Seconds / $logical, 2)
+    # The module's arguments are already quoted for Start-Process.
+    $arguments = (Get-PCDoctorPresentMonArguments -OutputFile $csv -Seconds $Seconds -Process $Process) -join ' '
+    $entry = New-Entry $base 'baseline'
+    $entry.seconds = $Seconds
+    $pm = Invoke-Measured -FilePath $presentMon.FullName -ArgumentString $arguments -TimeoutSeconds ($Seconds + 30)
+    if ($null -ne $pm.cpu_seconds) {
+        $entry.presentmon_cpu_pct = [Math]::Round(100.0 * $pm.cpu_seconds / $Seconds / $logical, 2)
         $entry.total_cpu_pct = $entry.presentmon_cpu_pct
-    } catch { $entry.note = "PresentMon did not run: $($_.Exception.Message)" }
+    }
+    if ($pm.note) { $entry.note = "PresentMon $($pm.note)" }
     $frames = Get-FrameStats $csv
     if ($frames) {
         $entry.frames = $frames.frames; $entry.avg_fps = $frames.avg_fps; $entry.low_1_fps = $frames.low_1
@@ -272,18 +371,24 @@ for ($round = 1; $round -le $Rounds; $round++) {
         $folder = Join-Path $OutDir ('{0}-round{1}' -f $collector, $round)
         $null = New-Item -ItemType Directory -Path $folder -Force
         Write-Host ("Round {0}: {1} collector, {2} s ..." -f $round, $collector, $Seconds) -ForegroundColor Cyan
+        # Started from this window, so elevated when this window is. The
+        # PowerShell collector filters PresentMon's CSV after the capture, so
+        # it gets 5 minutes beyond the capture before it is stopped.
         if ($collector -eq 'powershell') {
-            & $powershell -NoProfile -ExecutionPolicy Bypass -File $collectScript -Mode Capture -Seconds $Seconds `
-                -Process $Process -NonInteractive -StartDelay 0 -NoTemperatureDriver -NoZip `
-                -OutputDir $folder -Label "overhead round $round" | Out-Host
+            $arguments = Join-Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $collectScript,
+                '-Mode', 'Capture', '-Seconds', [string]$Seconds, '-Process', $Process, '-NonInteractive',
+                '-StartDelay', '0', '-NoTemperatureDriver', '-NoZip', '-OutputDir', $folder, '-Label', "overhead round $round")
+            $measured = Invoke-Measured -FilePath $powershell -ArgumentString $arguments -TimeoutSeconds ($Seconds + 300)
         } else {
-            & $RustExe --process $Process --seconds $Seconds --start-presentmon $presentMon.FullName `
-                --no-zip --output-dir $folder --label "overhead round $round" | Out-Host
+            $arguments = Join-Arguments @('--process', $Process, '--seconds', [string]$Seconds,
+                '--start-presentmon', $presentMon.FullName, '--no-zip', '--output-dir', $folder, '--label', "overhead round $round")
+            $measured = Invoke-Measured -FilePath $RustExe -ArgumentString $arguments -TimeoutSeconds ($Seconds + 300)
         }
-        $result = Read-Run -Folder $folder -Collector $collector -Round $round
+        $result = Read-Run -Folder $folder -Collector $collector -Round $round -Measured $measured
         $results.Add($result)
-        Write-Host ('  collector {0}% of the CPU, PresentMon {1}%, {2} FPS average, {3} 1% low {4}' -f `
-                $result.collector_cpu_pct, $result.presentmon_cpu_pct, $result.avg_fps, $result.low_1_fps, $result.note)
+        Write-Host ('  collector {0} s CPU in {1} s, peak {2} MB (in the capture window: {3}%), PresentMon {4}%, {5} FPS average, {6} 1% low {7}' -f `
+                $result.collector_cpu_s, $result.collector_run_s, $result.collector_peak_mb, $result.window_cpu_pct,
+                $result.presentmon_cpu_pct, $result.avg_fps, $result.low_1_fps, $result.note)
     }
 }
 
@@ -301,17 +406,19 @@ if ($sources.Count -gt 1) {
     $lines.Add('- **Not like for like:** the collectors read different sensor sources (the PowerShell collector also runs nvidia-smi without LibreHardwareMonitor). Run again with LibreHardwareMonitor running for a fair comparison.')
 }
 $lines.Add('')
-$lines.Add('CPU figures are % of the whole CPU over the capture (capture.overhead). FPS over all of the game''s frames in presentmon.csv.')
+$lines.Add("Collector CPU time and peak memory: the collector process measured from outside, start to exit, including the work it does after the capture (the PowerShell collector filters PresentMon's CSV then). Run time: start to exit, for a $Seconds s capture. In-window CPU: what the collector wrote itself (capture.overhead), % of the whole CPU over the capture window only, which leaves that later work out. PresentMon CPU: % of the whole CPU over the capture. FPS over all of the game's frames in presentmon.csv.")
 $lines.Add('')
-$lines.Add('| Collector | Collector CPU | Collector peak memory | PresentMon CPU | Average FPS | 1% low FPS |')
-$lines.Add('|---|---|---|---|---|---|')
+$lines.Add('| Collector | Collector CPU time (whole process) | Collector peak memory (whole process) | Collector run time | In-window CPU (manifest, secondary) | PresentMon CPU | Average FPS | 1% low FPS |')
+$lines.Add('|---|---|---|---|---|---|---|---|')
 foreach ($collector in @('baseline', 'powershell', 'rust')) {
     $runs = @($results | Where-Object { $_.collector -eq $collector })
     if ($runs.Count -eq 0) { continue }
     $name = if ($collector -eq 'baseline') { 'none: PresentMon alone' } else { $collector }
-    $lines.Add(('| {0} ({1} runs) | {2} | {3} | {4} | {5} | {6} |' -f $name, $runs.Count,
-            (Format-Spread ($runs | ForEach-Object { $_.collector_cpu_pct }) '%'),
+    $lines.Add(('| {0} ({1} runs) | {2} | {3} | {4} | {5} | {6} | {7} | {8} |' -f $name, $runs.Count,
+            (Format-Spread ($runs | ForEach-Object { $_.collector_cpu_s }) ' s'),
             (Format-Spread ($runs | ForEach-Object { $_.collector_peak_mb }) ' MB'),
+            (Format-Spread ($runs | ForEach-Object { $_.collector_run_s }) ' s'),
+            (Format-Spread ($runs | ForEach-Object { $_.window_cpu_pct }) '%'),
             (Format-Spread ($runs | ForEach-Object { $_.presentmon_cpu_pct }) '%'),
             (Format-Spread ($runs | ForEach-Object { $_.avg_fps }) ''),
             (Format-Spread ($runs | ForEach-Object { $_.low_1_fps }) '')))
