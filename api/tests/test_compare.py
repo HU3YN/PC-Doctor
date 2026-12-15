@@ -92,3 +92,18 @@ def test_the_comparison_is_master_only(client, guest):
     run = upload(client, speed=1.0)
     assert guest.get(f"/api/runs/{run['id']}/compare").status_code == 401
     assert client.get("/api/runs/nope/compare").status_code == 404
+
+
+def test_a_run_without_a_capture_says_why_instead_of_failing(client):
+    # Review 2026-12-15: frame_stats is null for a quick check, and the
+    # answer was built with .get("frame_stats", {}), which gave a 500.
+    from pcdoctor_analysis import synth
+
+    sample = synth.build("whea_bluescreens")
+    run = client.post(
+        "/api/runs", files={"file": ("q.zip", sample.zip_bytes(), "application/zip")}
+    ).json()["run"]
+    response = client.get(f"/api/runs/{run['id']}/compare")
+    assert response.status_code == 200
+    assert response.json()["groups"] == []
+    assert "no game capture" in response.json()["reason"]

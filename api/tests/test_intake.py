@@ -426,3 +426,28 @@ def test_an_image_over_the_pixel_limit_is_refused_and_nothing_global_changes(mon
         photo.open_photo(buffer.getvalue())
     # Pillow's own process-wide limit is left as it was.
     assert before == Image.MAX_IMAGE_PIXELS
+
+
+# A 116-byte WebP whose EXIF block has a damaged TIFF header (found by the
+# review of 2026-12-15 with a mutation fuzzer).
+DAMAGED_EXIF_WEBP = bytes.fromhex(
+    "524946466c00000057454250565038580a000000080000003f00002f0000565038202c00"
+    "00005003009d012a400030003e6d369849242322a122a800800d8969000013f18e1f0845"
+    "8000fefb9cc000000000455849461a0000004d4d992a00b8000800010112000300000001"
+    "0006000000000000"
+)
+
+
+def test_a_photo_with_damaged_exif_is_a_clear_error_not_a_500(client):
+    pytest.importorskip("PIL")
+    with pytest.raises(photo.PhotoError):
+        photo.to_jpeg(DAMAGED_EXIF_WEBP)
+    token = client.post("/api/photo-links", json={"label": "x"}).json()["token"]
+    from fastapi.testclient import TestClient
+
+    with TestClient(client.app, raise_server_exceptions=False) as stranger:
+        response = stranger.post(
+            f"/api/photo-links/{token}/photos",
+            files={"file": ("a.webp", DAMAGED_EXIF_WEBP, "image/webp")},
+        )
+    assert response.status_code == 400, response.text

@@ -148,6 +148,18 @@ class FakeRedis:
     def zrem(self, key, member):  # noqa: ANN001
         self.data.get(key, {}).pop(member, None)
 
+    def zrange(self, key, start, stop):  # noqa: ANN001
+        items = sorted(self.data.get(key, {}).items(), key=lambda kv: kv[1])
+        stop = len(items) + stop if stop < 0 else stop
+        if stop < 0:
+            return []  # as Redis: an end before the start is an empty range
+        return [k.encode() for k, _ in items][start : stop + 1]
+
+    def zremrangebyscore(self, key, low, high):  # noqa: ANN001
+        bucket = self.data.get(key, {})
+        for member in [m for m, score in bucket.items() if score <= high]:
+            del bucket[member]
+
     def rpush(self, key, *values):  # noqa: ANN001
         self.data.setdefault(key, []).extend(v.encode() for v in values)
 
@@ -225,3 +237,23 @@ def test_the_limiter_forgets_callers_once_their_window_has_passed(monkeypatch):
     clock[0] += 61
     assert limiter.allow("someone-new")
     assert list(limiter._events) == ["someone-new"]
+
+
+def test_the_redis_store_keeps_at_most_max_sessions_and_forgets_expired_ones(monkeypatch):
+    # Review 2026-12-15: RedisStore had no cap and its index only grew.
+    fake = FakeRedis()
+    store = live.RedisStore(fake)
+    monkeypatch.setattr(live, "MAX_SESSIONS", 3)
+    clock = [1000.0]
+    monkeypatch.setattr(live.time, "time", lambda: clock[0])
+    made = []
+    for _ in range(5):
+        clock[0] += 1
+        made.append(store.create("x"))
+    ids = [session.id for session, _ in made]
+    assert [s.id for s in store.list()] == ids[:1:-1]  # the newest three
+    assert not store.knows(made[0][1])  # the oldest token stops working
+    assert store.knows(made[-1][1])
+    clock[0] += live.SESSION_HOURS * 3600 + 10
+    store.create("later")
+    assert len(fake.data[store._key("index")]) == 1  # expired entries are gone

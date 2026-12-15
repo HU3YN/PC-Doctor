@@ -114,7 +114,8 @@ def compare(db: Session, run: Run) -> dict[str, Any]:
     answer: dict[str, Any] = {
         "gpu": run.gpu,
         "cpu": run.cpu,
-        "application": (run.result or {}).get("frame_stats", {}).get("application"),
+        # frame_stats is stored as null for a run without a capture.
+        "application": ((run.result or {}).get("frame_stats") or {}).get("application"),
         "minimum": MIN_PEERS,
         "groups": [],
     }

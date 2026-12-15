@@ -146,8 +146,30 @@ def handle(redis_client: Any, raw: bytes | str, settings: Settings) -> dict[str,
     metrics.JOBS.labels(state["status"]).inc()
     job_id = str(job.get("id") or "")
     if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", job_id):
-        redis_client.set(JOB_PREFIX + job_id, json.dumps(state), ex=JOB_TTL_SECONDS)
+        save_state(redis_client, JOB_PREFIX + job_id, json.dumps(state))
     return state
+
+
+def save_state(redis_client: Any, key: str, value: str, tries: int = 5) -> bool:
+    """Store a finished job's state for the status poll. The run is already
+    saved; a short Redis drop must not stop the worker or lose the state
+    (review 2026-12-15: it did both), so this retries for a few seconds."""
+    import redis
+
+    for attempt in range(tries):
+        try:
+            redis_client.set(key, value, ex=JOB_TTL_SECONDS)
+            return True
+        except redis.RedisError as error:
+            if attempt == tries - 1:
+                print(
+                    f"worker: could not store the job state ({error.__class__.__name__}); "
+                    "the run itself is saved",
+                    flush=True,
+                )
+                return False
+            time.sleep(0.5 * (attempt + 1))
+    return False
 
 
 def main() -> None:

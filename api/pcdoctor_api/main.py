@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from . import __version__, logs, metrics
+from .bodylimit import BodyLimit
 from .config import Settings, get_settings
 from .db import get_db, migrate
 from .routers import assist, auth, inbox, intake, live, oauth, reference, runs, worklog
@@ -129,6 +130,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     app.middleware("http")(metrics.record_request)
     app.middleware("http")(security_headers)
+    # Added last, so it runs first: a body over the limit is refused before
+    # anything reads it.
+    app.add_middleware(BodyLimit)
     app.include_router(metrics.router)
     app.include_router(reference.router)
     app.include_router(runs.router)

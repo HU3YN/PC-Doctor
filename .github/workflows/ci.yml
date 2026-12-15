@@ -424,6 +424,18 @@ jobs:
           curl -fsS -b cookies.txt -X POST http://localhost:8080/api/worklog/similar -H 'Content-Type: application/json' \
             -d '{"codes": ["0x124"]}' | grep -q "Compose smoke test"
           curl -fsS -b cookies.txt http://localhost:8080/api/collector | grep -q '"photo_reading":true'
+      - name: Big bodies only on the upload routes
+        run: |
+          set -euo pipefail
+          # A 6 MB JSON body: refused by nginx (4m outside the upload routes).
+          head -c 6000000 /dev/zero | tr '\0' ' ' > big.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+            --data-binary @big.json http://localhost:8080/api/worklog/import)" = "413"
+          # A 6 MB file to the run upload passes nginx and reaches the API,
+          # which answers that it is not a run (400), not 413.
+          head -c 6000000 /dev/urandom > big.zip
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b cookies.txt -F file=@big.zip \
+            http://localhost:8080/api/runs)" = "400"
       - name: Data and the sign-in survive a restart
         run: |
           docker compose restart

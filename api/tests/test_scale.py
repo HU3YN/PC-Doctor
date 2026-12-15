@@ -228,3 +228,31 @@ def test_the_same_file_stored_by_another_process_meanwhile_is_a_duplicate(
     assert raced and second.created is False
     assert session.query(Run).count() == 1
     assert len(list(get_settings().runs_dir.iterdir())) == 1
+
+
+def test_a_short_redis_drop_does_not_lose_the_job_state(client, monkeypatch):
+    # Review 2026-12-15: a Redis error while storing the state escaped
+    # handle() and stopped the worker; the state was lost.
+    import redis
+
+    from pcdoctor_api import worker
+
+    monkeypatch.setattr(worker.time, "sleep", lambda _s: None)
+
+    class Flaky:
+        def __init__(self, failures):
+            self.failures, self.saved = failures, {}
+
+        def set(self, key, value, ex=None):
+            if self.failures:
+                self.failures -= 1
+                raise redis.ConnectionError("gone for a moment")
+            self.saved[key] = value
+
+    flaky = Flaky(2)
+    state = handle(flaky, json.dumps(queue_job()), get_settings())
+    assert state["status"] == "done"
+    assert json.loads(next(iter(flaky.saved.values())))["status"] == "done"
+    down = Flaky(99)
+    assert handle(down, json.dumps(queue_job()), get_settings())["status"] == "done"
+    assert down.saved == {}

@@ -233,6 +233,13 @@ class RedisStore:
         pipe.set(self._key("token", auth.token_hash(token)), session.id, ex=ttl)
         pipe.zadd(self._key("index"), {session.id: now})
         pipe.execute()
+        # As in MemoryStore: forget expired entries (the index has no expiry
+        # of its own) and drop the oldest sessions beyond MAX_SESSIONS, which
+        # also stops their tokens (review 2026-12-15).
+        index = self._key("index")
+        self.redis.zremrangebyscore(index, "-inf", now - ttl)
+        for raw_id in self.redis.zrange(index, 0, -(MAX_SESSIONS + 1)):
+            self.delete(raw_id.decode() if isinstance(raw_id, bytes) else raw_id)
         return session, token
 
     def _ttl(self, session_id: str) -> int:

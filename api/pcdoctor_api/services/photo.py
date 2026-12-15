@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import os
 import shutil
+import struct
 import time
 from pathlib import Path
 
@@ -71,7 +72,7 @@ def open_photo(data: bytes):
     images too large to decode safely instead of only warning about them."""
     import warnings
 
-    from PIL import Image, UnidentifiedImageError
+    from PIL import Image, ImageOps, UnidentifiedImageError
 
     try:
         with warnings.catch_warnings():
@@ -85,10 +86,20 @@ def open_photo(data: bytes):
             if width * height > MAX_PIXELS:
                 raise PhotoError("That photo is too large. Use one under 40 megapixels.")
             image.load()
+            # Phones store the rotation separately. Pillow reads that EXIF
+            # block only now, and a damaged one raises SyntaxError and others
+            # (review 2026-12-15: a 500 for a photo-link sender), so it is
+            # read inside this try as well.
+            image = ImageOps.exif_transpose(image)
     except (
         UnidentifiedImageError,
         OSError,
         ValueError,
+        SyntaxError,
+        struct.error,
+        KeyError,
+        IndexError,
+        TypeError,
         Image.DecompressionBombError,
         Image.DecompressionBombWarning,
     ):
@@ -105,11 +116,8 @@ def read_text(data: bytes) -> str:
     the most letters and digits wins.
     """
     pytesseract, Image = _engine()
-    from PIL import ImageOps
 
-    image = open_photo(data)
-
-    image = ImageOps.exif_transpose(image)  # phones store rotation separately
+    image = open_photo(data)  # already turned upright
     image = image.convert("L")
     if max(image.size) > MAX_SIDE:
         image.thumbnail((MAX_SIDE, MAX_SIDE))
@@ -222,11 +230,11 @@ def to_jpeg(data: bytes) -> bytes:
     position and phone model that cameras hide inside the file.
     """
     try:
-        from PIL import ImageOps
+        import PIL  # noqa: F401 - only checks that Pillow is installed
     except ImportError as error:
         raise OcrUnavailable("Photo support is not installed on this server.") from error
-    image = open_photo(data)
-    image = ImageOps.exif_transpose(image).convert("RGB")
+    image = open_photo(data)  # already turned upright
+    image = image.convert("RGB")
     if max(image.size) > MAX_SIDE:
         image.thumbnail((MAX_SIDE, MAX_SIDE))
     out = io.BytesIO()
