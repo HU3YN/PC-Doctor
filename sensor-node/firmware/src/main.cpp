@@ -8,7 +8,8 @@
  *
  * Rules this file follows:
  *   - Nothing waits forever. I2C has a timeout, Wi-Fi is never waited for,
- *     and the longest pause in the loop is the 20 ms the sensor needs.
+ *     and the longest pause in the loop is the 20 ms the sensor needs. If
+ *     something hangs anyway, the task watchdog restarts the chip.
  *   - Sampling does not depend on Wi-Fi. The sequence number counts samples
  *     taken, so anything lost while Wi-Fi was down shows up at the receiver
  *     as a gap - an honest loss figure.
@@ -19,6 +20,8 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <Wire.h>
+#include <esp_task_wdt.h>
+#include <sdkconfig.h>
 
 #include "config.h"
 #include "pcd_protocol.h"
@@ -39,6 +42,8 @@ static uint8_t g_sht31_addr = PCD_SHT31_ADDR_DEFAULT;
 static uint32_t g_node_id = 0;
 static uint32_t g_seq = 0;
 static uint32_t g_next_sample_ms = 0;
+
+static bool g_wdt_on = false;
 
 static bool g_wifi_was_connected = false;
 static uint32_t g_wifi_last_attempt_ms = 0;
@@ -141,11 +146,20 @@ static void wifi_start(uint32_t now_ms)
     WiFi.begin(PCD_WIFI_SSID, PCD_WIFI_PASSWORD); /* returns at once */
 }
 
+/* True when the last connection attempt has ended without a connection, as
+ * opposed to one that is still going (association and DHCP). */
+static bool wifi_attempt_over(wl_status_t status)
+{
+    return status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL ||
+           status == WL_DISCONNECTED || status == WL_CONNECTION_LOST;
+}
+
 /* Called every loop. Reports changes and restarts a connection attempt that
  * has gone nowhere. Never waits. */
 static void wifi_maintain(uint32_t now_ms)
 {
-    bool connected = (WiFi.status() == WL_CONNECTED);
+    wl_status_t status = WiFi.status();
+    bool connected = (status == WL_CONNECTED);
 
     if (connected && !g_wifi_was_connected) {
         Serial.printf("Wi-Fi connected, address %s, signal %d dBm\n",
@@ -156,11 +170,17 @@ static void wifi_maintain(uint32_t now_ms)
     }
     g_wifi_was_connected = connected;
 
-    /* The ESP32 core reconnects by itself most of the time, but it can get
-     * stuck. Starting over every few seconds is the backstop. Unsigned
+    /* The ESP32 core reconnects by itself most of the time (setAutoReconnect),
+     * but it can get stuck. Starting over is the backstop: after 30 s once the
+     * attempt has failed, and only after much longer while it still looks to
+     * be in progress, so a slow association plus DHCP is not cut off. Unsigned
      * subtraction keeps this right when millis() wraps after 49 days. */
-    if (!connected && (uint32_t)(now_ms - g_wifi_last_attempt_ms) >= PCD_WIFI_RETRY_INTERVAL_MS) {
-        Serial.println("Wi-Fi: trying to connect again");
+    uint32_t since_attempt_ms = now_ms - g_wifi_last_attempt_ms;
+    bool failed_long_enough =
+        wifi_attempt_over(status) && since_attempt_ms >= PCD_WIFI_RETRY_INTERVAL_MS;
+    bool stuck = since_attempt_ms >= PCD_WIFI_STUCK_INTERVAL_MS;
+    if (!connected && (failed_long_enough || stuck)) {
+        Serial.printf("Wi-Fi: trying to connect again (status %d)\n", (int)status);
         WiFi.disconnect();
         wifi_start(now_ms);
     }
@@ -225,6 +245,42 @@ static void take_sample(uint32_t now_ms)
     Serial.printf(" udp=%s\n", net);
 }
 
+/* ---- Watchdog ------------------------------------------------------------ */
+
+/*
+ * Puts the loop task (the one that runs setup() and loop()) on the ESP-IDF
+ * task watchdog, set to restart the chip when it fires. Arduino's
+ * enableLoopWDT() does the subscribing too, but leaves the timeout and
+ * whether a timeout restarts the chip or only prints a warning to the core's
+ * build settings; this sets both. Uses the IDF 5 config-struct API.
+ */
+static void loop_watchdog_start()
+{
+    esp_task_wdt_config_t wdt = {};
+    wdt.timeout_ms = PCD_LOOP_WDT_TIMEOUT_MS;
+    wdt.trigger_panic = true; /* restart, do not just log */
+    /* Keep watching the idle tasks the core already watched. */
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
+    wdt.idle_core_mask |= 1u << 0;
+#endif
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
+    wdt.idle_core_mask |= 1u << 1;
+#endif
+    esp_err_t err = esp_task_wdt_reconfigure(&wdt);
+    if (err == ESP_ERR_INVALID_STATE) { /* the watchdog was not running yet */
+        err = esp_task_wdt_init(&wdt);
+    }
+    if (err == ESP_OK) {
+        err = esp_task_wdt_add(NULL); /* NULL = the calling task */
+    }
+    g_wdt_on = (err == ESP_OK);
+    if (g_wdt_on) {
+        Serial.printf("Watchdog on, %lu ms\n", (unsigned long)PCD_LOOP_WDT_TIMEOUT_MS);
+    } else {
+        Serial.printf("Watchdog could not be started (error %d)\n", (int)err);
+    }
+}
+
 /* ---- Arduino entry points ------------------------------------------------ */
 
 void setup()
@@ -258,6 +314,7 @@ void setup()
                   PCD_RECEIVER_IP, (unsigned)PCD_RECEIVER_PORT,
                   (unsigned long)PCD_SAMPLE_INTERVAL_MS);
 
+    loop_watchdog_start(); /* last, so the I2C scan above cannot trip it */
     g_next_sample_ms = millis();
 }
 
@@ -265,6 +322,9 @@ void loop()
 {
     uint32_t now_ms = millis();
 
+    if (g_wdt_on) {
+        esp_task_wdt_reset(); /* "still running" */
+    }
     wifi_maintain(now_ms);
 
     /* Signed difference so the comparison survives millis() wrapping. */
