@@ -293,3 +293,153 @@ def test_webhook_gets_the_headline_and_nothing_private(client, guest, monkeypatc
     monkeypatch.setenv("PCDOCTOR_NOTIFY_WEBHOOK_URL", "http://169.254.169.254/latest")
     get_settings.cache_clear()
     assert notify.new_guest_run(get_settings(), session.scalar(select(Run))) is False
+
+
+# --- Review 2026-12-15 -------------------------------------------------------
+
+
+def start_flow(visitor: TestClient, fake: FakeProvider, name: str = "discord", **kw) -> str:
+    """Start a flow and return the state the provider would send back."""
+    started = visitor.get(f"/api/auth/oauth/{name}/start", follow_redirects=False, **kw)
+    assert started.status_code == 303, started.text
+    query = parse_qs(urlparse(started.headers["location"]).query)
+    fake.challenge = query["code_challenge"][0]
+    return query["state"][0]
+
+
+def finish_flow(visitor: TestClient, state: str, name: str = "discord") -> httpx.Response:
+    return visitor.get(
+        f"/api/auth/oauth/{name}/callback?code=the-code&state={state}", follow_redirects=False
+    )
+
+
+def signed_in_master(client) -> TestClient:
+    master = browser(client)
+    master.cookies.update(dict(client.cookies))
+    return master
+
+
+def test_another_site_cannot_start_a_link(client, provider):
+    """A GET that changes the account: a provider that skips its consent screen
+    would link the person's identity with no click of theirs."""
+    master = signed_in_master(client)
+    for site in ("cross-site", "same-site"):
+        refused = master.get(
+            "/api/auth/oauth/discord/start?intent=link",
+            headers={"sec-fetch-site": site},
+            follow_redirects=False,
+        )
+        assert refused.status_code == 403
+        assert "set-cookie" not in refused.headers
+    # The dashboard's own button, an address typed by hand, an old browser: allowed.
+    for headers in ({"sec-fetch-site": "same-origin"}, {"sec-fetch-site": "none"}, {}):
+        started = master.get(
+            "/api/auth/oauth/discord/start?intent=link", headers=headers, follow_redirects=False
+        )
+        assert started.status_code == 303
+    # Signing in (not linking) changes nothing on an account, so any site may link to it.
+    assert (
+        browser(client)
+        .get(
+            "/api/auth/oauth/discord/start",
+            headers={"sec-fetch-site": "cross-site"},
+            follow_redirects=False,
+        )
+        .status_code
+        == 303
+    )
+
+
+def test_a_link_finishes_only_for_the_account_that_started_it(client, provider, member, session):
+    master = signed_in_master(client)
+    state = start_flow(master, provider, params={"intent": "link"})
+    # Before the provider sent the browser back, it was signed in as someone
+    # else (a shared PC). The identity must not land on that other account.
+    master.cookies.set("pcdoctor_session", member.cookies.get("pcdoctor_session"))
+    provider.subject = "masters-own-discord"
+    finished = finish_flow(master, state)
+    assert finished.headers["location"].endswith("problem=expired")
+    owners = {i.subject: i.account.role for i in session.scalars(select(Identity))}
+    assert owners == {"person-1": "member"}
+    # Signed out altogether: refused before the code is even used.
+    requests_before = len(provider.token_requests)
+    state = start_flow(master, provider, params={"intent": "link"})
+    master.cookies.delete("pcdoctor_session")
+    assert finish_flow(master, state).headers["location"].endswith("problem=expired")
+    assert len(provider.token_requests) == requests_before
+
+
+def test_a_flow_started_with_one_provider_is_refused_at_another(client, provider, monkeypatch):
+    monkeypatch.setenv("PCDOCTOR_GOOGLE_CLIENT_ID", "google-id")
+    monkeypatch.setenv("PCDOCTOR_GOOGLE_CLIENT_SECRET", "google-secret")
+    get_settings.cache_clear()
+    visitor = browser(client)
+    state = start_flow(visitor, provider, "google")
+    assert finish_flow(visitor, state, "discord").headers["location"].endswith("problem=expired")
+    assert provider.token_requests == []
+
+
+def test_an_old_or_oversized_flow_is_refused(client, provider):
+    visitor = browser(client)
+    state = start_flow(visitor, provider)
+    huge = visitor.get(
+        f"/api/auth/oauth/discord/callback?code={'a' * 5000}&state={state}",
+        follow_redirects=False,
+    )
+    assert huge.headers["location"].endswith("problem=expired")
+    # A cookie of the earlier format (state.verifier.intent) is not accepted.
+    old = browser(client)
+    old.cookies.set("pcdoctor_oauth", "the-state.the-verifier.login")
+    assert finish_flow(old, "the-state").headers["location"].endswith("problem=expired")
+    assert provider.token_requests == []
+
+
+@pytest.mark.parametrize("answer", [["not", "an", "object"], "text", {"id": True}])
+def test_an_odd_provider_answer_is_a_refusal_not_a_crash(client, provider, monkeypatch, answer):
+    monkeypatch.setenv("PCDOCTOR_OAUTH_SIGNUP", "true")
+    get_settings.cache_clear()
+    real = provider.handler
+
+    def odd(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/token"):
+            return real(request)
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr(provider, "handler", odd)
+    monkeypatch.setattr(
+        oauth, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(odd))
+    )
+    assert sign_in(browser(client), provider).headers["location"].endswith("problem=provider")
+
+    def odd_token(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr(
+        oauth, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(odd_token))
+    )
+    assert sign_in(browser(client), provider).headers["location"].endswith("problem=provider")
+
+
+def test_two_sign_ups_at_once_end_in_one_account(client, provider, monkeypatch, session):
+    """The second callback for a new person finds the identity the first one
+    made (the unique constraint), instead of answering 500."""
+    from pcdoctor_api.routers import oauth as oauth_router
+
+    monkeypatch.setenv("PCDOCTOR_OAUTH_SIGNUP", "true")
+    get_settings.cache_clear()
+    first = browser(client)
+    sign_in(first, provider)
+    username = first.get("/api/auth/status").json()["username"]
+
+    real_find = oauth_router.find_identity
+    calls = []
+
+    def missed_once(db, name, subject):  # noqa: ANN001
+        calls.append(subject)
+        return None if len(calls) == 1 else real_find(db, name, subject)
+
+    monkeypatch.setattr(oauth_router, "find_identity", missed_once)
+    second = browser(client)
+    assert sign_in(second, provider).headers["location"] == "https://pcdoctor.test/"
+    assert second.get("/api/auth/status").json()["username"] == username
+    assert len(list(session.scalars(select(Account)))) == 2

@@ -9,6 +9,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import Settings, get_settings
@@ -27,6 +28,11 @@ Config = Annotated[Settings, Depends(get_settings)]
 FLOW_COOKIE = "pcdoctor_oauth"
 FLOW_SECONDS = 600
 FLOW_PATH = "/api/auth/oauth"
+# Longer than any real state or code; a longer one is not ours.
+MAX_PARAM_LENGTH = 2048
+# Sec-Fetch-Site values a browser sends for a click on our own page, or for an
+# address typed in by hand. Anything else means another site sent the browser.
+_OWN_SITE = ("same-origin", "none")
 
 
 def back(settings: Settings, problem: str = "") -> RedirectResponse:
@@ -59,15 +65,27 @@ def start(
         provider = oauth_service.get_provider(settings, name)
     except oauth_service.OAuthError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
-    if intent == "link" and account is None:
-        raise HTTPException(status_code=401, detail="Sign in first, then link.")
+    if intent == "link":
+        if account is None:
+            raise HTTPException(status_code=401, detail="Sign in first, then link.")
+        # Linking changes the account, and this is a GET: another site could
+        # send a signed-in browser here, and a provider that skips its consent
+        # screen for a returning person (Google does) would link their identity
+        # without a click. Browsers say where a navigation came from; only our
+        # own page may start a link. (Review 2026-12-15.)
+        fetch_site = request.headers.get("sec-fetch-site")
+        if fetch_site is not None and fetch_site not in _OWN_SITE:
+            raise HTTPException(status_code=403, detail="Start linking from the dashboard.")
     state, verifier = secrets.token_urlsafe(24), oauth_service.new_verifier()
     response = RedirectResponse(
         oauth_service.authorize_url(settings, provider, state, verifier), status_code=303
     )
+    # The flow is tied to this provider and, for a link, to the account that
+    # started it: the callback checks both.
+    started_by = str(account.id) if intent == "link" and account is not None else ""
     response.set_cookie(
         FLOW_COOKIE,
-        f"{state}.{verifier}.{intent}",
+        f"{state}.{verifier}.{intent}.{provider.name}.{started_by}",
         max_age=FLOW_SECONDS,
         httponly=True,
         samesite="lax",  # must survive the provider sending the browser back
@@ -90,6 +108,12 @@ def member_for(db: Session, provider: str, subject: str) -> Account:
     return account
 
 
+def find_identity(db: Session, provider: str, subject: str) -> Identity | None:
+    return db.scalar(
+        select(Identity).where(Identity.provider == provider, Identity.subject == subject)
+    )
+
+
 @router.get("/auth/oauth/{name}/callback")
 def callback(
     name: str,
@@ -105,33 +129,50 @@ def callback(
     except oauth_service.OAuthError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
     parts = request.cookies.get(FLOW_COOKIE, "").split(".")
-    if len(parts) != 3 or not code or not state:
+    if len(parts) != 5 or not code or not state:
         return back(settings, "expired")
-    expected_state, verifier, intent = parts
+    if len(code) > MAX_PARAM_LENGTH or len(state) > MAX_PARAM_LENGTH:
+        return back(settings, "expired")
+    expected_state, verifier, intent, started_with, started_by = parts
     if not hmac.compare_digest(state.encode(), expected_state.encode()):
         return back(settings, "expired")  # not the sign-in this browser started
+    if started_with != provider.name or intent not in ("login", "link"):
+        return back(settings, "expired")  # started with another provider
+    if intent == "link" and (account is None or str(account.id) != started_by):
+        # Signed out, or now signed in as someone else, since the link began.
+        return back(settings, "expired")
     try:
         subject = oauth_service.fetch_subject(settings, provider, code, verifier)
     except oauth_service.OAuthError:
         return back(settings, "provider")
 
-    identity = db.scalar(
-        select(Identity).where(Identity.provider == provider.name, Identity.subject == subject)
-    )
+    identity = find_identity(db, provider.name, subject)
     if intent == "link":
-        if account is None:
-            return back(settings, "expired")
+        assert account is not None
         if identity is not None and identity.account_id != account.id:
             return back(settings, "taken")
         if identity is None:
             db.add(Identity(account_id=account.id, provider=provider.name, subject=subject))
-            db.commit()
+            try:
+                db.commit()
+            except IntegrityError:
+                # The same identity was linked or signed up at the same moment.
+                db.rollback()
+                return back(settings, "taken")
         return back(settings)
 
     if identity is not None:
         target = identity.account
     elif settings.oauth_signup and auth.master_exists(db):
-        target = member_for(db, provider.name, subject)
+        try:
+            target = member_for(db, provider.name, subject)
+        except IntegrityError:
+            # Two callbacks for one new person at once: the other one won.
+            db.rollback()
+            identity = find_identity(db, provider.name, subject)
+            if identity is None:
+                return back(settings, "provider")
+            target = identity.account
     else:
         return back(settings, "not_linked")
     response = back(settings)

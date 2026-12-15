@@ -142,6 +142,13 @@ def http_client() -> httpx.Client:
     return httpx.Client(timeout=10.0, follow_redirects=False)
 
 
+def _field(reply: httpx.Response, name: str) -> object:
+    """One field of a JSON object answer; None for any other answer (a list, a
+    string), which used to raise AttributeError and end as a 500."""
+    body = reply.json()
+    return body.get(name) if isinstance(body, dict) else None
+
+
 def fetch_subject(settings: Settings, provider: Provider, code: str, verifier: str) -> str:
     """Steps 4 and 5: swap the code for a token, then ask whose it is."""
     client_id, client_secret = credentials(settings, provider.name)
@@ -161,16 +168,16 @@ def fetch_subject(settings: Settings, provider: Provider, code: str, verifier: s
             )
             if token_reply.status_code != 200:
                 raise OAuthError(f"{provider.label} did not accept the sign-in. Try again.")
-            token = token_reply.json().get("access_token")
+            token = _field(token_reply, "access_token")
             if not isinstance(token, str) or not token:
                 raise OAuthError(f"{provider.label} did not accept the sign-in. Try again.")
             who = client.get(provider.userinfo_url, headers={"Authorization": f"Bearer {token}"})
             if who.status_code != 200:
                 raise OAuthError(f"{provider.label} did not say who signed in. Try again.")
-            subject = who.json().get(provider.subject_field)
+            subject = _field(who, provider.subject_field)
     except (httpx.HTTPError, ValueError):
         raise OAuthError(f"{provider.label} could not be reached. Try again.") from None
     # The token is not kept: we only needed it for that one question.
-    if not isinstance(subject, (str, int)) or not str(subject).strip():
+    if not isinstance(subject, (str, int)) or isinstance(subject, bool) or not str(subject).strip():
         raise OAuthError(f"{provider.label} did not say who signed in. Try again.")
     return str(subject)[:128]
