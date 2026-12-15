@@ -22,6 +22,11 @@ from pcdoctor_api import logs
         ("/api/runs/0123abcd", "/api/runs/0123abcd"),
         ("/compare?ka=k3Jv9Qp_2xZr-7LmN0aBc&kb=Zz9Qp_2xZr-7LmN0aBcK", "/compare?<keys>"),
         ("/compare", "/compare"),
+        (
+            "/api/auth/oauth/google/callback?code=4/0AbcD&state=xyz",
+            "/api/auth/oauth/google/callback?<code>",
+        ),
+        ("/api/auth/oauth/discord/callback", "/api/auth/oauth/discord/callback"),
     ],
 )
 def test_secrets_in_paths_are_replaced(path, logged):
