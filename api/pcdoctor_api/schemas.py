@@ -113,6 +113,9 @@ class RunDetail(RunSummary):
     work_log: list[WorkLogBrief]  # entries logged from this run
     # Optional facts from the collector's manifest/specs (docs/run-format.md).
     capture_facts: dict[str, Any] = {}
+    # The run has an events_all.json (collector -AllEvents): the page offers
+    # its "Event log" section, read through the .../events routes.
+    has_event_log: bool = False
 
 
 class RunUploaded(BaseModel):

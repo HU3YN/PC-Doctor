@@ -143,6 +143,7 @@ MASTER_ONLY = [
     ("get", "/api/runs"),
     ("get", "/api/runs/abc"),
     ("get", "/api/runs/abc/series"),
+    ("get", "/api/runs/abc/events"),
     ("get", "/api/runs/abc/download"),
     ("get", "/api/runs/abc/compare"),
     ("delete", "/api/runs/abc"),
@@ -188,6 +189,7 @@ SIGNED_IN = [
     ("get", "/api/me/runs"),
     ("get", "/api/me/runs/abc"),
     ("get", "/api/me/runs/abc/series"),
+    ("get", "/api/me/runs/abc/events"),
     ("delete", "/api/me/runs/abc"),
     ("get", "/api/auth/identities"),
     ("delete", "/api/auth/identities/1"),
@@ -214,6 +216,7 @@ def test_every_api_route_is_either_master_only_or_deliberately_public(client):
         ("POST", "/api/runs"),
         ("GET", "/api/shared/{key}"),
         ("GET", "/api/shared/{key}/series"),
+        ("GET", "/api/shared/{key}/events"),  # the guest's own run only
         ("GET", "/api/auth/status"),
         ("POST", "/api/auth/setup"),
         ("POST", "/api/auth/login"),

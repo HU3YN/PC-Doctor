@@ -69,6 +69,26 @@
 .PARAMETER NonInteractive
     Ask nothing and wait for nothing (for scripts and tests).
 
+.PARAMETER AllEvents
+    Also put events_all.json in the run: every Critical, Error and Warning
+    event from the System, Application and Setup logs in the event window
+    (at most 2,000, newest first), each message scrubbed of paths and names.
+    Off unless asked for; it is uploaded with the run (docs/privacy.md).
+
+.PARAMETER ExportEventLogs
+    Also save the System, Application and Setup event logs as .evtx files
+    (for Event Viewer) in a new PCDoctor-eventlogs-... folder next to the
+    run. They hold user names and program paths, so they stay on this PC:
+    never in the zip, never uploaded. The Security log is not saved.
+
+.PARAMETER WholeEventLogs
+    With -ExportEventLogs or -EventLogsOnly: save the whole logs instead of
+    the last -EventDays days.
+
+.PARAMETER EventLogsOnly
+    Only save the .evtx event logs (as -ExportEventLogs) and make no run.
+    The PC Doctor window's "Save event logs" button uses this.
+
 .EXAMPLE
     .\Collect-PCDoctor.ps1
     Asks which mode, then runs it.
@@ -96,7 +116,11 @@ param(
     [switch]$InstallTemperatureDriver,
     [switch]$NoTemperatureDriver,
     [switch]$NoZip,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [switch]$AllEvents,
+    [switch]$ExportEventLogs,
+    [switch]$WholeEventLogs,
+    [switch]$EventLogsOnly
 )
 
 $ErrorActionPreference = 'Continue'
@@ -182,6 +206,20 @@ if (-not $isAdmin) {
     Add-Warning 'Not running as administrator: disk wear and temperature counters and frame times may be unavailable. Start PCDoctor.cmd instead to be asked for administrator rights.'
 }
 
+# ---- only the full event logs (-EventLogsOnly) ---------------------------
+# Saved next to the runs, kept on this PC; no run, nothing uploaded.
+if ($EventLogsOnly) {
+    $eventLogRoot = $OutputDir
+    if (-not $eventLogRoot) { $eventLogRoot = Join-Path $scriptDir 'runs' }
+    $eventLogRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($eventLogRoot)
+    $eventLogFolder = Save-PCDoctorEventLogs -OutputDir $eventLogRoot -Days $EventDays -WholeLog:$WholeEventLogs -Open:$interactive
+    Write-Host ''
+    $env:PATH = $userPath
+    $env:PSModulePath = $userModulePath
+    if ($eventLogFolder) { exit 0 }
+    exit 1
+}
+
 # ---- what to do ---------------------------------------------------------
 if (-not $Mode) {
     if ($interactive) {
@@ -237,6 +275,15 @@ Write-Step "Reading hardware events from the last $EventDays days ..."
 $eventDocument = Get-PCDoctorEvents -Days $EventDays
 Write-PCDoctorJson -Object $eventDocument -Path (Join-Path $runDir 'events.json')
 foreach ($problem in @($eventDocument.errors)) { $log.Add("Event log: $problem") }
+
+# Every error and warning, only when asked for (-AllEvents): events_all.json.
+if ($AllEvents) {
+    Write-Step "Reading every error and warning from the System, Application and Setup logs ..."
+    $allEventsDocument = Get-PCDoctorAllEvents -Days $EventDays
+    Write-PCDoctorCompactJson -Object $allEventsDocument -Path (Join-Path $runDir 'events_all.json')
+    foreach ($problem in @($allEventsDocument.errors)) { $log.Add("Event log: $problem") }
+    $log.Add("Event log: $(@($allEventsDocument.events).Count) errors and warnings kept in events_all.json")
+}
 
 Write-Step 'Reading disk health ...'
 $disks = Get-PCDoctorDisks
@@ -789,6 +836,12 @@ if (-not $NoZip) {
         Add-Warning "Could not create the zip: $($_.Exception.Message)"
         $zipPath = $null
     }
+}
+
+# ---- full event logs (-ExportEventLogs): next to the run, never in the zip
+if ($ExportEventLogs) {
+    Write-Host ''
+    $null = Save-PCDoctorEventLogs -OutputDir $OutputDir -Days $EventDays -WholeLog:$WholeEventLogs -Started $started -Open:$interactive
 }
 
 # ---- what was found, in plain numbers ----------------------------------

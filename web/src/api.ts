@@ -204,6 +204,29 @@ export interface OtherProgram {
   gpu_busy_seconds?: number | null;
 }
 
+/** One event of events_all.json, as GET .../events gives it. */
+export interface LoggedEvent {
+  time: string;
+  log: string;
+  provider: string;
+  id: number | null;
+  level: string;
+  message: string;
+  /** A plain line for events the analysis knows, else null. */
+  meaning: string | null;
+  /** The checks of this run's diagnosis that used this event. */
+  used_by: string[];
+}
+
+export interface EventLog {
+  available: boolean;
+  window_days?: number | null;
+  collected_at?: string | null;
+  truncated?: boolean;
+  events?: LoggedEvent[];
+  errors?: string[];
+}
+
 export interface RunDetail extends RunSummary {
   notes: string;
   collector_version: string;
@@ -220,6 +243,8 @@ export interface RunDetail extends RunSummary {
   similar_cases: SimilarCase[];
   work_log: WorkLogBrief[];
   capture_facts?: CaptureFacts;
+  /** The run has events_all.json (collector -AllEvents): show the Event log. */
+  has_event_log?: boolean;
 }
 
 export interface Series {
@@ -510,6 +535,9 @@ export const api = {
   runs: () => request<{ items: RunSummary[]; total: number }>("/api/runs?limit=200"),
   run: (id: string) => request<RunDetail>(`/api/runs/${part(id)}`),
   series: (id: string) => request<Series>(`/api/runs/${part(id)}/series`),
+  runEvents: (id: string) => request<EventLog>(`/api/runs/${part(id)}/events`),
+  myRunEvents: (id: string) => request<EventLog>(`/api/me/runs/${part(id)}/events`),
+  sharedEvents: (key: string) => request<EventLog>(`/api/shared/${encodeURIComponent(key)}/events`),
   compare: (id: string) => request<BuildComparison>(`/api/runs/${part(id)}/compare`),
   uploadRun: (file: File) => {
     const form = new FormData();

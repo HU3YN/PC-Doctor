@@ -35,6 +35,17 @@ THE PC DOCTOR WINDOW
                                      stick or slot, or XMP/EXPO settings
                                      the PC cannot run; a clean result is
                                      good evidence, not proof.
+    - Save event logs                the System, Application and Setup
+                                     event logs as .evtx files for Event
+                                     Viewer: the last 30 days or the whole
+                                     logs. Windows asks to allow it. They
+                                     go into a new PCDoctor-eventlogs-...
+                                     folder in app\collector\runs, which
+                                     opens when they are saved. They hold
+                                     user names and program paths, so
+                                     they stay on this PC: never in a
+                                     run, never uploaded. Delete them
+                                     when the job is done.
     - Let other PCs and phones in    so other PCs on your network can
                                      download the collector and phones can
                                      send photos. Trusted networks only.

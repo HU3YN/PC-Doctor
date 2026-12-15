@@ -5,6 +5,9 @@ A run folder is what the Windows collector writes (docs/run-format.md):
     manifest.json   what was collected, when, and with which tools
     specs.json      the PC's parts and Windows version
     events.json     hardware-related events from the Windows event log
+    events_all.json every error and warning from the main logs (optional,
+                    only when the technician asked for it; shown on the
+                    dashboard, not used by the rules)
     disks.json      disk health and free space
     presentmon.csv  frame times (capture runs only)
     sensors.csv     temperatures, loads, clocks (capture runs only)
@@ -31,6 +34,9 @@ SUPPORTED_SCHEMA_VERSIONS = (1,)
 # small files fill the worker (security audit, 2026-12-10).
 MAX_JSON_BYTES = 1024 * 1024
 MAX_EVENTS_JSON_BYTES = 4 * 1024 * 1024
+# events_all.json: the collector keeps at most 2,000 events and 2.5 MB.
+MAX_EVENTS_ALL_JSON_BYTES = 3 * 1024 * 1024
+MAX_ALL_EVENTS = 2000
 
 
 @dataclass
@@ -41,6 +47,9 @@ class RunData:
     events_collected: bool = False  # False = the event log was not read at all
     event_window_days: int | None = None
     disks: dict[str, Any] = field(default_factory=dict)
+    # events_all.json (optional): None when the run has no such file. Shown
+    # on the dashboard only; no rule reads it.
+    all_events: list[dict[str, Any]] | None = None
     frames: FrameData | None = None
     sensors: SensorData | None = None
     notes: list[str] = field(default_factory=list)
@@ -196,6 +205,14 @@ def load_run_dir(path: str | Path) -> RunData:
         for error in _as_list(events_doc.get("errors")):
             if isinstance(error, str) and error.strip():
                 notes.append(f"Event log: {error.strip()}")
+
+    all_doc = _read_json(root / "events_all.json", notes, MAX_EVENTS_ALL_JSON_BYTES)
+    if isinstance(all_doc, dict):
+        run.all_events = [
+            _clean_event(e)
+            for e in _as_list(all_doc.get("events"))[:MAX_ALL_EVENTS]
+            if isinstance(e, dict)
+        ]
 
     disks = _as_dict(_read_json(root / "disks.json", notes))
     if disks:

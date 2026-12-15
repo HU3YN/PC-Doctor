@@ -55,3 +55,22 @@ Fixes from an independent review of 1.0.8 (2026-12-15).
   explains its two buttons; the next check reads its result from the event
   log.
 - Not yet run on a real PC.
+New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
+
+- `-AllEvents` adds `events_all.json` to the run: every critical, error and
+  warning event from the System, Application and Setup logs in the event
+  window (at most 2,000, newest first), each message scrubbed like other
+  event text and cut to 600 characters. The dashboard shows them in a new
+  "Event log" section on the run page, with filters, counts per source and
+  id, a plain line for the events PC Doctor knows, and a mark on the ones
+  the diagnosis used. It is uploaded with the run; off unless asked for.
+- `-ExportEventLogs` saves the System, Application and Setup logs as
+  `.evtx` files for Event Viewer, the last `-EventDays` days or with
+  `-WholeEventLogs` the whole logs, in a new `PCDoctor-eventlogs-...` folder
+  next to the run, which opens afterwards. `-EventLogsOnly` does only that,
+  with no run. The files hold user names and program paths: they stay on
+  the PC, are never put in the zip and never uploaded. The Security log is
+  not saved.
+- Not in the collector zip, the PC Doctor window of the portable dashboard
+  has a "Save event logs" button that runs the collector with
+  `-EventLogsOnly` (asks for the last 30 days or the whole logs first).

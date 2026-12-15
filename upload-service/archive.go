@@ -22,6 +22,7 @@ var runFiles = map[string]bool{
 	"manifest.json":    true,
 	"specs.json":       true,
 	"events.json":      true,
+	"events_all.json":  true, // optional: only with collector -AllEvents
 	"disks.json":       true,
 	"presentmon.csv":   true,
 	"sensors.csv":      true,

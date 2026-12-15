@@ -18,6 +18,7 @@ import { samePc } from "../compare";
 import { Words } from "../components/Words";
 import { UploadZone } from "../components/UploadZone";
 import { CopyLink } from "../components/CopyLink";
+import { EventLog } from "../components/EventLog";
 
 function FindingRow({
   finding,
@@ -609,7 +610,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
         // Forget the run's own queries instead of refreshing them: each would
         // fetch a 404.
         const gone = (key: readonly unknown[]) =>
-          key[1] === id && ["run", "series", "compare", "run-links"].includes(String(key[0]));
+          key[1] === id && ["run", "series", "compare", "run-links", "events"].includes(String(key[0]));
         deletedRuns.add(id);
         client.removeQueries({ predicate: (query) => gone(query.queryKey) });
         await client.invalidateQueries({ predicate: (query) => !gone(query.queryKey) });
@@ -814,6 +815,14 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       )}
 
       <CaptureFacts facts={data.capture_facts} />
+
+      {data.has_event_log && (
+        <EventLog
+          queryKey={shared ? ["shared-events", key] : mine ? ["my-events", id] : ["events", id]}
+          load={() => (shared ? api.sharedEvents(key) : mine ? api.myRunEvents(id) : api.runEvents(id))}
+          findingTitles={Object.fromEntries(data.findings.map((finding) => [finding.code, finding.title]))}
+        />
+      )}
 
       <Checks checks={data.checks} />
 

@@ -17,10 +17,11 @@ use zip::{CompressionMethod, ZipWriter};
 /// Every file a run may contain (docs/run-format.md). The zip holds only
 /// these, so a stray file in the folder (PresentMon's unfiltered CSV, say)
 /// can never be uploaded by mistake.
-pub const RUN_FILES: [&str; 8] = [
+pub const RUN_FILES: [&str; 9] = [
     "manifest.json",
     "specs.json",
     "events.json",
+    "events_all.json",
     "disks.json",
     "presentmon.csv",
     "sensors.csv",

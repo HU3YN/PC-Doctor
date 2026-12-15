@@ -148,6 +148,7 @@ def test_scripts_are_ascii(path):
         "Open PC Doctor",
         "Check this PC",
         "Game capture",
+        "Save event logs",
         "Let other PCs and phones",
         "Start PC Doctor when I sign in to Windows",
         "Open the data folder",

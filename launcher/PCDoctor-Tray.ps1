@@ -618,6 +618,29 @@ function Get-MemoryTestNote {
     return 'Memory test: running in its own window (Windows asks to allow it first). The result opens here when it is done.'
 }
 
+# ---- "Save event logs": the Windows event logs (System, Application,
+# Setup) as .evtx files for Event Viewer, in a new folder in the collector's
+# runs folder, which opens afterwards. They hold user names and program
+# paths, so they stay on this PC: never in a run, never uploaded. The
+# collector does the saving (-EventLogsOnly), as administrator like a check.
+function Save-EventLogs {
+    $choice = [System.Windows.Forms.MessageBox]::Show(
+        "Save this PC's Windows event logs (System, Application and Setup) as files for Event Viewer?`n`nYes: the last 30 days`nNo: the whole logs (can take a while and be large)`n`nThe files stay on this PC, in a new folder that opens when they are saved. They hold user names, program and file paths: PC Doctor never puts them in a run and never uploads them. Do not send them to anyone you would not show this PC to.",
+        'Save event logs', [System.Windows.Forms.MessageBoxButtons]::YesNoCancel, [System.Windows.Forms.MessageBoxIcon]::Question)
+    if ($choice -eq [System.Windows.Forms.DialogResult]::Cancel) { return }
+    if ($script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1') {
+        Write-LauncherLog "event logs refused: other accounts can change $script:openFolder"
+        [System.Windows.Forms.MessageBox]::Show(
+            "Other accounts on this PC can change the files in`n$script:openFolder`n`nso PC Doctor will not run as administrator from there. Move the PCDoctor folder into your own folders (for example Documents) and try again.",
+            'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
+    }
+    $arguments = '-EventLogsOnly -EventDays 30'
+    if ($choice -eq [System.Windows.Forms.DialogResult]::No) { $arguments = '-EventLogsOnly -WholeEventLogs' }
+    Start-Process -FilePath (Join-Path $collectorDir 'PCDoctor.cmd') -ArgumentList $arguments -WorkingDirectory $collectorDir
+    Write-LauncherLog "event logs: $arguments"
+}
+
 function Remove-Data([bool]$Backup, [string]$ShortcutRoot, [string]$BackupDir) {
     # Deletes everything PC Doctor keeps on this PC: the data folder (account,
     # runs, photos, work log, settings, logs) and its shortcuts. The server
@@ -897,6 +920,11 @@ function New-Window {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
+    # "Save event logs" goes under the check buttons and their note.
+    $ui.eventLogs = New-Button 'Save event logs' $false
+    $ui.eventLogs.add_Click({ Invoke-Safely { Save-EventLogs } })
+    $panel.Controls.Add($ui.eventLogs)
+    $panel.Controls.SetChildIndex($ui.eventLogs, $panel.Controls.GetChildIndex($ui.checkNote) + 1)
     # Closing the window hides it; only Quit (or Windows shutting down)
     # stops PC Doctor.
     $form.add_FormClosing({

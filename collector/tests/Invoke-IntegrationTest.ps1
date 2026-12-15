@@ -35,6 +35,9 @@ $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $collector, 
     '-Label', 'integration test', '-NonInteractive')
 if ($Mode -eq 'Capture') { $arguments += @('-Seconds', [string]$Seconds) }
 if ($TemperatureDriver) { $arguments += '-InstallTemperatureDriver' }
+# A quick run also takes every error and warning (events_all.json) and saves
+# the .evtx logs next to the run, so the scrub is checked on real event text.
+if ($Mode -eq 'Quick') { $arguments += @('-AllEvents', '-ExportEventLogs') }
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 & $Shell @arguments
 $exitCode = $LASTEXITCODE
@@ -52,7 +55,7 @@ if ($Mode -eq 'Capture') { $expected += 'sensors.csv' }
 foreach ($name in $expected) { Assert-That (Test-Path (Join-Path $runDir.FullName $name)) "$name exists" }
 
 $allowed = @('manifest.json', 'specs.json', 'events.json', 'disks.json', 'collector.log', 'sensors.csv',
-    'sensors_raw.json', 'presentmon.csv')
+    'sensors_raw.json', 'presentmon.csv', 'events_all.json')
 foreach ($file in Get-ChildItem -LiteralPath $runDir.FullName -File) {
     Assert-That ($allowed -contains $file.Name) "$($file.Name) is a known run file"
 }
@@ -142,6 +145,25 @@ if ($Mode -eq 'Capture') {
         $leftFolders = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'Temp') -Directory -Filter 'pcdoctor-*' -ErrorAction SilentlyContinue)
         Assert-That ($leftFolders.Count -eq 0) "temperature driver: no secure work folder left in the Windows Temp folder ($($leftFolders.Count))"
     }
+}
+
+# -AllEvents and -ExportEventLogs: the list is in the run, the .evtx files
+# are next to it and never in the run folder or the zip.
+if ($Mode -eq 'Quick') {
+    Assert-That (Test-Path (Join-Path $runDir.FullName 'events_all.json')) 'events_all.json exists'
+    $allEvents = Read-Json 'events_all.json'
+    Assert-That (@($allEvents.events).Count -le 2000) 'events_all.json: at most 2,000 events'
+    Assert-That ((Get-Item (Join-Path $runDir.FullName 'events_all.json')).Length -le 2500000) 'events_all.json: at most 2.5 MB'
+    $logFolder = @(Get-ChildItem -LiteralPath $OutputDir -Directory -Filter 'PCDoctor-eventlogs-*')[0]
+    Assert-That ($null -ne $logFolder) 'an event logs folder was made next to the run'
+    if ($logFolder) {
+        Assert-That (Test-Path (Join-Path $logFolder.FullName 'System.evtx')) 'System.evtx was saved'
+        Assert-That (-not (Test-Path (Join-Path $logFolder.FullName 'Security.evtx'))) 'the Security log was not saved'
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $inZip = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+    try { $names = @($inZip.Entries | ForEach-Object { $_.FullName }) } finally { $inZip.Dispose() }
+    Assert-That (@($names | Where-Object { $_ -like '*.evtx' }).Count -eq 0) 'no .evtx file is in the zip'
 }
 
 # The privacy rule, checked on the real output: no computer name, no user name.

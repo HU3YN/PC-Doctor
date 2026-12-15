@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -264,5 +266,51 @@ func TestRealRunPassesTheIndexCheck(t *testing.T) {
 	data := makeZip(t, map[string]string{"manifest.json": "{}", "events.json": "[]"})
 	if directoryTooBig(data) {
 		t.Fatal("an ordinary run was refused")
+	}
+}
+
+// The same allow-list as the API (api/pcdoctor_api/services/ingest.py
+// RUN_FILES): a file one service keeps and the other drops would make the
+// two answer differently for the same upload.
+func TestAllowListMatchesTheAPI(t *testing.T) {
+	source, err := os.ReadFile("../api/pcdoctor_api/services/ingest.py")
+	if err != nil {
+		t.Skip("the API's source is not next to this folder")
+	}
+	text := string(source)
+	start := strings.Index(text, "RUN_FILES = frozenset(")
+	end := strings.Index(text[start:], "\n)\n")
+	if start < 0 || end < 0 {
+		t.Fatal("RUN_FILES not found in ingest.py")
+	}
+	api := map[string]bool{}
+	for _, match := range regexp.MustCompile(`"([a-z_]+\.(?:json|csv|log))"`).FindAllStringSubmatch(text[start:start+end], -1) {
+		api[match[1]] = true
+	}
+	if len(api) != len(runFiles) {
+		t.Fatalf("the API keeps %v, this service %v", api, runFiles)
+	}
+	for name := range api {
+		if !runFiles[name] {
+			t.Fatalf("%s is kept by the API but not here", name)
+		}
+	}
+	if !runFiles["events_all.json"] {
+		t.Fatal("events_all.json (collector -AllEvents) must be kept")
+	}
+}
+
+func TestEventsAllIsKept(t *testing.T) {
+	data := makeZip(t, map[string]string{
+		"manifest.json":   `{"schema_version": 1}`,
+		"events_all.json": `{"events": []}`,
+		"system.evtx":     "never uploaded",
+	})
+	_, kept, err := CleanRun(data, mb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(kept, ",") != "events_all.json,manifest.json" {
+		t.Fatalf("kept %v", kept)
 	}
 }

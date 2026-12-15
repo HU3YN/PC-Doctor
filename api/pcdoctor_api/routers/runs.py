@@ -44,8 +44,8 @@ from ..schemas import (
 )
 from ..services import auth as auth_service
 from ..services import compare as compare_service
+from ..services import eventlog, notify
 from ..services import ingest as ingest_service
-from ..services import notify
 from ..services.similarity import Query as SimilarityQuery
 from ..services.similarity import find_similar
 
@@ -275,6 +275,7 @@ def detail(db: Session, run: Run) -> RunDetail:
         similar_cases=similar,
         work_log=[WorkLogBrief.model_validate(e) for e in logged],
         capture_facts=capture_facts(get_settings().runs_dir / run.file_name),
+        has_event_log=eventlog.has_event_log(get_settings().runs_dir / run.file_name),
     )
 
 
@@ -443,6 +444,20 @@ def read_series(run_id: str, db: Db, _: Master) -> dict[str, Any]:
     return (get_run(db, run_id).result or {}).get("series") or {}
 
 
+def events_of(run: Run) -> dict[str, Any]:
+    """events_all.json of a run (optional), with plain meanings and the
+    events that fed a finding marked."""
+    return eventlog.read_event_log(
+        get_settings().runs_dir / run.file_name, {f.code for f in run.findings}
+    )
+
+
+@router.get("/{run_id}/events")
+def read_events(run_id: str, db: Db, _: Master) -> dict[str, Any]:
+    """Every error and warning the collector saved (collector -AllEvents)."""
+    return events_of(get_run(db, run_id))
+
+
 @router.patch("/{run_id}", response_model=RunDetail)
 def update_run(run_id: str, patch: RunPatch, db: Db, _: Master) -> RunDetail:
     run = get_run(db, run_id)
@@ -569,6 +584,11 @@ def my_run_series(run_id: str, db: Db, account: SignedIn) -> dict[str, Any]:
     return (own_run(db, run_id, account.id).result or {}).get("series") or {}
 
 
+@mine.get("/runs/{run_id}/events")
+def my_run_events(run_id: str, db: Db, account: SignedIn) -> dict[str, Any]:
+    return events_of(own_run(db, run_id, account.id))
+
+
 @mine.delete("/runs/{run_id}", status_code=204)
 def remove_my_run(run_id: str, db: Db, settings: Config, account: SignedIn) -> None:
     """Delete a run this account uploaded first. For a run somebody else
@@ -614,3 +634,9 @@ def read_shared_run(key: str, db: Db) -> RunDetail:
 @shared.get("/{key}/series")
 def read_shared_series(key: str, db: Db) -> dict[str, Any]:
     return (run_for_key(db, key).result or {}).get("series") or {}
+
+
+@shared.get("/{key}/events")
+def read_shared_events(key: str, db: Db) -> dict[str, Any]:
+    """The run's own events, for whoever holds its private key (they sent them)."""
+    return events_of(run_for_key(db, key))

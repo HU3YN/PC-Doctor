@@ -9,6 +9,7 @@ says what it could not check.
 | `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, or `memory_test` for a memory test run), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
 | `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
+| `events_all.json` | Optional, only with `-AllEvents` (from collector 1.0.9). `window_days`, `collected_at`, `logs`, `levels`, `max_events`, `truncated`, `events[]` (`time`, `log`, `provider`, `id`, `level`, `message`), `errors[]` |
 | `disks.json` | `physical_disks[]` (`name`, `media_type`, `bus_type`, `health_status`, `operational_status`, `size_bytes`, `firmware`, `reliability`, `number`) and `volumes[]` (`drive_letter`, `file_system`, `size_bytes`, `free_bytes`, `health_status`, `is_system`, `disk_number`: the `number` of the disk holding it, from 1.0.7) |
 | `presentmon.csv` | PresentMon's own output, filtered to one program. Any PresentMon header style is accepted (see `workers/pcdoctor_analysis/presentmon.py`) |
 | `sensors.csv` | One row per sample: `elapsed_s` then the fixed columns below. An empty cell means "no reading" |
@@ -103,6 +104,18 @@ means the same as `null`.
   `total_mb`. No paths.
 - `disks.json` `volumes[].disk_number` (added 2026-12-13, collector 1.0.7):
   the `number` of the physical disk that holds the drive letter, or `null`.
+- `events_all.json` (added 2026-12-15, collector 1.0.9): a whole optional
+  file, written only when the collector is run with `-AllEvents`. Every
+  Critical, Error and Warning event from the System, Application and Setup
+  logs in the event window (never the Security log), newest first, at most
+  2,000 events and 2.5 MB of compact JSON (`truncated` is `true` when more
+  were found). Each event has `time`, `log`, `provider`, `id`, `level` and
+  `message`; the message is passed through the same scrubber as event text
+  (paths become `<path>`, the computer and user name are replaced) and cut to
+  600 characters. No event data fields. `errors` lists logs that could not be
+  read. The analyzer reads it with its own 3 MB limit and the rules do not use
+  it: it is shown on the run page's "Event log" (`GET /api/runs/{id}/events`).
+  The `.evtx` files of `-ExportEventLogs` are never part of a run.
 - `specs.json` `restart_pending` (added 2026-12-14, collector 1.0.8): `true`
   when Windows waits for a restart to finish installing updates, `false` when
   not, `null` when the registry could not be read.

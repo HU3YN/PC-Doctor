@@ -265,6 +265,35 @@ is sent, and the zip stays in the `runs` folder.
 Get-Help .\Collect-PCDoctor.ps1 -Full
 ```
 
+## More from the event log (only when you ask)
+
+The normal run reads only the hardware events listed in
+[docs/privacy.md](../docs/privacy.md). Two options read more (from 1.0.9):
+
+```powershell
+.\PCDoctor.cmd -AllEvents                           # also every error and warning, in the run
+.\PCDoctor.cmd -Mode Quick -ExportEventLogs         # also save the full logs as .evtx, kept on this PC
+.\PCDoctor.cmd -EventLogsOnly -WholeEventLogs       # only save the full logs, no run
+```
+
+- **`-AllEvents`** puts `events_all.json` in the run: every critical, error
+  and warning event from the System, Application and Setup logs in the last
+  `-EventDays` days (at most 2,000, the newest), messages scrubbed of paths
+  and names and cut to 600 characters. The run page shows them under **Event
+  log**, closed by default, with filters, counts per source and id, a plain
+  line for events PC Doctor knows and a mark on the ones the diagnosis used.
+  It is uploaded with the run.
+- **`-ExportEventLogs`** saves the System, Application and Setup logs as
+  `.evtx` files (open them in Event Viewer: Action > Open Saved Log) into a
+  new `PCDoctor-eventlogs-<date>-<time>` folder in the `runs` folder, which
+  opens afterwards. The last `-EventDays` days (30), or the whole logs with
+  `-WholeEventLogs`. `-EventLogsOnly` does only that. The PC Doctor window's
+  **Save event logs** button runs `-EventLogsOnly`.
+- The `.evtx` files are Windows' own, not scrubbed: they hold user names,
+  program and file paths and more. They stay on the PC: never in the zip,
+  never uploaded. Delete them when the job is done. The Security log is not
+  saved.
+
 ## What it reads
 
 Exactly what is listed in [docs/privacy.md](../docs/privacy.md) - and never a

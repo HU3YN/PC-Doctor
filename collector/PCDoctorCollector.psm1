@@ -874,6 +874,225 @@ function Get-PCDoctorEventSummary {
     }
 }
 
+# ------------------------------------------------------- every error and warning
+# Optional, only when the technician asks (Collect-PCDoctor.ps1 -AllEvents):
+# events_all.json, every Critical, Error and Warning event from these logs in
+# the event window, newest first, each message scrubbed and cut. The
+# Security log is never read.
+$script:AllEventLogs = @('System', 'Application', 'Setup')
+$script:AllEventsMax = 2000
+# Under the analyzer's 3 MB limit for the file (loader.py).
+$script:AllEventsMaxBytes = 2500000
+$script:AllEventsMessageLength = 600
+
+function ConvertTo-PCDoctorAllEvent {
+    # One event log record -> the small object kept in events_all.json: no
+    # event data fields, only the message, scrubbed like every other text.
+    param($Record)
+    $message = ''
+    try { $message = Protect-PCDoctorText -Text ([string]$Record.Message) -MaxLength $script:AllEventsMessageLength } catch { }
+    return [ordered]@{
+        time     = ConvertTo-PCDoctorIsoTime $Record.TimeCreated
+        log      = Protect-PCDoctorText -Text ([string]$Record.LogName) -MaxLength 60
+        provider = Protect-PCDoctorText -Text ([string]$Record.ProviderName) -MaxLength 200
+        id       = [int]$Record.Id
+        level    = Get-PCDoctorLevelName $Record.Level
+        message  = $message
+    }
+}
+
+function Select-PCDoctorNewestEvents {
+    # The newest events, at most $MaxEvents of them and at most $MaxBytes of
+    # compact JSON. Returns the events (newest first) and how many were left out.
+    param([object[]]$Events = @(), [int]$MaxEvents = 2000, [long]$MaxBytes = 2500000)
+    $sorted = @($Events | Where-Object { $null -ne $_ } | Sort-Object -Property @{ Expression = { [string]$_.time } } -Descending)
+    $kept = New-Object System.Collections.Generic.List[object]
+    [long]$bytes = 2
+    foreach ($item in $sorted) {
+        if ($kept.Count -ge $MaxEvents) { break }
+        $size = [System.Text.Encoding]::UTF8.GetByteCount((ConvertTo-Json -InputObject $item -Compress -Depth 3)) + 1
+        if ($bytes + $size -gt $MaxBytes) { break }
+        $bytes += $size
+        $kept.Add($item)
+    }
+    return [ordered]@{ events = @($kept); dropped = $sorted.Count - $kept.Count }
+}
+
+function Get-PCDoctorAllEvents {
+    # Every Critical, Error and Warning event from System, Application and
+    # Setup for the last $Days days: the document saved as events_all.json.
+    param([int]$Days = 30, [int]$MaxEvents = $script:AllEventsMax, [long]$MaxBytes = $script:AllEventsMaxBytes)
+    $start = (Get-Date).AddDays(-$Days)
+    $records = New-Object System.Collections.Generic.List[object]
+    $errors = New-Object System.Collections.Generic.List[string]
+    $truncated = $false
+    foreach ($log in $script:AllEventLogs) {
+        try {
+            $found = @(Get-WinEvent -FilterHashtable @{ LogName = $log; Level = @(1, 2, 3); StartTime = $start } -MaxEvents $MaxEvents -ErrorAction Stop)
+            foreach ($record in $found) { $records.Add($record) }
+            if ($found.Count -ge $MaxEvents) { $truncated = $true }
+        } catch {
+            $id = [string]$_.FullyQualifiedErrorId
+            $text = [string]$_.Exception.Message
+            $none = ($id -like 'NoMatchingEventsFound*') -or ($text -match '(?i)no events were found')
+            if (-not $none) { $errors.Add("Could not read the $log log: " + (Protect-PCDoctorText -Text $text -MaxLength 300)) }
+        }
+    }
+    # Messages are the slow part, so only the newest are turned into text.
+    $newest = @($records | Sort-Object -Property TimeCreated -Descending | Select-Object -First $MaxEvents)
+    if ($records.Count -gt $MaxEvents) { $truncated = $true }
+    $converted = @(foreach ($record in $newest) { ConvertTo-PCDoctorAllEvent $record })
+    $kept = Select-PCDoctorNewestEvents -Events $converted -MaxEvents $MaxEvents -MaxBytes $MaxBytes
+    if ($kept.dropped -gt 0) { $truncated = $true }
+    return [ordered]@{
+        window_days  = $Days
+        collected_at = ConvertTo-PCDoctorIsoTime (Get-Date)
+        logs         = @($script:AllEventLogs)
+        levels       = @('Critical', 'Error', 'Warning')
+        max_events   = $MaxEvents
+        truncated    = $truncated
+        events       = @($kept.events)
+        errors       = @($errors)
+    }
+}
+
+function Write-PCDoctorCompactJson {
+    # Like Write-PCDoctorJson, without the indentation (events_all.json is big).
+    param($Object, [string]$Path)
+    $json = ConvertTo-Json -InputObject $Object -Depth 4 -Compress
+    [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# ------------------------------------------------------ full event logs (.evtx)
+# Optional, for the technician (-ExportEventLogs, -EventLogsOnly, or "Save
+# event logs" in the PC Doctor window): the whole System, Application and
+# Setup logs as .evtx files in a new folder next to the runs. They hold user
+# names, program and file paths and more, so they are NEVER put in a run zip
+# or uploaded; they stay on this PC (docs/privacy.md).
+
+function Get-PCDoctorEventLogFolderName {
+    param([datetime]$Started = (Get-Date))
+    return 'PCDoctor-eventlogs-' + $Started.ToString('yyyyMMdd-HHmmss', $script:Invariant)
+}
+
+function Get-PCDoctorEventLogExportArguments {
+    # wevtutil's arguments to save one log to a file: the whole log, or only
+    # the last $Days days (a query on the event time, in milliseconds). No
+    # spaces in the query, so it passes through as one argument unchanged.
+    param([string]$Log, [string]$File, [int]$Days = 30, [switch]$WholeLog)
+    $arguments = @('epl', $Log, $File, '/ow:true')
+    if (-not $WholeLog) {
+        [long]$ms = [long]$Days * 86400000
+        $arguments += ('/q:*[System[TimeCreated[timediff(@SystemTime)<=' + $ms.ToString($script:Invariant) + ']]]')
+    }
+    return , $arguments
+}
+
+function Get-PCDoctorOpenFolderArguments {
+    # explorer.exe's argument to open a folder the collector made. $null for a
+    # path that is empty, not absolute, or holds a double quote.
+    param([string]$Path)
+    if (-not $Path -or $Path.Contains('"') -or $Path -notmatch '^(?:[A-Za-z]:\\|\\\\)') { return $null }
+    return ('"{0}"' -f $Path)
+}
+
+function Invoke-PCDoctorWevtutil {
+    # wevtutil.exe from System32 (never a copy elsewhere), run from System32.
+    param([string[]]$ArgumentList)
+    $system = Get-PCDoctorSystemFolder
+    $path = $null
+    if ($system) { $path = Join-Path $system 'wevtutil.exe' }
+    if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return [ordered]@{ exit_code = -1; output = 'wevtutil.exe was not found in System32.' }
+    }
+    Push-Location -LiteralPath $system
+    try {
+        $output = & $path @ArgumentList 2>&1
+        $code = $LASTEXITCODE
+    } finally { Pop-Location }
+    return [ordered]@{ exit_code = [int]$code; output = (@($output | ForEach-Object { [string]$_ }) -join ' ').Trim() }
+}
+
+function Get-PCDoctorEventLogReadme {
+    param([string]$Range, [datetime]$Saved = (Get-Date))
+    return @(
+        'PC Doctor: the Windows event logs of this PC',
+        '',
+        "Saved $($Saved.ToString('yyyy-MM-dd HH:mm', $script:Invariant)): the System, Application and Setup logs, $Range.",
+        'Open a file in Event Viewer: Action > Open Saved Log.',
+        '',
+        'These files hold user names, program and file paths, network names and more.',
+        'PC Doctor never puts them in a run zip and never uploads them. Keep them on',
+        'this PC or the shop''s own storage, delete them when the job is done, and do',
+        'not send them to anyone you would not show this PC to.',
+        'The Security log is not saved.'
+    )
+}
+
+function Export-PCDoctorEventLogs {
+    # Saves each log as <log>.evtx into $Folder, which must not exist yet.
+    # Returns one result per log: log, file, saved, bytes, error.
+    param([Parameter(Mandatory)][string]$Folder, [int]$Days = 30, [switch]$WholeLog, [string[]]$Logs = $script:AllEventLogs)
+    if (Test-Path -LiteralPath $Folder) { throw "The folder $Folder already exists." }
+    $null = New-Item -ItemType Directory -Path $Folder -ErrorAction Stop
+    $range = $(if ($WholeLog) { 'the whole logs' } else { "the last $Days days" })
+    [System.IO.File]::WriteAllLines((Join-Path $Folder 'README.txt'), [string[]](Get-PCDoctorEventLogReadme -Range $range), (New-Object System.Text.UTF8Encoding($false)))
+    $results = New-Object System.Collections.Generic.List[object]
+    foreach ($log in $Logs) {
+        $file = Join-Path $Folder ($log + '.evtx')
+        $arguments = Get-PCDoctorEventLogExportArguments -Log $log -File $file -Days $Days -WholeLog:$WholeLog
+        $answer = Invoke-PCDoctorWevtutil -ArgumentList $arguments
+        $saved = ($answer.exit_code -eq 0) -and (Test-Path -LiteralPath $file -PathType Leaf)
+        $bytes = $null
+        if ($saved) { $bytes = (Get-Item -LiteralPath $file).Length }
+        $problem = $null
+        if (-not $saved) {
+            $problem = ConvertTo-PCDoctorPrintable -Text $answer.output -MaxLength 300
+            if (-not $problem) { $problem = "wevtutil ended with code $($answer.exit_code)" }
+        }
+        $results.Add([ordered]@{ log = $log; file = $file; saved = $saved; bytes = $bytes; error = $problem })
+    }
+    return @($results)
+}
+
+function Save-PCDoctorEventLogs {
+    # The console side of the export: says what is saved and where, that the
+    # files stay on this PC, and opens the folder. Returns the folder, or
+    # $null when nothing could be saved.
+    param([Parameter(Mandatory)][string]$OutputDir, [int]$Days = 30, [switch]$WholeLog, [datetime]$Started = (Get-Date), [switch]$Open)
+    $folder = Join-Path $OutputDir (Get-PCDoctorEventLogFolderName -Started $Started)
+    $range = $(if ($WholeLog) { 'the whole logs' } else { "the last $Days days" })
+    Write-Host "  Saving the System, Application and Setup event logs ($range) ..."
+    try {
+        if (-not (Test-Path -LiteralPath $OutputDir)) { $null = New-Item -ItemType Directory -Path $OutputDir -ErrorAction Stop }
+        $results = Export-PCDoctorEventLogs -Folder $folder -Days $Days -WholeLog:$WholeLog
+    } catch {
+        Write-Host "  Could not save the event logs: $(ConvertTo-PCDoctorPrintable -Text $_.Exception.Message)" -ForegroundColor Red
+        return $null
+    }
+    foreach ($result in $results) {
+        if ($result.saved) {
+            Write-Host ('    {0,-12} saved ({1:N1} MB)' -f $result.log, ($result.bytes / 1MB))
+        } else {
+            Write-Host ('    {0,-12} not saved: {1}' -f $result.log, $result.error) -ForegroundColor Yellow
+        }
+    }
+    if (@($results | Where-Object { -not $_.saved }).Count -gt 0 -and -not (Test-PCDoctorAdmin)) {
+        Write-Host '    A log that was not saved may need administrator rights: run PCDoctor.cmd -EventLogsOnly and allow it.' -ForegroundColor Yellow
+    }
+    Write-Host "  Event logs folder: $folder" -ForegroundColor Green
+    Write-Host '  These files hold user names and program paths. They stay on this PC: PC Doctor' -ForegroundColor Cyan
+    Write-Host '  never puts them in the run zip and never uploads them.' -ForegroundColor Cyan
+    if ($Open) {
+        $argument = Get-PCDoctorOpenFolderArguments -Path $folder
+        if ($argument) {
+            try { Start-Process -FilePath (Join-Path (Get-PCDoctorWindowsFolder) 'explorer.exe') -ArgumentList $argument -WorkingDirectory (Get-PCDoctorSystemFolder) -ErrorAction Stop } catch { }
+        }
+    }
+    if (@($results | Where-Object { $_.saved }).Count -eq 0) { return $null }
+    return $folder
+}
+
 # ------------------------------------------------------------------ disks
 
 function Get-PCDoctorNumberOrNull {

@@ -35,6 +35,9 @@ RUN_FILES = frozenset(
         "manifest.json",
         "specs.json",
         "events.json",
+        # Optional, only when the technician asked for it (collector -AllEvents):
+        # every error and warning from the main logs, scrubbed (docs/privacy.md).
+        "events_all.json",
         "disks.json",
         "presentmon.csv",
         "sensors.csv",

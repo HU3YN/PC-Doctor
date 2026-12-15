@@ -70,6 +70,34 @@ The exact list of event providers and ids is in `$script:EventQueries`, and the
 only event data fields kept are in `$script:EventDataKept`, both at the top of
 the module.
 
+### Only when you ask: every error and warning, and the full event logs
+
+Two collector options read more of the event log. Both are off unless you
+turn them on (from collector 1.0.9).
+
+- **`-AllEvents`** adds `events_all.json` to the run: every Critical, Error
+  and Warning event from the System, Application and Setup logs in the event
+  window, at most 2,000 (the newest), with time, log, source, id, level and
+  the message. Each message goes through the same scrubber as other event
+  text (file and folder paths become `<path>`, the computer name and the user
+  name are replaced) and is cut to 600 characters; no other event fields are
+  kept. The Application log is about programs, so this file names programs
+  and services that logged errors (for example `game.exe` crashing), and a
+  message can still hold words the scrubber does not know are personal (a
+  network or printer name). It **is** part of the run, so it is uploaded with
+  it and visible to whoever can open the run, including through its private
+  link. Use it when the hardware events are not enough.
+- **`-ExportEventLogs`** (or `-EventLogsOnly`, or **Save event logs** in the
+  PC Doctor window) saves the System, Application and Setup logs as `.evtx`
+  files, the last 30 days or the whole logs, into a new
+  `PCDoctor-eventlogs-...` folder next to the runs, with a README. These are
+  Windows' own files, **not scrubbed**: they hold user names, program and
+  file paths, network names and more. They are **never** put in the run zip
+  and **never** uploaded: the collector zips only the run folder, and the
+  server and the upload service keep only the run file names listed below.
+  They stay on the PC until you delete them. The Security log is never
+  saved.
+
 ## What it never reads
 
 - **No names.** Not the computer name, not user names, not the Windows owner.
@@ -158,8 +186,10 @@ collector `-UploadUrl`, or (from 1.0.7) by answering yes when a collector
 downloaded from a dashboard on another PC asks "Send the result to <that
 dashboard's address>?" (its `send-to.txt`; with no answer, a no, or
 `-NonInteractive`, nothing is sent). The server keeps only the known files from the zip
-(`manifest.json`, `specs.json`, `events.json`, `disks.json`, `presentmon.csv`,
-`sensors.csv`, `sensors_raw.json`, `collector.log`) and ignores anything else.
+(`manifest.json`, `specs.json`, `events.json`, `events_all.json` (only there
+with `-AllEvents`), `disks.json`, `presentmon.csv`, `sensors.csv`,
+`sensors_raw.json`, `collector.log`) and ignores anything else, `.evtx` files
+included.
 
 Open any of them in Notepad - they are plain text. The format is described in
 [run-format.md](run-format.md).

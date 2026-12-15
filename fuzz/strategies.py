@@ -37,6 +37,7 @@ RUN_FILES = frozenset(
         "manifest.json",
         "specs.json",
         "events.json",
+        "events_all.json",
         "disks.json",
         "presentmon.csv",
         "sensors.csv",
