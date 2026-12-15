@@ -18,12 +18,15 @@ jobs:
   analysis:
     name: analysis (python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -38,6 +41,7 @@ jobs:
   api:
     name: api (${{ matrix.database }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -58,6 +62,8 @@ jobs:
       PCDOCTOR_TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql://pcdoctor:pcdoctor@localhost:5432/pcdoctor_test' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -80,8 +86,11 @@ jobs:
   eval:
     name: evaluation scripts
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -100,8 +109,11 @@ jobs:
   sensor-node:
     name: sensor node (host tests and receiver)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -147,6 +159,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -171,11 +185,14 @@ jobs:
   collector-rs:
     name: rust capture collector (linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: collector-rs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
@@ -191,11 +208,14 @@ jobs:
   collector-rs-windows:
     name: rust capture collector (real Windows)
     runs-on: windows-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: collector-rs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
@@ -308,8 +328,11 @@ jobs:
   deploy-manifests:
     name: k3s manifests (schema check)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
@@ -342,11 +365,14 @@ jobs:
   web:
     name: dashboard
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -361,11 +387,14 @@ jobs:
   bot:
     name: discord bot
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: bot
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -378,11 +407,14 @@ jobs:
   upload-service:
     name: upload service (go)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: upload-service
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: upload-service/go.mod
@@ -399,6 +431,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build and start the stack
         run: docker compose up -d --build --wait --wait-timeout 180
       - name: The dashboard and the API answer through nginx
@@ -452,7 +486,7 @@ jobs:
           docker run -d --name pg16 -e POSTGRES_USER=pcdoctor -e POSTGRES_PASSWORD=pcdoctor \
             -e POSTGRES_DB=pcdoctor -v upgradetest_pgdata:/var/lib/postgresql/data \
             "$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["db-upgrade"]["image"])')"
-          for i in $(seq 1 30); do docker exec pg16 pg_isready -U pcdoctor -d pcdoctor -q && break; sleep 1; done
+          for _ in $(seq 1 30); do docker exec pg16 pg_isready -U pcdoctor -d pcdoctor -q && break; sleep 1; done
           sleep 2
           docker exec pg16 psql -U pcdoctor -d pcdoctor -v ON_ERROR_STOP=1 \
             -c "create table runs (id text primary key, label text)" \
@@ -478,7 +512,7 @@ jobs:
           REPLY=$(curl -fsS -F file=@deploy/loadtest/run.zip -F label="queued" http://localhost:8090/upload)
           JOB=$(echo "$REPLY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status_url"])')
           KEY=$(echo "$REPLY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["share_key"])')
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             STATE=$(curl -fsS "http://localhost:8090$JOB")
             echo "$STATE" | grep -q '"done"' && break
             echo "$STATE" | grep -q '"failed"' && { echo "$STATE"; exit 1; }
@@ -495,7 +529,7 @@ jobs:
           EXPECTED=$(python3 -c 'import yaml; print(sum(len(g["rules"]) for g in yaml.safe_load(open("deploy/monitoring/alerts.yml"))["groups"]))')
           # A rule reads "unknown" until its first evaluation (every minute by
           # default), so wait for that before judging; "err" fails at once.
-          for i in $(seq 1 45); do
+          for _ in $(seq 1 45); do
             curl -fsS http://localhost:9090/api/v1/rules > rules.json
             python3 -c 'import json,sys; r=[x for g in json.load(open("rules.json"))["data"]["groups"] for x in g["rules"]]; sys.exit(1 if any(x.get("health")=="unknown" for x in r) else 0)' && break
             sleep 2
@@ -512,7 +546,7 @@ jobs:
           assert not bad, bad
           PY
           # Grafana provisioned the PC Doctor dashboard (it may take a moment after the API is up).
-          for i in $(seq 1 15); do
+          for _ in $(seq 1 15); do
             curl -fsS -u "admin:$GRAFANA_PASSWORD" 'http://localhost:3000/api/search?query=PC%20Doctor' > dash.json || true
             python3 -c 'import json,sys; sys.exit(0 if any(d.get("title")=="PC Doctor" for d in json.load(open("dash.json"))) else 1)' 2>/dev/null && break
             sleep 2
@@ -535,6 +569,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Scripts are plain ASCII and the launcher has CRLF line endings
         shell: pwsh
@@ -620,9 +656,14 @@ jobs:
 
       - name: The analyzer reads what the collector wrote
         shell: pwsh
+        # Through env, not pasted into the script: a path with a quote in it
+        # would otherwise become PowerShell code.
+        env:
+          QUICK_RUN_DIR: ${{ steps.quick.outputs.run_dir }}
+          CAPTURE_RUN_DIR: ${{ steps.capture.outputs.run_dir }}
         run: |
           pip install -q -e workers
-          foreach ($dir in '${{ steps.quick.outputs.run_dir }}', '${{ steps.capture.outputs.run_dir }}') {
+          foreach ($dir in $env:QUICK_RUN_DIR, $env:CAPTURE_RUN_DIR) {
             Write-Host "=== $dir"
             pcdoctor-analyze $dir
             if ($LASTEXITCODE -ne 0) { exit 1 }
