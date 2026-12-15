@@ -92,7 +92,10 @@ def cpu_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
             )
         ]
     throttling = bool(cpu_throttling(run, t))
-    critical = held >= t.cpu_temp_crit_c or (held >= t.cpu_temp_warn_c and throttling)
+    # Critical only at the limit itself. Hot and slowing down below it is a
+    # warning: many recent CPUs run in the 90s and pull their boost back there
+    # by design, and the throttling finding reports the speed drop on its own.
+    critical = held >= t.cpu_temp_crit_c
     summary = (
         f"The CPU stayed at {held:.0f} °C or more for {held_s} seconds (peak {peak:.0f} °C) "
         f"and spent {hot_share:.0%} of the run at {t.cpu_temp_sustained_c:.0f} °C or hotter. "
@@ -102,13 +105,13 @@ def cpu_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
             "That is at the processor's temperature limit: it slows itself down to stop "
             "getting hotter, so you lose performance."
         )
-        if throttling:
-            summary += " The throttling check also saw its speed drop while it was this hot."
     else:
         summary += (
             "That is hotter than a healthy cooling setup should allow, and close to where the "
             "processor starts slowing itself down."
         )
+    if throttling:
+        summary += " The throttling check also saw its speed drop while it was this hot."
     summary += (
         " Some recent CPUs (many Ryzen 7000 and newer, and high-end Core i7/i9) are made to "
         "run in the 90s under a full all-core load, so judge this together with the "

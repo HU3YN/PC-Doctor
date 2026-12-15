@@ -305,15 +305,21 @@ def test_cpu_hot_one_second_spike_is_a_note_without_shutdown_talk():
     assert "shut" not in finding.summary
 
 
-def test_cpu_hot_is_critical_when_hot_and_throttling():
+def test_cpu_hot_and_throttling_below_the_limit_is_a_warning_that_says_so():
+    # 95 C and slowing down: a warning, not critical (many CPUs run in the 90s
+    # and pull their boost back there by design; the throttling finding
+    # reports the drop). Critical needs the 100 C limit held.
     sensors = make_sensors(
         cpu_temp_c=[80.0] * 20 + [95.0] * 20,
         cpu_clock_mhz=[4800.0 + i % 3 for i in range(20)] + [3600.0 + i % 3 for i in range(20)],
         cpu_load_pct=[90.0] * 40,
     )
     finding = one(thermal.cpu_hot(make_run(sensors=sensors), T))
-    assert finding.severity is Severity.CRITICAL
-    assert "slows itself down" in finding.summary and "shut" not in finding.summary
+    assert finding.severity is Severity.WARNING
+    assert "throttling check also saw" in finding.summary and "shut" not in finding.summary
+    at_limit = make_sensors(cpu_temp_c=[80.0] * 20 + [100.0] * 20, cpu_load_pct=[90.0] * 40)
+    limit = one(thermal.cpu_hot(make_run(sensors=at_limit), T))
+    assert limit.severity is Severity.CRITICAL and "slows itself down" in limit.summary
     # The same heat with the clock holding: a warning.
     holds = make_sensors(
         cpu_temp_c=[80.0] * 20 + [95.0] * 20,
