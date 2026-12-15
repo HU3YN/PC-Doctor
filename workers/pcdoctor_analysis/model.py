@@ -126,6 +126,13 @@ class Thresholds:
     gpu_throttle_hot_c: float = 84.0
     gpu_throttle_cool_c: float = 78.0
     gpu_throttle_min_load_pct: float = 90.0
+    # A CPU clock column where one value covers this share of the readings is
+    # a label, not a measurement: on AMD Ryzen, LibreHardwareMonitor's "Cores
+    # (Average)" can sit at one P-state value for the whole run (the owner's
+    # 9800X3D read 5225 MHz throughout 3 of 9 real captures and at nearly
+    # every reading in the rest). The throttling check then uses the Windows
+    # performance counter instead.
+    cpu_clock_flat_share: float = 0.9
     # --- memory / vram
     ram_used_warn_pct: float = 95.0
     vram_used_warn_pct: float = 97.0

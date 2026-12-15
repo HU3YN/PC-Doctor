@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from statistics import median
 
 from ..loader import RunData
@@ -113,6 +114,13 @@ def _clock_drop(
     return median(hot), median(cool), len(hot)
 
 
+def _flat(values: list[float], share: float) -> bool:
+    """One value covers at least ``share`` of the readings."""
+    if not values:
+        return False
+    return Counter(round(v) for v in values).most_common(1)[0][1] >= share * len(values)
+
+
 @rule(
     "thermal.cpu_throttling",
     "thermal",
@@ -124,15 +132,17 @@ def cpu_throttling(run: RunData, t: Thresholds) -> list[Finding] | None:
     sensors = run.sensors
     if sensors is None or not sensors.has("cpu_temp_c", t.throttle_min_samples * 2):
         return None
-    clock_column = next(
-        (
-            c
-            for c in ("cpu_clock_mhz", "cpu_perf_pct")
-            if sensors.has(c, t.throttle_min_samples * 2)
-        ),
-        None,
-    )
+    enough = t.throttle_min_samples * 2
+    clock_column = None
+    if sensors.has("cpu_clock_mhz", enough) and not _flat(
+        sensors.values("cpu_clock_mhz"), t.cpu_clock_flat_share
+    ):
+        clock_column = "cpu_clock_mhz"
+    elif sensors.has("cpu_perf_pct", enough):
+        clock_column = "cpu_perf_pct"
     if clock_column is None:
+        # No clock at all, or one that never moves (a P-state label): a flat
+        # line would always "pass", so say the check could not be made.
         return None
     result = _clock_drop(
         sensors,

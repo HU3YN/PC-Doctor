@@ -154,7 +154,7 @@ captures, recording the score before and after each change.
 | GPU-limited | median GPU load 95%+ | |
 | CPU-limited | median GPU load under 85% while the busiest core is 85%+ | The GPU is waiting |
 | CPU hot | peak 90 °C+, or 85 °C+ for a quarter of the run; critical at 100 °C | Many CPUs throttle at 95-100 °C. Recent Ryzen and high-end Core chips run into the 90s by design, so this is read together with the throttling rule |
-| CPU throttling | clock 15%+ lower at 90 °C+ than below 85 °C, both under load | Compares the run with itself; idle clock drops are ignored |
+| CPU throttling | clock 15%+ lower at 90 °C+ than below 85 °C, both under load | Compares the run with itself; idle clock drops are ignored. A clock column where one value covers 90%+ of the readings is a label, not a measurement (on AMD Ryzen, LibreHardwareMonitor's "Cores (Average)" can stay at one P-state value all run), so the Windows performance counter is used instead; with neither, the check says "not checked", never "passed" |
 | GPU hot | core 87 °C+ (critical 95 °C+), hot spot 100 °C+ (critical 110 °C+) | |
 | Drive hot | SSD 70 °C+, hard drive 55 °C+ | NVMe drives throttle when hot |
 | SSD worn | 80%+ of rated life used (critical 95%+) | |

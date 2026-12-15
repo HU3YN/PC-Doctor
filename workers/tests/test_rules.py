@@ -314,11 +314,39 @@ def test_cpu_clock_dropping_at_idle_is_not_throttling():
 
 
 def test_cpu_throttling_quiet_when_clock_holds_or_never_hot():
+    # A clock that never moves used to "pass". It is not checked any more
+    # (review 2026-12-15): on Ryzen that flat value is a P-state label from
+    # LibreHardwareMonitor, not the real clock, so a flat line proves nothing.
     steady = make_sensors(cpu_temp_c=[70.0] * 20 + [95.0] * 20, cpu_clock_mhz=[4800.0] * 40)
-    assert thermal.cpu_throttling(make_run(sensors=steady), T) == []
+    assert thermal.cpu_throttling(make_run(sensors=steady), T) is None
+    holds = make_sensors(
+        cpu_temp_c=[70.0] * 20 + [95.0] * 20,
+        cpu_clock_mhz=[4800.0 + (i % 7) * 10 for i in range(40)],
+    )
+    assert thermal.cpu_throttling(make_run(sensors=holds), T) == []
     cool = make_sensors(cpu_temp_c=[60.0] * 40, cpu_clock_mhz=[4800.0] * 20 + [3000.0] * 20)
     assert thermal.cpu_throttling(make_run(sensors=cool), T) == []
     assert thermal.cpu_throttling(make_run(sensors=make_sensors(cpu_temp_c=[95.0] * 40)), T) is None
+
+
+def test_cpu_throttling_ignores_a_flat_ryzen_clock_and_uses_the_counter():
+    # Reviewer probe C: a Ryzen 9800X3D where LibreHardwareMonitor's
+    # "Cores (Average)" reads 5225 MHz all run while the Windows performance
+    # counter falls from 110% to 78% once the CPU is hot.
+    temps = [80.0] * 60 + [94.0] * 60
+    sensors = make_sensors(
+        cpu_temp_c=temps,
+        cpu_clock_mhz=[5225.0] * 120,
+        cpu_perf_pct=[110.0] * 60 + [78.0] * 60,
+        cpu_load_pct=[90.0] * 120,
+    )
+    finding = one(thermal.cpu_throttling(make_run(sensors=sensors), T))
+    assert finding.evidence["clock_unit"] == "% of rated speed"
+    # The same flat clock with no counter: not checked, never "passed".
+    flat_only = make_sensors(
+        cpu_temp_c=temps, cpu_clock_mhz=[5225.0] * 120, cpu_load_pct=[90.0] * 120
+    )
+    assert thermal.cpu_throttling(make_run(sensors=flat_only), T) is None
 
 
 def test_cpu_throttling_works_from_windows_counters_alone():
