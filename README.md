@@ -172,12 +172,23 @@ passwords for PostgreSQL, Grafana and the metrics token, the master account
 created straight away, and backups. [deploy/README.md](deploy/README.md) walks
 through it.
 
-### Watching a capture live
+### Monitoring a PC live
 
-On the master, **Tools > Live capture** starts a session and shows an
-address. Give it to the Rust capture collector (`--live-url`) and the page
-draws frame times and temperatures while the game runs. The finished run is
-uploaded as usual.
+On the master, **Monitor** shows a PC's temperatures, loads, clocks, power
+and fans as they happen: a tile per reading with its lowest and highest this
+session, coloured by the same limits the diagnosis uses, history charts for
+the last 5 minutes and the whole session, and an **All sensors** table with
+every reading the PC sends (filter, copy as text). To start, press **Monitor
+this PC** in the PC Doctor window on that PC, or start a session on the
+Monitor page and give its address to the Rust capture collector
+(`--live-url`) on another PC; frame times then show while the game runs.
+
+The page also has a **Graphics load test**: a 3D scene of its own, drawn in
+the browser with WebGL2, whose load rises in fixed steps for 1 to 10
+minutes. It reports average FPS, 1% low and a score that only compares runs
+of this same test version, keeps the last results in the browser and with
+the live session, and the tiles keep updating while it runs. The finished
+capture run is uploaded as usual.
 
 ### By hand
 

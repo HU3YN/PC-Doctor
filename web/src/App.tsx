@@ -55,7 +55,6 @@ function Footer({ master }: { master: boolean }) {
 const TOOLS = [
   { to: "/lookup", label: "Look up a stop code" },
   { to: "/wont-start", label: "Won't start" },
-  { to: "/live", label: "Live capture" },
   { to: "/get", label: "Get the collector" },
 ];
 
@@ -192,6 +191,7 @@ export function App() {
               </NavLink>
               <NavLink to="/worklog">Work log</NavLink>
               <NavLink to="/inbox">Photos{waiting > 0 ? ` (${waiting})` : ""}</NavLink>
+              <NavLink to="/live">Monitor</NavLink>
               <ToolsMenu />
               <NavLink to="/account">Account</NavLink>
             </nav>

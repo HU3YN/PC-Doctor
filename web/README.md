@@ -14,7 +14,7 @@ npm run typecheck
 | Path | What it is |
 |---|---|
 | `src/api.ts` | Every API call, with typed responses (mirrors `api/pcdoctor_api/schemas.py`) |
-| `src/pages/` | One file per page: runs, run, work log, entry, entry form, look up, get the collector, photos inbox, phone photo, won't start, live, build comparison, account, sign-in, and the guest and member home pages |
+| `src/pages/` | One file per page: runs, run, work log, entry, entry form, look up, get the collector, photos inbox, phone photo, won't start, monitor (live), build comparison, account, sign-in, and the guest and member home pages |
 | `src/components/Charts.tsx` | Frame-time and sensor charts (Recharts) |
 | `src/components/KeyReadings.tsx` | The run page's key readings, each with the analyzer's limit (from `/api/meta`) and result |
 | `src/components/Bits.tsx` | Badges, notices, the "seen before" case cards |
@@ -23,3 +23,7 @@ npm run typecheck
 Charts follow a few fixed rules: one y-axis per chart, a part keeps its color
 everywhere (CPU first color, GPU second), status is always an icon and a word
 rather than color alone, and every charted value is also in the readings table.
+
+The Monitor page (`src/pages/LivePage.tsx`) keeps its logic in `src/monitor.ts`
+(tiles, limits, history, the All sensors table) and the graphics load test's
+numbers in `src/gpuTest.ts`; the WebGL2 scene is `src/gpuScene.ts`.

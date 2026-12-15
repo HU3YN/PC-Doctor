@@ -461,6 +461,39 @@ export interface LiveView extends LiveSummary {
   };
   frames: { t: number; ms: number }[];
   sensors: { t: number; values: Record<string, number> }[];
+  /** Every sensor the PC reads, newest reading (older servers: absent). */
+  tree?: LiveTree | null;
+  benchmarks?: LiveBenchmark[];
+}
+
+export interface LiveTreeSensor {
+  name: string;
+  type: string;
+  value: number;
+  unit: string;
+  /** Running figures since the session started; null past the server's cap. */
+  min: number | null;
+  max: number | null;
+  avg: number | null;
+}
+
+export interface LiveTree {
+  t: number;
+  hardware: { name: string; kind: string; sensors: LiveTreeSensor[] }[];
+}
+
+/** A load test's result (api/pcdoctor_api/services/live.py parse_benchmark). */
+export interface LiveBenchmark {
+  name: "gpu_webgl" | "cpu";
+  version: number;
+  seconds: number;
+  avg_fps?: number;
+  low_1pct_fps?: number;
+  score?: number;
+  completed: boolean;
+  renderer?: string;
+  t_start?: number;
+  t_end?: number;
 }
 
 export interface CompareMetric {
@@ -631,6 +664,8 @@ export const api = {
   liveSessions: () => request<LiveSummary[]>("/api/live"),
   openLive: (label: string) => request<LiveOpened>("/api/live", json("POST", { label })),
   live: (id: string) => request<LiveView>(`/api/live/${encodeURIComponent(id)}`),
+  addLiveBenchmark: (id: string, result: LiveBenchmark) =>
+    request<LiveBenchmark>(`/api/live/${encodeURIComponent(id)}/benchmark`, json("POST", result)),
   closeLive: (id: string) => request<void>(`/api/live/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   assist: () => request<{ available: boolean; model: string }>("/api/assist"),

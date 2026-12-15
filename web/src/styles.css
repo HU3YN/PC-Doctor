@@ -2440,3 +2440,288 @@ kbd {
 .stop-fold[open] > summary {
   margin-bottom: var(--s-3);
 }
+
+/* ---------------------------------------------------------------- monitor */
+
+/* A row of choices (time range, test length) as quiet pills. */
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.choice-row legend {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  margin-bottom: var(--s-2);
+  padding: 0;
+}
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 6px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--control-border);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.choice:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+ul.tight {
+  margin: 0;
+  padding-left: 20px;
+}
+ul.tight li + li {
+  margin-top: var(--s-1);
+}
+
+.cluster.monitor {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+@media (max-width: 760px) {
+  .cluster.monitor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monitor-tile .value {
+    font-size: 26px;
+    line-height: 32px;
+  }
+}
+/* Live tiles update every second: the numbers do not rise in again, the
+   meter glides to its new value. */
+.monitor-tile .value {
+  animation: none;
+}
+.monitor-tile .meter .fill {
+  animation: none;
+  transition: width 600ms ease-out;
+}
+.monitor-tile .value .missing {
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.monitor-tile .value.missing {
+  display: flex;
+  align-items: center;
+  min-height: var(--lh-3xl);
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.readout.plain {
+  --tone: var(--series-3);
+}
+.readout.plain .value {
+  animation: none;
+}
+.tile-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  min-height: 24px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitor-tile .meter .fill {
+    transition: none;
+  }
+}
+
+/* The graphics load test while it runs: the scene, and beside it the Stop
+   button, its figures and the readings to watch. */
+.gpu-run {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+.gpu-stage {
+  border-radius: var(--radius-tile);
+  overflow: hidden;
+  background: #000;
+  box-shadow: var(--panel-edge);
+}
+.gpu-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+.gpu-side .btn.big {
+  width: 100%;
+}
+.gpu-side .cluster.monitor {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.gpu-side .readout {
+  padding: 12px;
+  gap: 4px;
+}
+.gpu-side .readout .value {
+  font-size: 24px;
+  line-height: 30px;
+}
+.gpu-side .readout .against {
+  display: none;
+}
+.gpu-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: 0;
+}
+.gpu-figures dt {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.gpu-figures dd {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 860px) {
+  .gpu-run {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* All sensors: one table, a group per chip, the header stays in view. */
+.tree-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-3) var(--s-4);
+}
+.tree-tools label.field {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+.tree-copy {
+  width: 100%;
+  min-height: 200px;
+  white-space: pre;
+}
+.tree-scroll {
+  max-height: 70vh;
+  overflow: auto;
+  border-radius: var(--radius-field);
+}
+.tree-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.tree-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--page);
+}
+.tree-table .group-row th {
+  padding: var(--s-3) 0 var(--s-2);
+  border-bottom: 1px solid var(--line-strong);
+  white-space: normal;
+}
+.group-toggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.group-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.group-toggle .caret {
+  width: 8px;
+  height: 8px;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform var(--ease);
+  flex: none;
+}
+.group.closed .group-toggle .caret {
+  transform: rotate(-45deg);
+}
+.tree-table td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.tree-table tbody tr:last-child td {
+  border-bottom: 1px solid var(--line);
+}
+.tree-name {
+  overflow-wrap: anywhere;
+}
+.tree-table .narrow-only {
+  display: none;
+}
+/* On a phone each reading becomes a small block: the name on top, the
+   figures in a row of labelled cells under it. */
+@media (max-width: 560px) {
+  .tree-scroll {
+    max-height: none;
+  }
+  .tree-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .tree-table tbody tr:not(.group-row) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px var(--s-2);
+    padding: var(--s-2) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .tree-table tbody tr:not(.group-row) td {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .tree-table tbody tr:not(.group-row) td.tree-name {
+    grid-column: 1 / -1;
+  }
+  .tree-table tbody tr:not(.group-row) td:last-child {
+    display: none; /* the unit is shown after the sensor's name */
+  }
+  .tree-table td.num::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--text-xs);
+    line-height: var(--lh-xs);
+    color: var(--muted);
+  }
+  .tree-table .group-row,
+  .tree-table .group-row th {
+    display: block;
+  }
+  .tree-table .narrow-only {
+    display: inline;
+  }
+}

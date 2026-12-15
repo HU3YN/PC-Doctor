@@ -1,14 +1,34 @@
-// Live view of a capture while it runs: the collector streams frame times and
-// sensor readings, and this page polls them about once a second.
+// The live monitor: a PC streams its sensor readings (and, during a
+// capture, frame times) into a session, and this page polls them about once
+// a second. Tiles for the readings a technician watches, history charts, a
+// graphics load test, and every sensor the PC reads.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { api, type LiveView } from "../api";
-import { ErrorNotice, Loading, TableWrap } from "../components/Bits";
-import { SENSOR_CHARTS, TimeChart } from "../components/Charts";
-import { formatNumber } from "../format";
+import { api, type LiveBenchmark, type LiveView } from "../api";
+import { ErrorNotice, Icon, Loading, SeverityBadge, TableWrap } from "../components/Bits";
+import { SENSOR_CHARTS, TimeChart, temperatureLimits } from "../components/Charts";
+import { GpuLoadTest } from "../components/GpuLoadTest";
+import { SensorTree } from "../components/SensorTree";
+import { formatDuration, formatNumber } from "../format";
 import { Swap } from "../components/Motion";
+import {
+  COMBINED_POWER,
+  EMPTY_HISTORY,
+  TILES,
+  current,
+  extremes,
+  lastSeconds,
+  limitWords,
+  mergeHistory,
+  thin,
+  tileState,
+  withFallback,
+  type History,
+  type Row,
+  type TileSpec,
+} from "../monitor";
 
 function ago(seconds: number | null): string {
   if (seconds === null) return "nothing yet";
@@ -35,13 +55,15 @@ export function LiveListPage() {
     <div className="stack-24">
       <div className="page-head">
         <div>
-          <h1>Live</h1>
+          <h1>Monitor</h1>
           <p className="sub prose">
-            Watch frame times and temperatures while a capture runs. The finished run is still uploaded
-            as usual; nothing here is kept.
+            Watch a PC&apos;s temperatures, loads, clocks and fans live, run a graphics load test, and watch
+            frame times while a capture runs. Readings are kept for the session only (at most 6 hours); a
+            capture&apos;s finished run is still uploaded as usual.
           </p>
         </div>
       </div>
+      <HowToStart />
       <form
         className="card stack-12"
         onSubmit={(event) => {
@@ -49,7 +71,7 @@ export function LiveListPage() {
           open.mutate();
         }}
       >
-        <h2>Start a live session</h2>
+        <h2>Start a session for another PC</h2>
         <label className="field">
           Label (optional)
           <input
@@ -92,7 +114,7 @@ export function LiveListPage() {
         <ErrorNotice error={sessions.error} />
         {sessions.data?.length === 0 && (
           <p className="muted">
-            None open. Start one above, then run the capture collector with the address it shows.
+            None open. Press Monitor this PC in the PC Doctor window, or start one above for another PC.
           </p>
         )}
         {sessions.data && sessions.data.length > 0 && (
@@ -101,6 +123,7 @@ export function LiveListPage() {
               <thead>
                 <tr>
                   <th>Session</th>
+                  <th className="num">Sensor readings</th>
                   <th className="num">Frames</th>
                   <th>Last sample</th>
                   <th>State</th>
@@ -114,6 +137,7 @@ export function LiveListPage() {
                         {session.label || "Untitled session"}
                       </Link>
                     </td>
+                    <td className="num">{formatNumber(session.sensor_rows_total)}</td>
                     <td className="num">{formatNumber(session.frames_total)}</td>
                     <td className="muted">{ago(session.last_sample_at)}</td>
                     <td className="muted">{session.ended ? "Ended" : "Open"}</td>
@@ -128,71 +152,259 @@ export function LiveListPage() {
   );
 }
 
-function LiveCharts({ view }: { view: LiveView }) {
-  // Times from the collector count from the start of its capture. The charts
-  // show what is in the buffer, starting at its oldest sample.
-  const start = Math.min(view.frames[0]?.t ?? Infinity, view.sensors[0]?.t ?? Infinity);
-  const zero = Number.isFinite(start) ? start : 0;
-  const frameRows = view.frames.map((frame) => ({ t: frame.t - zero, ms: frame.ms }));
-  const sensorRows = view.sensors.map((row) => ({ t: row.t - zero, ...row.values }));
-  const present = new Set(view.sensors.flatMap((row) => Object.keys(row.values)));
+function HowToStart() {
   return (
-    <div className="charts">
-      {frameRows.length > 0 && (
-        <TimeChart
-          title="Frame time"
-          unit="ms"
-          zeroBased
-          rows={frameRows}
-          series={[{ key: "ms", label: "Frame time", color: "var(--series-1)" }]}
-          note="The newest frames in the buffer. Lower and flatter is better; tall peaks are stutters."
-        />
-      )}
-      {SENSOR_CHARTS.map((chart) => {
-        const series = chart.series.filter((spec) => present.has(spec.key));
-        if (series.length === 0) return null;
-        return (
-          <TimeChart
-            key={chart.title}
-            title={chart.title}
-            unit={chart.unit}
-            zeroBased={chart.zeroBased}
-            rows={sensorRows}
-            series={series}
-          />
-        );
-      })}
+    <div className="card stack-8">
+      <h2>How to start monitoring</h2>
+      <ul className="prose tight">
+        <li>
+          <b>This PC</b> (the one running PC Doctor): in the PC Doctor window, press <b>Monitor this PC</b>. It
+          opens a session and this page shows it.
+        </li>
+        <li>
+          <b>Another PC</b>: start a session below and run the capture collector there with the address it
+          gives you (its <span className="mono">--live-url</span> option).
+        </li>
+      </ul>
     </div>
   );
 }
+
+// The page's history per session, kept while the dashboard is open, so it
+// grows past the server's 10-minute buffer and survives leaving the page.
+const histories = new Map<string, History>();
+
+function since(history: History): string {
+  const rows = history.rows;
+  if (rows.length < 2) return "";
+  return formatDuration(rows[rows.length - 1]!.t - rows[0]!.t);
+}
+
+/** One reading as a tile: the value now, its state against the analysis'
+ *  limit, and its lowest and highest this session. */
+function Tile({ spec, rows, limits, waiting }: { spec: TileSpec; rows: Row[]; limits: Record<string, number>; waiting: boolean }) {
+  const range = extremes(rows, spec.key);
+  const value = current(rows, spec.key);
+  const warn = spec.warn ? limits[spec.warn] : undefined;
+  const crit = spec.crit ? limits[spec.crit] : undefined;
+  const state = tileState(value, warn, crit);
+  if (!range) {
+    return (
+      <div className="readout dash monitor-tile">
+        <div className="label">{spec.label}</div>
+        <div className="value missing">{waiting ? "Waiting" : "Not read on this PC"}</div>
+        <div className="against">{waiting ? "no readings yet" : "this PC does not report it"}</div>
+      </div>
+    );
+  }
+  const scale = Math.max(crit ? crit * 1.05 : warn ? warn * 1.1 : spec.scale ?? range.max * 1.15, value ?? 0) || 1;
+  const pct = (n: number) => `${Math.min(100, Math.max(0, (n / scale) * 100))}%`;
+  return (
+    <div className={`readout monitor-tile ${state ?? "dash"}`}>
+      <div className="label">{spec.label}</div>
+      <div className="value">
+        {value === null ? <span className="missing">No reading now</span> : formatNumber(value)}
+        {value !== null && <span className="unit">{spec.unit}</span>}
+      </div>
+      <div className="meter" aria-hidden="true">
+        {value !== null && <div className="fill" style={{ width: pct(value) }} />}
+        {warn !== undefined && <div className="tick" style={{ left: pct(warn) }} />}
+      </div>
+      <div className="tile-foot">
+        {state === "passed" || state === "warning" || state === "critical" ? <SeverityBadge level={state} /> : null}
+        <span className="small muted">
+          low {formatNumber(range.min)} · high {formatNumber(range.max)}
+        </span>
+      </div>
+      <div className="against">{limitWords(spec.unit, warn, crit)}</div>
+    </div>
+  );
+}
+
+function Tiles({ rows, limits, waiting, only }: { rows: Row[]; limits: Record<string, number>; waiting: boolean; only?: string[] }) {
+  const specs = TILES.filter((spec) => (only ? only.includes(spec.key) : true)).filter(
+    // The combined power tile only when both parts are read.
+    (spec) => spec.key !== COMBINED_POWER || extremes(rows, COMBINED_POWER) !== null,
+  );
+  return (
+    <div className="cluster monitor">
+      {specs.map((spec) => (
+        <Tile key={spec.key} spec={spec} rows={rows} limits={limits} waiting={waiting} />
+      ))}
+    </div>
+  );
+}
+
+function HistoryCharts({
+  view,
+  history,
+  limits,
+  benchmarks,
+}: {
+  view: LiveView;
+  history: History;
+  limits: Record<string, number>;
+  benchmarks: LiveBenchmark[];
+}) {
+  const [range, setRange] = useState<"recent" | "all">("recent");
+  const name = useId();
+  const picked = range === "recent" ? lastSeconds(history.rows, 300) : thin(history.rows, 600);
+  const zero = picked[0]?.t ?? 0;
+  const rows = picked.map((row) => ({ ...row, t: row.t - zero }));
+  const present = new Set(picked.flatMap((row) => Object.keys(row)));
+  // The graphics load tests, shaded where they ran.
+  const shaded = benchmarks
+    .filter((item) => item.t_start !== undefined && item.t_end !== undefined)
+    .map((item): [number, number] => [item.t_start! + history.offset - zero, item.t_end! + history.offset - zero])
+    .filter(([, to]) => to > 0);
+  const frameStart = view.frames[0]?.t ?? 0;
+  const frameRows = view.frames.map((frame) => ({ t: frame.t - frameStart, ms: frame.ms }));
+  return (
+    <section className="section stack-12" aria-labelledby={`${name}-charts`}>
+      <div className="section-title">
+        <h2 id={`${name}-charts`}>History</h2>
+        <fieldset className="choice-row">
+          <legend className="sr-only">Time range</legend>
+          {(
+            [
+              ["recent", "Last 5 minutes"],
+              ["all", "Whole session"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="choice">
+              <input type="radio" name={name} checked={range === key} onChange={() => setRange(key)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      </div>
+      {range === "all" && history.rows.length > 600 && (
+        <p className="small muted">Each point is the average of a few seconds, so the whole session fits.</p>
+      )}
+      {shaded.length > 0 && <p className="small muted">Shaded: while a graphics load test ran.</p>}
+      <div className="charts">
+        {frameRows.length > 0 && (
+          <TimeChart
+            title="Frame time"
+            unit="ms"
+            zeroBased
+            rows={frameRows}
+            series={[{ key: "ms", label: "Frame time", color: "var(--series-1)" }]}
+            note="The newest frames of the capture. Lower and flatter is better; tall peaks are stutters."
+          />
+        )}
+        {SENSOR_CHARTS.map((chart) => {
+          const series = chart.series.filter((spec) => present.has(spec.key));
+          if (series.length === 0) return null;
+          const columns: Record<string, (number | null)[]> = {};
+          for (const spec of series) columns[spec.key] = picked.map((row) => row[spec.key] ?? null);
+          return (
+            <TimeChart
+              key={chart.title}
+              title={chart.title}
+              unit={chart.unit}
+              zeroBased={chart.zeroBased}
+              rows={rows}
+              series={series}
+              note={chart.note}
+              shaded={shaded}
+              limits={chart.unit === "°C" ? temperatureLimits(columns, limits) : undefined}
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+const TEST_NAME: Record<string, string> = { gpu_webgl: "Graphics load test", cpu: "CPU load test" };
+
+function SessionResults({ benchmarks }: { benchmarks: LiveBenchmark[] }) {
+  if (benchmarks.length === 0) return null;
+  return (
+    <section className="section stack-8">
+      <h2>Load test results in this session</h2>
+      <TableWrap label="Load test results in this session">
+        <table>
+          <thead>
+            <tr>
+              <th>Test</th>
+              <th className="num">Length</th>
+              <th className="num">Average FPS</th>
+              <th className="num">1% low FPS</th>
+              <th className="num">Score</th>
+              <th>Finished</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...benchmarks].reverse().map((item, index) => (
+              <tr key={index}>
+                <td>
+                  {TEST_NAME[item.name] ?? item.name} <span className="muted small">v{item.version}</span>
+                </td>
+                <td className="num">{formatDuration(item.seconds)}</td>
+                <td className="num">{formatNumber(item.avg_fps)}</td>
+                <td className="num">{formatNumber(item.low_1pct_fps)}</td>
+                <td className="num">{formatNumber(item.score)}</td>
+                <td>{item.completed ? "Yes" : "Stopped early"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </section>
+  );
+}
+
+const UNDER_LOAD = ["gpu_temp_c", "gpu_hotspot_c", "gpu_clock_mhz", "gpu_fan_rpm", "gpu_power_w", "gpu_load_pct"];
 
 export function LivePage() {
   const { id = "" } = useParams();
   const client = useQueryClient();
   const live = useQuery({
     queryKey: ["live", id],
-    queryFn: () => api.live(id),
-    refetchInterval: (query) => (query.state.data?.ended || query.state.error ? false : 1000),
+    queryFn: async () => {
+      const view = await api.live(id);
+      const history = mergeHistory(histories.get(id) ?? EMPTY_HISTORY, view.sensors);
+      histories.set(id, history);
+      return { view, history };
+    },
+    refetchInterval: (query) => (query.state.data?.view.ended || query.state.error ? false : 1000),
   });
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const close = useMutation({
     mutationFn: () => api.closeLive(id),
     onSuccess: () => client.invalidateQueries({ queryKey: ["live"] }),
   });
+  const save = useMutation({
+    mutationFn: (result: LiveBenchmark) => api.addLiveBenchmark(id, result),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["live", id] }),
+  });
   if (live.isLoading) return <Loading what="Loading the session" />;
   if (live.error || !live.data) return <ErrorNotice error={live.error} />;
-  const view = live.data;
+  const { view, history } = live.data;
+  const limits = withFallback(meta.data?.limits);
+  const benchmarks = view.benchmarks ?? [];
+  const waiting = view.sensor_rows_total === 0 && !view.tree;
+  const length = since(history);
+  const sensorClock = () => {
+    const kept = histories.get(id);
+    return kept && Number.isFinite(kept.lastRaw) ? kept.lastRaw : null;
+  };
   return (
     <div className="stack-24">
       <div className="page-head">
         <div>
           <Link className="crumb" to="/live">
-            Live sessions
+            Monitor
           </Link>
           <h1>{view.label || "Live session"}</h1>
           <p className="sub">
-            {view.frames_total} frames and {view.sensor_rows_total} sensor readings received · last
+            {formatNumber(view.sensor_rows_total)} sensor readings
+            {view.frames_total > 0 ? ` and ${formatNumber(view.frames_total)} frames` : ""} received · last
             sample {ago(view.last_sample_at)}
-            {view.ended ? " · the collector has finished" : ""}
+            {length ? ` · this page has ${length} of history` : ""}
+            {view.ended ? " · the PC has finished sending" : ""}
           </p>
         </div>
         <button className="btn" onClick={() => close.mutate()} disabled={close.isPending || close.isSuccess}>
@@ -200,38 +412,75 @@ export function LivePage() {
         </button>
       </div>
       <ErrorNotice error={close.error} />
-      <section className="section">
-        <h2>The last 10 seconds</h2>
-        <TableWrap label="The last 10 seconds">
-          <table>
-            <thead>
-              <tr>
-                <th className="num">Average, FPS</th>
-                <th className="num">1% low, FPS</th>
-                <th className="num">Worst frame, ms</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="num">{formatNumber(view.stats.avg_fps_last_10_s)}</td>
-                <td className="num">{formatNumber(view.stats.one_pct_low_fps_last_10_s)}</td>
-                <td className="num">{formatNumber(view.stats.worst_frame_ms_last_10_s)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </TableWrap>
-      </section>
-      {view.frames_total === 0 && view.sensor_rows_total === 0 ? (
-        <div className="empty">
-          <h2>Waiting for the collector</h2>
-          <p>Nothing has arrived yet. Start the capture with the address you were given.</p>
+      {waiting && view.frames_total === 0 && (
+        <div className="notice">
+          <Icon name="open" />
+          <p>
+            Waiting for the PC. Nothing has arrived yet: press Monitor this PC in the PC Doctor window, or start
+            the capture collector with the address you were given.
+          </p>
         </div>
-      ) : (
+      )}
+      <section className="section stack-8" aria-labelledby="now">
+        <div className="section-title">
+          <h2 id="now" className="panel-label">
+            Now
+          </h2>
+          <span className="muted small">
+            colour by the analysis&apos; limits; the orange mark is where a warning starts
+          </span>
+        </div>
+        <Tiles rows={history.rows} limits={limits} waiting={waiting} />
+        <p className="muted small prose">
+          A tile judges the reading of this moment. A diagnosis judges the temperature a part held for 10
+          seconds or more, so one short peak here is not yet a fault. Low and high count from when this page
+          started following the session (up to 10 minutes back).
+        </p>
+      </section>
+      <GpuLoadTest
+        sensorClock={sensorClock}
+        onResult={(result) => save.mutateAsync(result)}
+        watch={
+          history.rows.length > 0 ? (
+            <div className="stack-8">
+              <p className="small muted">Under load, live from the PC:</p>
+              <Tiles rows={history.rows} limits={limits} waiting={waiting} only={UNDER_LOAD} />
+            </div>
+          ) : (
+            <p className="small muted">
+              No live readings: open this test from a monitored session to see temperatures here.
+            </p>
+          )
+        }
+      />
+      <SessionResults benchmarks={benchmarks} />
+      {view.frames_total > 0 && (
         <section className="section">
-          <h2>Charts</h2>
-          <LiveCharts view={view} />
+          <h2>The last 10 seconds of frames</h2>
+          <TableWrap label="The last 10 seconds">
+            <table>
+              <thead>
+                <tr>
+                  <th className="num">Average, FPS</th>
+                  <th className="num">1% low, FPS</th>
+                  <th className="num">Worst frame, ms</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="num">{formatNumber(view.stats.avg_fps_last_10_s)}</td>
+                  <td className="num">{formatNumber(view.stats.one_pct_low_fps_last_10_s)}</td>
+                  <td className="num">{formatNumber(view.stats.worst_frame_ms_last_10_s)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </TableWrap>
         </section>
       )}
+      {(history.rows.length > 0 || view.frames.length > 0) && (
+        <HistoryCharts view={view} history={history} limits={limits} benchmarks={benchmarks} />
+      )}
+      {view.tree && <SensorTree tree={view.tree} />}
     </div>
   );
 }
