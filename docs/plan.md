@@ -51,6 +51,32 @@ session', starting at Step 0."
   (`GET`/`POST /api/runs/reanalysis`, up to 100 runs or 30 s per click,
   missing and unreadable uploads skipped); rules 2026.12.13
   (`os.restart_pending`, 39 fault types).
+- **Done 2026-12-15, second part (seven review agents, then fixer agents):**
+  every part was reviewed and about 50 findings fixed, each with tests, all
+  merged with CI green. API: 4 MB body limit before sign-in (`bodylimit.py`,
+  nginx 4m outside the upload routes), photo EXIF and compare 500s, worker
+  Redis retry, Redis live-session cap. Collector 1.0.9 (merged, not tagged):
+  paths in event text scrubbed (Ntfs 55 named files), PSModulePath locked when
+  elevated, TLS 1.2 for uploads, exact signer match; launcher taskkill.
+  Rust collector: live upload off the capture thread, URL userinfo refused,
+  PresentMon and raw CSV cleaned up on errors and Ctrl+C, partial zip,
+  64 KiB line cap; Compare-Overhead now measures each collector's whole
+  process (the PowerShell figure left out its CSV filtering before). Web:
+  Before and after says what changed, either order, guest list; Look up dead
+  end; collector text follows the zip; alt-tab gaps shaded; work log on
+  phones. Go upload service: replies to slow uploads (the 30 s write timeout
+  lost the share key), in-flight cap, header check like Python, Redis-down
+  metric and alert; worker settles a killed worker's jobs (BLMOVE). Sensor:
+  receiver survives big datagrams and stray senders, firmware loop watchdog.
+  Rules 2026.12.15: flat Ryzen clock no longer "passes" throttling, CPU heat
+  judged on 10 s held (critical only at 100 C held), firmware limit by
+  duration, GPU hot spot titles and the AMD 110 C line, disk errors from a
+  missing drive listed after the capture, drive advice by type, PCIe
+  corrected errors worded gently. Real cases 9/9. Long fuzz runs clean.
+  Collector 1.0.8 released: rebuild from the tag byte-identical.
+  Next for the owner: `gh attestation verify` on 1.0.8; tag 1.0.9; `git pull`
+  and the newest `pcdoctor-capture-windows` CI artifact before the overhead
+  test (the script and the Rust collector changed).
 - **Done 2026-12-15 (no owner input):** a bug review of 2026-12-13/14 found 7,
   all fixed: the collector and the PC Doctor window open the result with
   `?sent=1` so a sent-back check offers "Before and after" again (the page
