@@ -575,6 +575,18 @@ digest, built and signed by `release-collector.yml` at
 `refs/tags/collector-v1.0.7`. Run 12
 used the same collector code from the dashboard build, not this zip.
 
+**The 1.0.8 release** (hardening from the 2026-12-14 security review of
+send-back, `restart_pending`, the `?sent=1` marker for before and after, the
+shortened `-NonInteractive`): tagged by the owner at bd5e6c2 on 2026-12-15,
+released by the workflow (both workflows on the tag passed). Rebuilt from
+the tag with `collector_build.py`, the zip is byte-identical to the
+published one (SHA-256
+`0e1e87ba90a06eb3404d2a0119c1ebcc5af8f5a80aeb4a7428d49f0db1ad0352`, 31
+files, `CollectorVersion` 1.0.8). GitHub holds one attestation for that
+digest, from `release-collector.yml` at `refs/tags/collector-v1.0.8`; its
+signature was not checked here (Sigstore's servers are not reachable from
+the session), so `gh attestation verify` on the owner's PC is still to do.
+
 ### Model speed on the owner's PC (2026-12-13, 12:58)
 
 `ml\frames\Run-Benchmark.ps1` on the Ryzen 7 9800X3D (16 logical cores,

@@ -35,7 +35,9 @@ session', starting at Step 0."
   list) and 2026.12.12 (`os.long_uptime`, a note from 7 days without a
   restart; 38 fault types); benchmark.py times PyTorch on the GPU with the
   same copies as ONNX Runtime (`timing_includes` in the report).
-- **Collector 1.0.8 is merged, not tagged** (release notes
+- **Collector 1.0.8 is released** (tagged by the owner at bd5e6c2 on
+  2026-12-15; the rebuild from the tag is byte-identical, SHA-256 0e1e87ba...;
+  release notes
   `docs/release-notes/collector-v1.0.8.md`): hardening from an independent
   review of the send-back feature (2026-12-14: the hand-off creates its side
   file new and refuses a reparse-point temp folder; `\z` anchors;
@@ -43,7 +45,8 @@ session', starting at Step 0."
   and API fixes are live: only uploads are remembered for before/after, and
   only the same PC (CPU and motherboard) is offered; `/compare?ka=&kb=`
   redacted in both logs; no send-to.txt for `127.1`/`0.0.0.0`/`localhost.`;
-  `no-store` on a zip that has one. Next for the owner: tag 1.0.8.
+  `no-store` on a zip that has one. Next for the owner: `gh attestation
+  verify` on the 1.0.8 zip.
 - **Also new 2026-12-14:** "Analyse them again" on the Runs page
   (`GET`/`POST /api/runs/reanalysis`, up to 100 runs or 30 s per click,
   missing and unreadable uploads skipped); rules 2026.12.13

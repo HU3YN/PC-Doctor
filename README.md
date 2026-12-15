@@ -11,7 +11,7 @@ problem in front of you.
 **Status:** all ten phases of the [roadmap](docs/roadmap.md) have working,
 tested code. The collector and the diagnosis have run twelve times on the
 owner's gaming PC (GTA V, 2026-11-15 to 2026-12-13), collector releases
-1.0.0 to 1.0.7 are published, and the frame-time model's speed was measured on
+1.0.0 to 1.0.8 are published, and the frame-time model's speed was measured on
 the owner's CPU and RTX 5080. The cloud parts, the bot, the phone flow and
 the sensor node have only run in CI - [what is verified](docs/results.md) and
 [what only you can test](docs/testing.md#what-only-the-owner-can-prove).
