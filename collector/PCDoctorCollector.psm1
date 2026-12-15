@@ -915,7 +915,9 @@ function Select-PCDoctorNewestEvents {
         $bytes += $size
         $kept.Add($item)
     }
-    return [ordered]@{ events = @($kept); dropped = $sorted.Count - $kept.Count }
+    # .ToArray(), not @($kept): Windows PowerShell 5.1 throws "Argument types
+    # do not match" for @() over a List of ordered dictionaries here.
+    return [ordered]@{ events = $kept.ToArray(); dropped = $sorted.Count - $kept.Count }
 }
 
 function Get-PCDoctorAllEvents {
@@ -1052,7 +1054,7 @@ function Export-PCDoctorEventLogs {
         }
         $results.Add([ordered]@{ log = $log; file = $file; saved = $saved; bytes = $bytes; error = $problem })
     }
-    return @($results)
+    return $results.ToArray()  # not @($results): see Select-PCDoctorNewestEvents
 }
 
 function Save-PCDoctorEventLogs {

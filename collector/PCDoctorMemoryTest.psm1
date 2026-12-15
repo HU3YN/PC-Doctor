@@ -797,7 +797,9 @@ function Get-PCDoctorMemoryTestPlan {
     $room = $available - $reserve
     if (-not $Is64BitProcess) { $room = [math]::Min($room, $script:GiB) }
     if ($MaxBytes -gt 0) { $room = [math]::Min($room, $MaxBytes) }
-    $chunks = [int64][math]::Floor([math]::Max(0, $room) / $ChunkBytes)
+    # [int64]0, not 0: with a plain 0 PowerShell picks Max(int, int) and a
+    # room over 2 GB overflows (the first Windows CI run, 2026-12-15).
+    $chunks = [int64][math]::Floor([math]::Max([int64]0, $room) / $ChunkBytes)
     $test = $chunks * $ChunkBytes
     return [ordered]@{
         total_bytes         = $total
@@ -828,7 +830,7 @@ function Format-PCDoctorMemoryTestProgress {
         [double]$GigabytesPerSecond,
         [int64]$Errors
     )
-    $pct = [math]::Floor([math]::Min(100, [math]::Max(0, $Percent)))
+    $pct = [math]::Floor([math]::Min(100.0, [math]::Max(0.0, $Percent)))  # doubles: Max(0, 42.7) would round to 43
     $passText = if ($Passes -gt 0) { "pass $($Pass + 1) of $Passes" } else { "pass $($Pass + 1) (until stopped; % of this pass)" }
     $speed = $GigabytesPerSecond.ToString('0.0', $script:MemInvariant)
     return ('{0,3}%  {1}  {2}  {3} GB/s  errors: {4}' -f $pct, $passText, $Pattern, $speed, $Errors)
