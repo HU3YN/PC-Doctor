@@ -49,6 +49,19 @@ def close_session(session_id: str, _: Master) -> None:
         raise HTTPException(status_code=404, detail="That live session has ended or expired.")
 
 
+@router.post("/{session_id}/benchmark", status_code=201)
+def add_benchmark(session_id: str, body: dict[str, Any], _: Master) -> dict[str, Any]:
+    """Keep a load test's result with the session: the graphics load test runs
+    in the master's browser, which has no token. Checked like a "benchmark"
+    line from the collector."""
+    result = live.parse_benchmark(body)
+    if result is None:
+        raise HTTPException(status_code=400, detail="That is not a load test result.")
+    if not live.store.add_benchmark(session_id, result):
+        raise HTTPException(status_code=404, detail="That live session has ended or expired.")
+    return result
+
+
 @router.post("/{token}/samples")
 async def add_samples(token: str, request: Request) -> dict[str, Any]:
     """Add samples to a live session. The token can add, and read nothing back:
@@ -82,7 +95,7 @@ async def add_samples(token: str, request: Request) -> dict[str, Any]:
             status_code=404, detail="This live link is not valid (or no longer is)."
         )
     return {
-        "accepted": len(batch.frames) + len(batch.sensors),
+        "accepted": batch.accepted,
         "rejected": batch.rejected,
         "ended": session.ended,
     }

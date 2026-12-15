@@ -183,6 +183,7 @@ MASTER_ONLY = [
     ("get", "/api/live"),
     ("get", "/api/live/abc"),
     ("delete", "/api/live/abc"),
+    ("post", "/api/live/abc/benchmark"),
 ]
 # Any signed-in account may use these, but each sees only what is its own.
 SIGNED_IN = [

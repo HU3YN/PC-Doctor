@@ -5,7 +5,16 @@ tested sends samples with that token, about once a second, as NDJSON lines:
 
     {"type": "frame", "t": 12.34, "ms": 7.1}
     {"type": "sensor", "t": 12.0, "values": {"cpu_temp_c": 71.5, "gpu_load_pct": 98}}
+    {"type": "tree", "t": 12.0, "hardware": [{"name": "...", "kind": "Cpu",
+        "sensors": [{"name": "Core Max", "type": "Temperature", "value": 71.5, "unit": "°C"}]}]}
+    {"type": "benchmark", "name": "gpu_webgl", "version": 1, "seconds": 180, ...}
     {"type": "end"}
+
+A "tree" line is the whole sensor list of the PC (every chip, as a hardware
+monitor shows it), sent every few seconds: only the newest tree is kept, with
+a running lowest, highest and average per sensor. A "benchmark" line is the
+result of a load test; the master's Live page can also add one itself (the
+graphics load test runs in the browser, which has no token).
 
 Like a photo link, the token can only add: it reads nothing back. Samples go
 into a bounded buffer per session - the newest few thousand frames and the
@@ -39,6 +48,24 @@ MAX_BATCH_BYTES = 512 * 1024
 MAX_BATCH_LINES = 5000
 MAX_SENSOR_VALUES = 32
 _SENSOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+# The sensor tree: bounded however it is sent.
+MAX_TREE_SENSORS = 600  # in one tree; the rest of a longer one is left out
+MAX_TREE_HARDWARE = 64
+MAX_TREE_NAME = 80  # characters; longer names are cut
+MAX_TREE_UNIT = 16
+# Running figures per sensor: kept for at most this many sensors, so a PC (or
+# anyone with the token) sending new names every time cannot grow the session.
+MAX_TREE_STATS = 1200
+TREE_KINDS = frozenset(
+    "Cpu GpuNvidia GpuAmd GpuIntel Memory Motherboard SuperIO Storage Network Battery Other".split()
+)
+TREE_TYPES = frozenset(
+    "Temperature Load Clock Power Voltage Current Fan Control Data SmallData Throughput Level "
+    "Factor Frequency Energy Noise".split()
+)
+MAX_BENCHMARKS = 20  # results kept per session
+BENCHMARK_NAMES = frozenset({"gpu_webgl", "cpu"})
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 class SampleError(ValueError):
@@ -51,6 +78,12 @@ class Batch:
     sensors: list[tuple[float, dict[str, float]]] = field(default_factory=list)
     ended: bool = False
     rejected: int = 0
+    tree: dict[str, Any] | None = None  # the newest tree in the batch
+    benchmarks: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def accepted(self) -> int:
+        return len(self.frames) + len(self.sensors) + len(self.benchmarks) + (1 if self.tree else 0)
 
 
 def _finite(value: Any, low: float, high: float) -> float | None:
@@ -60,6 +93,80 @@ def _finite(value: Any, low: float, high: float) -> float | None:
     if not math.isfinite(number) or not low <= number <= high:
         return None
     return number
+
+
+def _text(value: Any, limit: int) -> str | None:
+    """A name from the PC: text without control characters, cut to `limit`."""
+    if not isinstance(value, str):
+        return None
+    cleaned = _CONTROL.sub("", value).strip()[:limit].strip()
+    return cleaned or None
+
+
+def parse_tree(item: dict[str, Any]) -> dict[str, Any] | None:
+    """One sensor tree, cleaned: known kinds and types, finite values, short
+    names, at most MAX_TREE_SENSORS sensors. None when nothing in it is usable."""
+    seconds = _finite(item.get("t"), 0, 24 * 3600)
+    hardware = item.get("hardware")
+    if seconds is None or not isinstance(hardware, list):
+        return None
+    kept: list[dict[str, Any]] = []
+    room = MAX_TREE_SENSORS
+    for part in hardware[:MAX_TREE_HARDWARE]:
+        if room <= 0:
+            break
+        if not isinstance(part, dict) or not isinstance(part.get("sensors"), list):
+            continue
+        name = _text(part.get("name"), MAX_TREE_NAME)
+        if name is None:
+            continue
+        kind = part.get("kind") if part.get("kind") in TREE_KINDS else "Other"
+        sensors: list[dict[str, Any]] = []
+        for sensor in part["sensors"][: MAX_TREE_SENSORS * 2]:
+            if len(sensors) >= room:
+                break
+            if not isinstance(sensor, dict):
+                continue
+            sensor_name = _text(sensor.get("name"), MAX_TREE_NAME)
+            kind_of = sensor.get("type")
+            value = _finite(sensor.get("value"), -1e9, 1e9)
+            if sensor_name is None or kind_of not in TREE_TYPES or value is None:
+                continue
+            unit = _text(sensor.get("unit"), MAX_TREE_UNIT) or ""
+            sensors.append({"name": sensor_name, "type": kind_of, "value": value, "unit": unit})
+        if sensors:
+            room -= len(sensors)
+            kept.append({"name": name, "kind": kind, "sensors": sensors})
+    if not kept:
+        return None
+    return {"t": seconds, "hardware": kept}
+
+
+def parse_benchmark(item: dict[str, Any]) -> dict[str, Any] | None:
+    """A load test's result: its name, version and figures. Unknown fields are dropped."""
+    name = item.get("name")
+    version = item.get("version")
+    seconds = _finite(item.get("seconds"), 0, 24 * 3600)
+    if name not in BENCHMARK_NAMES or seconds is None:
+        return None
+    if isinstance(version, bool) or not isinstance(version, int) or not 0 < version < 1000:
+        return None
+    result: dict[str, Any] = {"name": name, "version": version, "seconds": seconds}
+    for key, high in (("avg_fps", 100_000), ("low_1pct_fps", 100_000), ("score", 1e9)):
+        number = _finite(item.get(key), 0, high)
+        if number is not None:
+            result[key] = number
+    # When it ran, on the collector's clock (the t of the sensor readings), so
+    # the charts can mark it.
+    for key in ("t_start", "t_end"):
+        number = _finite(item.get(key), 0, 24 * 3600)
+        if number is not None:
+            result[key] = number
+    result["completed"] = item.get("completed") is True
+    renderer = _text(item.get("renderer"), 120)
+    if renderer:
+        result["renderer"] = renderer
+    return result
 
 
 def parse_batch(body: bytes) -> Batch:
@@ -101,9 +208,62 @@ def parse_batch(body: bytes) -> Batch:
                 batch.sensors.append((seconds, values))
             else:
                 batch.rejected += 1
+        elif kind == "tree":
+            tree = parse_tree(item)
+            if tree is None:
+                batch.rejected += 1
+            else:
+                batch.tree = tree
+        elif kind == "benchmark":
+            result = parse_benchmark(item)
+            if result is None:
+                batch.rejected += 1
+            else:
+                batch.benchmarks.append(result)
         else:
             batch.rejected += 1
     return batch
+
+
+def tree_key(hardware: str, sensor: str, kind: str) -> str:
+    return f"{hardware}\x1f{sensor}\x1f{kind}"
+
+
+def update_tree_stats(stats: dict[str, list[float]], tree: dict[str, Any]) -> None:
+    """Fold one tree into the running [lowest, highest, sum, count] per sensor."""
+    for part in tree["hardware"]:
+        for sensor in part["sensors"]:
+            key = tree_key(part["name"], sensor["name"], sensor["type"])
+            value = sensor["value"]
+            entry = stats.get(key)
+            if entry is None:
+                if len(stats) >= MAX_TREE_STATS:
+                    continue
+                stats[key] = [value, value, value, 1]
+            else:
+                entry[0] = min(entry[0], value)
+                entry[1] = max(entry[1], value)
+                entry[2] += value
+                entry[3] += 1
+
+
+def tree_view(tree: dict[str, Any] | None, stats: dict[str, list[float]]) -> dict[str, Any] | None:
+    """The newest tree with each sensor's lowest, highest and average so far."""
+    if tree is None:
+        return None
+    hardware = []
+    for part in tree["hardware"]:
+        sensors = []
+        for sensor in part["sensors"]:
+            entry = stats.get(tree_key(part["name"], sensor["name"], sensor["type"]))
+            figures = (
+                {"min": entry[0], "max": entry[1], "avg": round(entry[2] / entry[3], 3)}
+                if entry and entry[3]
+                else {"min": None, "max": None, "avg": None}
+            )
+            sensors.append({**sensor, **figures})
+        hardware.append({"name": part["name"], "kind": part["kind"], "sensors": sensors})
+    return {"t": tree["t"], "hardware": hardware}
 
 
 @dataclass
@@ -118,6 +278,9 @@ class Session:
     sensor_rows_total: int = 0
     last_sample: float | None = None
     ended: bool = False
+    tree: dict[str, Any] | None = None
+    tree_stats: dict[str, list[float]] = field(default_factory=dict)
+    benchmarks: deque = field(default_factory=lambda: deque(maxlen=MAX_BENCHMARKS))
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -184,7 +347,22 @@ class MemoryStore:
             if batch.frames or batch.sensors:
                 session.last_sample = now
             session.ended = session.ended or batch.ended
+            if batch.tree is not None:
+                session.tree = batch.tree
+                update_tree_stats(session.tree_stats, batch.tree)
+                session.last_sample = now
+            session.benchmarks.extend(batch.benchmarks)
             return session
+
+    def add_benchmark(self, session_id: str, result: dict[str, Any]) -> bool:
+        """The master adds a result (the browser's graphics load test)."""
+        with self._lock:
+            self._expire(time.time())
+            session = self._sessions.get(session_id)
+            if session is None:
+                return False
+            session.benchmarks.append(result)
+            return True
 
     def get(self, session_id: str) -> Session | None:
         with self._lock:
@@ -195,6 +373,8 @@ class MemoryStore:
             # A copy, so the caller reads it without holding the lock.
             copy = Session(**{**session.__dict__})
             copy.frames, copy.sensors = deque(session.frames), deque(session.sensors)
+            copy.benchmarks = deque(session.benchmarks, maxlen=MAX_BENCHMARKS)
+            copy.tree_stats = {key: list(entry) for key, entry in session.tree_stats.items()}
             return copy
 
     def list(self) -> list[Session]:
@@ -280,9 +460,39 @@ class RedisStore:
             pipe.hset(counts, "last", time.time())
         if batch.ended:
             pipe.hset(counts, "ended", 1)
+        if batch.tree is not None:
+            pipe.hset(counts, "last", time.time())
         pipe.expire(counts, ttl)
         pipe.execute()
+        if batch.tree is not None:
+            # Read, fold in, write back. Not atomic: one collector sends one
+            # tree every few seconds, so two writers at once is not expected,
+            # and the worst a race does is lose one tree's figures.
+            stats_key = self._key("treestats", session_id)
+            raw = self.redis.get(stats_key)
+            stats = json.loads(raw) if raw else {}
+            update_tree_stats(stats, batch.tree)
+            self.redis.set(self._key("tree", session_id), json.dumps(batch.tree), ex=ttl)
+            self.redis.set(stats_key, json.dumps(stats), ex=ttl)
+        self._push_benchmarks(session_id, batch.benchmarks, ttl)
         return self.get(session_id, with_samples=False)
+
+    def _push_benchmarks(self, session_id: str, results: list[dict[str, Any]], ttl: int) -> None:
+        if not results:
+            return
+        key = self._key("benchmarks", session_id)
+        pipe = self.redis.pipeline()
+        pipe.rpush(key, *[json.dumps(r) for r in results])
+        pipe.ltrim(key, -MAX_BENCHMARKS, -1)
+        pipe.expire(key, ttl)
+        pipe.execute()
+
+    def add_benchmark(self, session_id: str, result: dict[str, Any]) -> bool:
+        ttl = self._ttl(session_id)
+        if not ttl:
+            return False
+        self._push_benchmarks(session_id, [result], ttl)
+        return True
 
     def get(self, session_id: str, with_samples: bool = True) -> Session | None:
         raw = self.redis.get(self._key("meta", session_id))
@@ -306,6 +516,12 @@ class RedisStore:
             for item in self.redis.lrange(self._key("sensors", session_id), 0, -1):
                 seconds, values = json.loads(item)
                 session.sensors.append((seconds, values))
+            for item in self.redis.lrange(self._key("benchmarks", session_id), 0, -1):
+                session.benchmarks.append(json.loads(item))
+            tree = self.redis.get(self._key("tree", session_id))
+            stats = self.redis.get(self._key("treestats", session_id))
+            session.tree = json.loads(tree) if tree else None
+            session.tree_stats = json.loads(stats) if stats else {}
         return session
 
     def list(self) -> list[Session]:
@@ -325,6 +541,9 @@ class RedisStore:
             self._key("frames", session_id),
             self._key("sensors", session_id),
             self._key("counts", session_id),
+            self._key("tree", session_id),
+            self._key("treestats", session_id),
+            self._key("benchmarks", session_id),
         )
         self.redis.zrem(self._key("index"), session_id)
         # The token key expires by itself; without its meta it leads nowhere.
@@ -371,4 +590,6 @@ def view(session: Session) -> dict[str, Any]:
         "stats": stats,
         "frames": [{"t": t, "ms": ms} for t, ms in frames],
         "sensors": [{"t": t, "values": values} for t, values in session.sensors],
+        "tree": tree_view(session.tree, session.tree_stats),
+        "benchmarks": list(session.benchmarks),
     }

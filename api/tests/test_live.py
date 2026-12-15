@@ -111,6 +111,176 @@ def test_only_the_newest_sessions_are_kept(client, monkeypatch):
     assert listed == ids[:1:-1]
 
 
+def tree_line(t: float, cpu_temp: float, **extra) -> dict:
+    return {
+        "type": "tree",
+        "t": t,
+        "hardware": [
+            {
+                "name": "AMD Ryzen 7 9800X3D",
+                "kind": "Cpu",
+                "sensors": [
+                    {
+                        "name": "Core (Tctl/Tdie)",
+                        "type": "Temperature",
+                        "value": cpu_temp,
+                        "unit": "°C",
+                    },
+                    {"name": "Package", "type": "Power", "value": 80.5, "unit": "W"},
+                ],
+            }
+        ],
+        **extra,
+    }
+
+
+def test_the_sensor_tree_keeps_the_newest_with_running_figures(client, guest):
+    session = open_session(client)
+    for t, temp in ((2, 60.0), (4, 80.0), (6, 70.0)):
+        answer = guest.post(session["samples_path"], content=ndjson(tree_line(t, temp))).json()
+        assert answer == {"accepted": 1, "rejected": 0, "ended": False}
+    tree = client.get(f"/api/live/{session['id']}").json()["tree"]
+    assert tree["t"] == 6
+    [cpu] = tree["hardware"]
+    assert cpu["name"] == "AMD Ryzen 7 9800X3D" and cpu["kind"] == "Cpu"
+    temp = cpu["sensors"][0]
+    assert temp == {
+        "name": "Core (Tctl/Tdie)",
+        "type": "Temperature",
+        "value": 70.0,
+        "unit": "°C",
+        "min": 60.0,
+        "max": 80.0,
+        "avg": 70.0,
+    }
+
+
+def test_no_tree_yet_reads_as_none(client):
+    session = open_session(client)
+    seen = client.get(f"/api/live/{session['id']}").json()
+    assert seen["tree"] is None and seen["benchmarks"] == []
+
+
+def test_a_hostile_tree_is_cleaned_and_bounded(client, guest):
+    session = open_session(client)
+    many = [{"name": f"s{i}", "type": "Voltage", "value": 1.2, "unit": "V"} for i in range(900)]
+    hostile = {
+        "type": "tree",
+        "t": 1,
+        "hardware": [
+            {"name": "x" * 500 + "\u0000\u001b[31m", "kind": "Spaceship", "sensors": many},
+            {
+                "name": "Second",
+                "kind": "Memory",
+                "sensors": [{"name": "Used", "type": "Load", "value": 50, "unit": "%"}],
+            },
+            {
+                "name": "",
+                "kind": "Cpu",
+                "sensors": [{"name": "a", "type": "Load", "value": 1, "unit": "%"}],
+            },
+            "not an object",
+            {"name": "No sensors", "kind": "Cpu", "sensors": "nope"},
+        ],
+    }
+    bad_sensors = {
+        "type": "tree",
+        "t": 2,
+        "hardware": [
+            {
+                "name": "GPU",
+                "kind": "GpuNvidia",
+                "sensors": [
+                    {"name": "inf", "type": "Temperature", "value": "Infinity", "unit": "°C"},
+                    {"name": "bool", "type": "Temperature", "value": True, "unit": "°C"},
+                    {"name": "huge", "type": "Temperature", "value": 1e300, "unit": "°C"},
+                    {"name": "kind", "type": "Magic", "value": 1, "unit": "°C"},
+                    {"name": ["list"], "type": "Load", "value": 1, "unit": "%"},
+                    {"name": "Core", "type": "Temperature", "value": 55, "unit": "x" * 100},
+                ],
+            }
+        ],
+    }
+    body = ndjson(
+        hostile, {"type": "tree", "t": 3, "hardware": "nope"}, {"type": "tree", "hardware": []}
+    )
+    answer = guest.post(session["samples_path"], content=body).json()
+    assert answer["accepted"] == 1 and answer["rejected"] == 2
+    tree = client.get(f"/api/live/{session['id']}").json()["tree"]
+    first = tree["hardware"][0]
+    assert first["name"] == "x" * live.MAX_TREE_NAME and first["kind"] == "Other"
+    assert sum(len(part["sensors"]) for part in tree["hardware"]) == live.MAX_TREE_SENSORS
+    assert len(tree["hardware"]) == 1  # the cap was reached before the second part
+
+    guest.post(
+        session["samples_path"],
+        content=b'{"type":"tree","t":2,"hardware":[{"name":"GPU","kind":"GpuNvidia","sensors":[{"name":"inf","type":"Temperature","value":Infinity,"unit":"C"}]}]}',
+    )
+    guest.post(session["samples_path"], content=ndjson(bad_sensors))
+    tree = client.get(f"/api/live/{session['id']}").json()["tree"]
+    [gpu] = tree["hardware"]
+    assert [s["name"] for s in gpu["sensors"]] == ["Core"]
+    assert gpu["sensors"][0]["unit"] == "x" * live.MAX_TREE_UNIT
+
+
+def test_the_running_figures_are_bounded(client, guest, monkeypatch):
+    monkeypatch.setattr(live, "MAX_TREE_STATS", 5)
+    session = open_session(client)
+    for round_ in range(3):
+        sensors = [
+            {"name": f"r{round_}s{i}", "type": "Load", "value": i, "unit": "%"} for i in range(4)
+        ]
+        line = {
+            "type": "tree",
+            "t": round_,
+            "hardware": [{"name": "Board", "kind": "Motherboard", "sensors": sensors}],
+        }
+        guest.post(session["samples_path"], content=ndjson(line))
+    stored = live.store.get(session["id"])
+    assert len(stored.tree_stats) == 5
+    tree = client.get(f"/api/live/{session['id']}").json()["tree"]
+    assert tree["hardware"][0]["sensors"][0]["min"] is None  # past the cap: no figures, still shown
+
+
+GPU_RESULT = {
+    "name": "gpu_webgl",
+    "version": 1,
+    "seconds": 60,
+    "avg_fps": 144.2,
+    "low_1pct_fps": 120.5,
+    "score": 873,
+    "completed": True,
+    "renderer": "Some GPU",
+    "t_start": 10,
+    "t_end": 70,
+    "extra": "dropped",
+}
+
+
+def test_the_master_keeps_a_load_test_result_with_the_session(client, guest):
+    session = open_session(client)
+    path = f"/api/live/{session['id']}/benchmark"
+    saved = client.post(path, json=GPU_RESULT)
+    assert saved.status_code == 201
+    assert "extra" not in saved.json()
+    assert guest.post(path, json=GPU_RESULT).status_code == 401
+    assert client.post(path, json={**GPU_RESULT, "name": "other"}).status_code == 400
+    assert client.post(path, json={**GPU_RESULT, "version": True}).status_code == 400
+    assert client.post(path, json={**GPU_RESULT, "seconds": -1}).status_code == 400
+    assert client.post("/api/live/nope/benchmark", json=GPU_RESULT).status_code == 404
+    # The collector can send one as a line too.
+    line = {**GPU_RESULT, "type": "benchmark", "name": "cpu", "avg_fps": float("nan")}
+    sent = guest.post(session["samples_path"], content=json.dumps(line).encode())
+    assert sent.json()["accepted"] == 1
+    results = client.get(f"/api/live/{session['id']}").json()["benchmarks"]
+    assert [r["name"] for r in results] == ["gpu_webgl", "cpu"]
+    assert results[0]["score"] == 873 and results[0]["renderer"] == "Some GPU"
+    assert "avg_fps" not in results[1]  # NaN is not a number
+    for _ in range(live.MAX_BENCHMARKS + 5):
+        client.post(path, json=GPU_RESULT)
+    assert len(client.get(f"/api/live/{session['id']}").json()["benchmarks"]) == live.MAX_BENCHMARKS
+
+
 redis = pytest.importorskip("redis")
 
 
@@ -198,6 +368,26 @@ def test_the_redis_store_keeps_and_trims_samples(client, guest, monkeypatch):
     assert [s["id"] for s in client.get("/api/live").json()] == [session["id"]]
     assert client.delete(f"/api/live/{session['id']}").status_code == 204
     assert client.get(f"/api/live/{session['id']}").status_code == 404
+
+
+def test_the_redis_store_keeps_the_tree_and_results(client, guest, monkeypatch):
+    fake = FakeRedis()
+    live.store = live.RedisStore(fake)
+    monkeypatch.setattr(live, "MAX_BENCHMARKS", 2)
+    session = open_session(client)
+    guest.post(session["samples_path"], content=ndjson(tree_line(1, 50.0), tree_line(2, 40.0)))
+    guest.post(session["samples_path"], content=ndjson(tree_line(3, 90.0)))
+    for _ in range(3):
+        assert (
+            client.post(f"/api/live/{session['id']}/benchmark", json=GPU_RESULT).status_code == 201
+        )
+    seen = client.get(f"/api/live/{session['id']}").json()
+    temp = seen["tree"]["hardware"][0]["sensors"][0]
+    # Only the newest tree of a batch counts, so 40 then 90.
+    assert (temp["value"], temp["min"], temp["max"], temp["avg"]) == (90.0, 40.0, 90.0, 65.0)
+    assert len(seen["benchmarks"]) == 2
+    assert client.delete(f"/api/live/{session['id']}").status_code == 204
+    assert not [key for key in fake.data if session["id"] in key and "index" not in key]
 
 
 def test_with_redis_the_batch_limit_is_shared_too(monkeypatch):
