@@ -93,6 +93,19 @@ means the same as `null`.
   web page ignore it). A value equal to or above what Windows offers is kept:
   above it, it suggests the cable or port is the limit. A `null` proves
   nothing. `gpu[].refresh_hz` stays as it was.
+- `specs.json` `device_problems` (added 2026-12-13, collector 1.0.7): one
+  entry per device Device Manager shows with a problem, at most 50: `name`
+  (kept only for hardware classes), `class` and `problem_code` (Windows'
+  `ConfigManagerErrorCode`, e.g. 28 for no driver). An empty list means none;
+  `null` means Windows could not list them.
+- `specs.json` `page_file` (added 2026-12-13, collector 1.0.7): `automatic`
+  (Windows manages the size), `files` (how many page files are in use) and
+  `total_mb`. No paths.
+- `disks.json` `volumes[].disk_number` (added 2026-12-13, collector 1.0.7):
+  the `number` of the physical disk that holds the drive letter, or `null`.
+- `specs.json` `restart_pending` (added 2026-12-14, collector 1.0.8): `true`
+  when Windows waits for a restart to finish installing updates, `false` when
+  not, `null` when the registry could not be read.
 
 ## sensors.csv columns
 

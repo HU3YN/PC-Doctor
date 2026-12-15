@@ -31,7 +31,10 @@ junk): `specs.displays[]`, `memory.modules[].bank`,
 `disks.physical_disks[].bus_type` and `.number`, `capture.load_at_start`
 (with `drawing_process`, `drawing_3d_pct`), `capture.temperature_driver`,
 `capture.overhead`, `capture.foreground`, `capture.presentmon.gpu_busy_seconds`,
-`.other_programs`, `.picked_by` and `.more_frames_elsewhere`. `json_file` mixes these in, so every
+`.other_programs`, `.picked_by` and `.more_frames_elsewhere`, and from
+collector 1.0.7 and 1.0.8 `specs.device_problems`, `specs.page_file`,
+`specs.restart_pending`, `specs.os.uptime_hours` and
+`disks.volumes[].disk_number`. `json_file` mixes these in, so every
 loader test sees them. For the CSV files, `presentmon_modes_and_gaps` sets
 `PresentMode` to values like `Composed: Flip` and junk, puts frame gaps over
 1000 ms (and NaN, inf, negative) into the frame-time columns and cuts the
@@ -95,6 +98,8 @@ or `execs` from the Go fuzzer.
 | Go, `FuzzCleanRun`, 60 s, 2026-12-02 (go1.26.11) | 1,138,092 | 61 s | 0 | - |
 | Python, `long` profile, `test_fuzz_stutter_rules.py` only, 2026-12-08 (rules 2026.12.3; Hypothesis 6.170.33, Python 3.13.18) | 5,000 (479 invalid not counted). Outcomes: 36% stutter by rate or lows, 24% hitches apart, 16% not judged, 13% smooth, 2% one burst | 4 min 23 s | 0 | - |
 | The same after rules 2026.12.4 (play-time spans, note only when the verdict changed), 2026-12-08 | 5,000 (467 invalid not counted). Outcomes: 35% stutter by rate or lows, 24% hitches apart, 16% not judged, 13% smooth, 2% one burst | 4 min 30 s | 0 | - |
+| `test_loader_with_hostile_optional_fields` only, 20,000 inputs, 2026-12-15, with the collector 1.0.7/1.0.8 fields added (rules 2026.12.13; Hypothesis 6.170.33, Python 3.13.18) | 13,563 before it stopped on the first failure | not timed | 1 new (bug 11) | 1 |
+| The same after the fix | 19,986 (2,056 invalid not counted) | 20 min 51 s | 0 | - |
 
 The bugs, each with a regression test (`W` = `workers/tests/test_fuzz_regressions.py`,
 `A` = `api/tests/test_ingest_regressions.py`):
@@ -124,3 +129,9 @@ The bugs, each with a regression test (`W` = `workers/tests/test_fuzz_regression
 10. `presentmon.py`: a frame time of `5e-324` (1000 / it is inf) or `1e308`
     (two of them sum to inf) put infinity into the frame statistics. Frame
     times outside 0.001 ms - 1 hour are now skipped. (W)
+11. `loader.py`: JSON's non-standard `NaN` and `Infinity`, and numbers too
+    big for a float (`1e999`), were read as NaN or infinity. Found
+    2026-12-15 once the 1.0.7 fields were fuzzed: `page_file.automatic` of
+    `NaN` went straight into the evidence of "Windows has no page file", so
+    the result could not be stored as JSON. The loader now reads all three
+    as `null`, for every file and field at once. (W)

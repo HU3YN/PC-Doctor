@@ -224,6 +224,46 @@ _bus = _field(
     )
 )
 _disk_number = _field(st.one_of(st.none(), st.integers(-3, 40)))
+_device_class = _field(
+    st.one_of(
+        st.none(),
+        st.sampled_from(
+            ["Display", "DiskDrive", "Net", "USB", "Processor", "", "display "]
+        ),
+        st.text(max_size=20),
+    )
+)
+_problem_code = _field(
+    st.one_of(
+        st.none(), st.integers(-5, 60), st.sampled_from([0, 10, 22, 24, 28, 43, 45])
+    )
+)
+_hours = _field(
+    st.one_of(
+        st.none(),
+        st.floats(-10, 100_000),
+        st.integers(0, 10**9),
+        st.sampled_from([167.9, 168.0]),
+    )
+)
+
+
+@st.composite
+def _device_problem(draw: st.DrawFn) -> Any:
+    return {
+        "name": draw(_text),
+        "class": draw(_device_class),
+        "problem_code": draw(_problem_code),
+    }
+
+
+@st.composite
+def _page_file(draw: st.DrawFn) -> Any:
+    return {
+        "automatic": draw(_flag),
+        "files": draw(_field(st.one_of(st.none(), st.integers(-2, 20)))),
+        "total_mb": draw(_count),
+    }
 
 
 @st.composite
@@ -384,6 +424,19 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
                 module["slot"] = draw(_text)
         if draw(st.integers(0, 6)) == 0:
             memory["modules"] = draw(junk)
+        # Collector 1.0.7 and 1.0.8.
+        if draw(st.booleans()):
+            document["device_problems"] = draw(
+                st.one_of(
+                    st.lists(_device_problem(), max_size=8), _device_problem(), junk
+                )
+            )
+        if draw(st.booleans()):
+            document["page_file"] = draw(st.one_of(_page_file(), junk))
+        if draw(st.booleans()):
+            document["restart_pending"] = draw(_flag)
+        if draw(st.booleans()):
+            _as_dict(document, "os")["uptime_hours"] = draw(_hours)
     elif name == "disks.json":
         disks = _as_list_of_dicts(
             document, "physical_disks", lambda: {"name": "Disk", "media_type": "SSD"}
@@ -396,6 +449,15 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
                 disk["bus_type"] = draw(_bus)
             if draw(st.booleans()):
                 disk["number"] = draw(_disk_number)
+        volumes = _as_list_of_dicts(
+            document, "volumes", lambda: {"drive_letter": "C", "is_system": True}
+        )
+        document["volumes"] = volumes
+        for volume in volumes:
+            if draw(st.booleans()):
+                volume["disk_number"] = draw(_disk_number)
+            if draw(st.integers(0, 3)) == 0:
+                volume["is_system"] = draw(_flag)
         if draw(st.integers(0, 6)) == 0:
             document["physical_disks"] = draw(junk)
     elif name == "manifest.json":

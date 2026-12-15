@@ -16,6 +16,7 @@ crash: a technician should still get whatever the rest of the run can tell.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,6 +87,11 @@ def parse_time(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _finite_float(text: str) -> float | None:
+    value = float(text)
+    return value if math.isfinite(value) else None
+
+
 def _read_json(path: Path, notes: list[str], limit: int = MAX_JSON_BYTES) -> Any:
     if not path.is_file():
         return None
@@ -94,7 +100,14 @@ def _read_json(path: Path, notes: list[str], limit: int = MAX_JSON_BYTES) -> Any
         return None
     try:
         # utf-8-sig: Windows PowerShell 5.1 writes a byte-order mark.
-        return json.loads(path.read_text(encoding="utf-8-sig", errors="replace"))
+        # NaN, Infinity and numbers too big for a float (1e999) are not JSON
+        # and cannot be stored as JSON again: they read as null, so no rule
+        # copies one into a finding.
+        return json.loads(
+            path.read_text(encoding="utf-8-sig", errors="replace"),
+            parse_constant=lambda _name: None,
+            parse_float=_finite_float,
+        )
     # ValueError also covers a number too long to convert; RecursionError a
     # file nested thousands of levels deep. Both are damaged or hostile files.
     except (ValueError, RecursionError, OSError) as error:

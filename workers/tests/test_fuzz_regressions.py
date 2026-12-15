@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from pcdoctor_analysis import analyze_run_dir, load_run_dir
+from pcdoctor_analysis import analyze_run_dir, load_run_dir, synth
 from pcdoctor_analysis.presentmon import (
     PresentMonError,
     compute_frame_stats,
@@ -197,3 +197,18 @@ def test_presentmon_reader_reads_a_stream_twice_and_strips_the_bom(tmp_path):
     path.write_bytes(b"\xef\xbb\xbf" + text.encode())
     from_file = parse_presentmon_csv(path)
     assert from_stream.frame_times_ms == from_file.frame_times_ms == [7.0, 8.0]
+
+
+def test_nan_and_infinity_in_json_read_as_null(tmp_path):
+    # Fuzz find 2026-12-15: page_file.automatic = NaN reached the evidence of
+    # os.no_page_file, and the result could not be stored as JSON.
+    sample = synth.build("healthy")
+    sample.write(tmp_path)
+    specs = json.loads((tmp_path / "specs.json").read_text(encoding="utf-8"))
+    specs["page_file"] = {"automatic": "__NAN__", "files": 0, "total_mb": "__BIG__"}
+    text = json.dumps(specs).replace('"__NAN__"', "NaN").replace('"__BIG__"', "1e999")
+    (tmp_path / "specs.json").write_text(text, encoding="utf-8")
+    result = analyze_run_dir(tmp_path)
+    json.dumps(result.to_dict(), allow_nan=False)
+    finding = next(f for f in result.findings if f.code == "os.no_page_file")
+    assert finding.evidence["managed_by_windows"] is None
