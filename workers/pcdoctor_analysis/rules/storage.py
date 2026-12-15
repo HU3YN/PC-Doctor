@@ -153,38 +153,77 @@ def drive_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
         return None
     findings: list[Finding] = []
     for disk, temp in readings:
-        is_hdd = str(disk.get("media_type") or "").upper() == "HDD"
-        limit = t.hdd_temp_warn_c if is_hdd else t.ssd_temp_warn_c
+        kind = _drive_kind(disk)
+        limit = t.hdd_temp_warn_c if kind == "hdd" else t.ssd_temp_warn_c
         if temp < limit:
             continue
+        if kind == "hdd":
+            meaning = "Hard drives wear much faster above 50-55 °C."
+            first_check = "Check airflow over the drive bays."
+        elif kind == "nvme":
+            meaning = (
+                "NVMe drives slow themselves down when hot, which shows up as long pauses "
+                "while loading or copying."
+            )
+            first_check = (
+                "Fit the motherboard's M.2 heatsink (and remove the plastic film from its "
+                "thermal pad)."
+            )
+        elif kind == "ssd":
+            meaning = (
+                "That is at or above the top of the range most SSDs are made for; a hot SSD "
+                "can slow itself down and wears faster."
+            )
+            first_check = (
+                "Check airflow over the drive. If it is an M.2 drive, fit the motherboard's "
+                "M.2 heatsink; if it is a 2.5-inch drive, move it out of the path of hot air "
+                "or put a fan near it."
+            )
+        else:
+            meaning = (
+                "Windows does not say what kind of drive this is (common for drives in a USB "
+                "enclosure), but this is hot for any drive."
+            )
+            first_check = (
+                "If it is in a USB enclosure, give the enclosure room and air, and do not "
+                "leave it on a warm surface."
+            )
         findings.append(
             Finding(
                 code="storage.drive_hot",
                 category="thermal",
                 severity=Severity.WARNING,
                 title=f"Drive running hot: {_name(disk)} at {temp:.0f} °C",
-                summary=(
-                    f"{_name(disk)} reported {temp:.0f} °C. "
-                    + (
-                        "Hard drives wear much faster above 50-55 °C."
-                        if is_hdd
-                        else "NVMe drives throttle their speed when hot, which shows up as "
-                        "long pauses while loading or copying."
-                    )
-                ),
+                summary=f"{_name(disk)} reported {temp:.0f} °C. {meaning}",
                 next_checks=[
-                    "Fit the motherboard's M.2 heatsink (and remove the plastic film from its "
-                    "thermal pad)."
-                    if not is_hdd
-                    else "Check airflow over the drive bays.",
+                    first_check,
                     "Move the drive away from the graphics card's exhaust if there is another "
                     "slot.",
                     "Improve case airflow.",
                 ],
-                evidence={"disk": _name(disk), "temperature_c": temp, "limit_c": limit},
+                evidence={
+                    "disk": _name(disk),
+                    "temperature_c": temp,
+                    "limit_c": limit,
+                    "drive_kind": kind,
+                },
             )
         )
     return findings
+
+
+def _drive_kind(disk: dict[str, Any]) -> str:
+    """'hdd', 'nvme', 'ssd' (a non-NVMe SSD, usually SATA) or 'unknown'
+    (media "Unspecified", as drives in USB enclosures often report)."""
+    media = _media(disk)
+    bus = str(disk.get("bus_type") or "").strip().upper()
+    if media == "HDD":
+        return "hdd"
+    if media in ("SSD", "SCM"):
+        return "nvme" if bus == "NVME" else "ssd"
+    if bus == "NVME":
+        return "nvme"  # only NVMe drives use that bus
+    return "unknown"
 
 
 @rule(
@@ -196,6 +235,7 @@ def drive_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
 )
 def low_space(run: RunData, t: Thresholds) -> list[Finding] | None:
     volumes = run.disks.get("volumes", []) if run.disks else []
+    by_number = {int(n): d for d in _disks(run) if (n := _number(d.get("number"))) is not None}
     usable = []
     for volume in volumes:
         size = _number(volume.get("size_bytes"))
@@ -205,16 +245,22 @@ def low_space(run: RunData, t: Thresholds) -> list[Finding] | None:
             continue
         if size < t.low_space_min_volume_gb * GB:
             continue
-        usable.append((letter, size, free, bool(volume.get("is_system"))))
+        number = _number(volume.get("disk_number"))
+        disk = by_number.get(int(number)) if number is not None else None
+        kind = _drive_kind(disk) if disk else "unknown"
+        usable.append((letter, size, free, bool(volume.get("is_system")), kind))
     if not usable:
         return None
     findings: list[Finding] = []
-    for letter, size, free, is_system in usable:
+    for letter, size, free, is_system, kind in usable:
         share = free / size if size else 1.0
         low_share = share < t.low_space_free_share
         low_system = is_system and free < t.low_space_system_free_gb * GB
         if not (low_share or low_system):
             continue
+        is_ssd = kind in ("nvme", "ssd")
+        # A data drive with plenty of room left in gigabytes is only a note.
+        roomy = not is_system and free >= t.low_space_data_floor_gb * GB
         summary = (
             f"Drive {letter}: has {free / GB:.1f} GB free of {size / GB:.0f} GB "
             f"({share:.0%} free). "
@@ -224,26 +270,42 @@ def low_space(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "This is the Windows drive: when it runs out of room, updates fail, the page "
                 "file cannot grow, and programs crash or stutter."
             )
+        elif roomy:
+            summary += (
+                "It is not the Windows drive and still has room for now, so this is only "
+                "worth knowing before it fills up."
+            )
         else:
-            summary += "A nearly full SSD also gets slower, because it has no spare room to work."
+            summary += "It is not the Windows drive, but it will soon be full."
+        if is_ssd:
+            summary += " A nearly full SSD also gets slower, because it has no spare room to work."
+        checks = [
+            "Run Disk Cleanup / Storage Sense, including 'Clean up system files'.",
+            "Uninstall unused games and programs, or move them to another drive.",
+        ]
+        if is_ssd:
+            checks.append("Keep at least 15-20% of an SSD free.")
         findings.append(
             Finding(
                 code="storage.low_space",
                 category="storage",
-                severity=Severity.WARNING,
-                title=f"Drive {letter}: is almost full ({free / GB:.1f} GB free)",
+                severity=Severity.INFO if roomy else Severity.WARNING,
+                title=(
+                    f"Drive {letter}: is {1 - share:.0%} full ({free / GB:.1f} GB free)"
+                    if roomy
+                    else f"Drive {letter}: is almost full ({free / GB:.1f} GB free)"
+                ),
                 summary=summary,
-                next_checks=[
-                    "Run Disk Cleanup / Storage Sense, including 'Clean up system files'.",
-                    "Uninstall unused games and programs, or move them to another drive.",
-                    "Keep at least 15-20% of an SSD free.",
-                ],
+                next_checks=checks
+                if not roomy
+                else ["Nothing urgent. Move or delete what you no longer need when convenient."],
                 evidence={
                     "drive": letter,
                     "free_gb": round(free / GB, 1),
                     "size_gb": round(size / GB, 1),
                     "free_share": round(share, 3),
                     "is_system": is_system,
+                    "drive_kind": kind,
                 },
             )
         )

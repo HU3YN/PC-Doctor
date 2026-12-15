@@ -773,13 +773,55 @@ def test_drive_temperature_limits_differ_for_ssd_and_hdd():
     )
 
 
-def volume(letter, size_gb, free_gb, system=False):
-    return {
+def test_drive_hot_advice_follows_the_drive_type():
+    # Reviewer probe E2: a 2.5-inch SATA SSD at 71 °C used to get NVMe text and
+    # M.2 heatsink advice.
+    sata = disk(name="Samsung SSD 870 EVO 1TB", bus_type="SATA", reliability={"temperature_c": 71})
+    finding = one(storage.drive_hot(make_run(disks=disks(sata)), T))
+    assert finding.evidence["drive_kind"] == "ssd"
+    assert "NVMe" not in finding.summary
+    assert finding.next_checks[0].startswith("Check airflow over the drive")
+    nvme = disk(bus_type="NVMe", reliability={"temperature_c": 71})
+    finding = one(storage.drive_hot(make_run(disks=disks(nvme)), T))
+    assert "NVMe" in finding.summary and "M.2 heatsink" in finding.next_checks[0]
+    # A USB enclosure reporting "Unspecified": the type is not guessed.
+    usb = disk(media_type="Unspecified", bus_type="USB", reliability={"temperature_c": 71})
+    finding = one(storage.drive_hot(make_run(disks=disks(usb)), T))
+    assert finding.evidence["drive_kind"] == "unknown"
+    assert "NVMe" not in finding.summary and "USB enclosure" in finding.next_checks[0]
+
+
+def volume(letter, size_gb, free_gb, system=False, number=None):
+    out = {
         "drive_letter": letter,
         "size_bytes": size_gb * GB,
         "free_bytes": free_gb * GB,
         "is_system": system,
     }
+    if number is not None:
+        out["disk_number"] = number
+    return out
+
+
+def test_low_space_on_a_big_data_drive_is_a_note_and_hdds_get_no_ssd_text():
+    # Reviewer probe E: a 4 TB hard disk with 300 GB free warned "almost full"
+    # and said "A nearly full SSD also gets slower".
+    hdd = disk(name="WDC WD40EZAZ", media_type="HDD", bus_type="SATA", number=1)
+    ssd = disk(name="Samsung SSD 980", bus_type="NVMe", number=0)
+    big = disks(
+        ssd, hdd, volumes=[volume("C", 930, 412, True, 0), volume("D", 3726, 300, number=1)]
+    )
+    finding = one(storage.low_space(make_run(disks=big), T))
+    assert finding.severity is Severity.INFO
+    assert "SSD" not in finding.summary
+    assert not any("SSD" in c for c in finding.next_checks)
+    # Under the 50 GB floor it warns, and on an SSD it says why that matters.
+    tight = disks(
+        ssd, hdd, volumes=[volume("C", 930, 412, True, 0), volume("D", 466, 30, number=0)]
+    )
+    finding = one(storage.low_space(make_run(disks=tight), T))
+    assert finding.severity is Severity.WARNING
+    assert "nearly full SSD" in finding.summary
 
 
 def test_low_space():

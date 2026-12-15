@@ -154,6 +154,10 @@ class Thresholds:
     low_space_free_share: float = 0.10
     low_space_system_free_gb: float = 15.0
     low_space_min_volume_gb: float = 8.0  # ignore recovery / EFI partitions
+    # A drive other than Windows' under the share line warns only when it also
+    # has less than this left; a 4 TB data drive with 300 GB free is a note,
+    # not a fault (review 2026-12-15).
+    low_space_data_floor_gb: float = 50.0
     # --- events
     unexpected_shutdowns_crit: int = 3
     bluescreens_crit: int = 3
