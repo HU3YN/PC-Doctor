@@ -100,6 +100,28 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+# As administrator, modules load only from Windows' own folder and Program
+# Files, never from the user's Documents\WindowsPowerShell\Modules (first in
+# PSModulePath on Windows PowerShell 5.1), where any program running as the
+# user could put a module named like one the collector uses (CimCmdlets,
+# Storage) that would then load as administrator (review 2026-12-15). Set
+# before the first command that can load a module, so the check is plain
+# .NET; restored with PATH before the script ends.
+$userModulePath = $env:PSModulePath
+$elevatedAtStart = $false
+try {
+    $elevatedAtStart = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+} catch { }
+if ($elevatedAtStart) {
+    $systemModules = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\Modules'
+    $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+    $env:PSModulePath = $systemModules + ';' + $programFiles + '\WindowsPowerShell\Modules'
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        # PowerShell 7's own modules (CimCmdlets and the rest) live in its
+        # install folder, which only administrators can change.
+        $env:PSModulePath = $PSHOME + '\Modules;' + $programFiles + '\PowerShell\Modules;' + $env:PSModulePath
+    }
+}
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Import-Module (Join-Path $scriptDir 'PCDoctorCollector.psm1') -Force -DisableNameChecking
 
@@ -202,6 +224,7 @@ try {
 } catch {
     Write-Host "Cannot create the output folder $runDir : $($_.Exception.Message)" -ForegroundColor Red
     $env:PATH = $userPath
+    $env:PSModulePath = $userModulePath
     exit 1
 }
 
@@ -849,5 +872,6 @@ if ($zipPath -and $interactive -and -not $uploaded -and (Test-Path -LiteralPath 
 }
 Write-Host ''
 $env:PATH = $userPath
+$env:PSModulePath = $userModulePath
 if ($uploadFailed) { exit 2 }
 exit 0

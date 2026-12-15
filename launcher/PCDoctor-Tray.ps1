@@ -102,6 +102,20 @@ function Test-PortFree([int]$Port, [string]$Address) {
     }
 }
 
+function Invoke-TaskKill {
+    # Ends a process and its children. taskkill writes to stderr when the
+    # process is already gone, and in Windows PowerShell 5.1 native stderr
+    # under $ErrorActionPreference = 'Stop' becomes a terminating error, so
+    # Quit or the LAN switch failed (review 2026-12-15). Here errors do not
+    # stop and its output is dropped; the exit code is not needed. From
+    # System32, not looked up on the PATH.
+    param([int]$ProcessId)
+    $ErrorActionPreference = 'Continue'
+    try {
+        & (Join-Path ([Environment]::SystemDirectory) 'taskkill.exe') /PID $ProcessId /T /F 2>$null | Out-Null
+    } catch { }
+}
+
 function Stop-OldServer {
     # A server left behind by a launcher that was killed (not quit). Only one
     # of ours: its command line names pcdoctor_api and this bundle's Python.
@@ -112,7 +126,7 @@ function Stop-OldServer {
     if ($oldId -le 0) { return }
     $old = Get-CimInstance Win32_Process -Filter "ProcessId = $oldId" -ErrorAction SilentlyContinue
     if ($old -and $old.CommandLine -and $old.CommandLine.Contains('pcdoctor_api') -and $old.CommandLine.Contains($bundle)) {
-        & taskkill.exe /PID $oldId /T /F 2>&1 | Out-Null
+        Invoke-TaskKill -ProcessId $oldId
         Start-Sleep -Milliseconds 500
     }
 }
@@ -160,7 +174,7 @@ function Start-Server {
 
 function Stop-Server {
     if ($script:server -and -not $script:server.HasExited) {
-        & taskkill.exe /PID $script:server.Id /T /F 2>&1 | Out-Null
+        Invoke-TaskKill -ProcessId $script:server.Id
         $script:server.WaitForExit(10000) | Out-Null
     }
     Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue

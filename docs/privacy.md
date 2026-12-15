@@ -97,7 +97,14 @@ scrubbed before it is saved: user-folder paths, serial numbers, the computer
 name and the current user name are replaced with placeholders. From collector
 1.0.6 the same scrub covers every line of `collector.log`, every warning in
 `manifest.json`, the power plan name, disk names and the sensor names in
-`sensors_raw.json`.
+`sensors_raw.json`. From collector 1.0.9 every file or folder path in that
+text becomes `<path>`, not only user folders: a file-system corruption event
+(Ntfs 55) can name the damaged file, for example
+`"\Users\John\Documents\Tax 2025.pdf"`, without a drive letter or as
+`\Device\HarddiskVolume3\...`. Only paths that name no person stay: disk and
+device names such as `\Device\Harddisk1\DR1` (the diagnosis reads the disk
+number from them), drive roots such as `C:\`, volume names and Windows'
+System32 folder (driver names).
 
 This is tested, not just promised: on every change, CI runs the collector on a
 real Windows machine and fails if the computer name, the user name or a serial

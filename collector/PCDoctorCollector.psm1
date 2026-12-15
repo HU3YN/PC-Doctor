@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.8'
+$script:CollectorVersion = '1.0.9'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -139,16 +139,59 @@ function ConvertTo-PCDoctorIsoTime {
     catch { return $null }
 }
 
+# Where a file or folder path starts in text: \\?\ or \\.\, a UNC name
+# (\\server\share), a drive letter, or a single backslash at the start of a
+# word (Ntfs names a file relative to its volume, "\Users\...", or as
+# "\Device\HarddiskVolume3\Users\...").
+$script:PathStart = '(?:\\\\[?.]\\|\\\\(?=[^\s\\"<>|])|(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![\w\\:])\\(?=[^\s\\"<>|]))'
+# A path in double quotes (spaces and all), or one without quotes: up to the
+# last backslash on the line, then the last name, then more words if they end
+# in a file extension ("Tax 2025.pdf").
+$script:PathPattern = '"(?<q>' + $script:PathStart + '[^"\r\n]*)"|(?<u>' + $script:PathStart +
+    '(?:[^"<>|\r\n]*\\)?[^\s"<>|]*(?:(?:[ ][^\s"<>|\\]+)*?\.[A-Za-z0-9]{1,8}(?=$|[\s"<>|,;:)]|\.(?:$|\s)))?)'
+# Paths that name no person and that the diagnosis reads: a disk
+# ("\Device\Harddisk1\DR1", the disk number), a device object
+# ("\Device\RaidPort0", "\Device\HarddiskVolume3"), a drive root, a volume or
+# physical drive name, and Windows' own System32 folder (driver names).
+$script:PathKept = '^(?:\\Device\\Harddisk\d+\\DR\d+|\\Device\\[A-Za-z0-9_{}-]+|[A-Za-z]:\\|\\\\[?.]\\Volume\{[0-9A-Fa-f-]+\}\\?|\\\\\.\\PhysicalDrive\d+|(?:[A-Za-z]:\\Windows|\\SystemRoot)\\System32\\[^\s"<>|;,:*?]*)$'
+
 function Protect-PCDoctorText {
     # Remove anything that could identify a person from text read out of
     # Windows (event messages), and cap its length. Belt and braces: the events
     # collected are hardware events, which should not contain such text at all.
     param([string]$Text, [int]$MaxLength = 600)
     if ([string]::IsNullOrEmpty($Text)) { return '' }
+    # Long text is cut first, so the path search below stays quick.
+    $limit = [Math]::Max(4 * $MaxLength, 2400)
+    if ($Text.Length -gt $limit) { $Text = $Text.Substring(0, $limit) }
+    # Every file and folder path becomes "<path>": Ntfs event 55 can name the
+    # damaged file ("\Users\John\Documents\Tax 2025.pdf") without a drive
+    # letter (review 2026-12-15). Only the paths in $script:PathKept stay.
+    $builder = New-Object System.Text.StringBuilder
+    $last = 0
+    foreach ($match in [regex]::Matches($Text, $script:PathPattern)) {
+        [void]$builder.Append($Text, $last, $match.Index - $last)
+        $quoted = $match.Groups['q'].Success
+        if ($quoted) { $value = $match.Groups['q'].Value } else { $value = $match.Groups['u'].Value }
+        $tail = ''
+        if (-not $quoted -and $value -match '[.,;:)]+$') { $tail = $Matches[0] }
+        $core = $value.Substring(0, $value.Length - $tail.Length)
+        if ($core -match $script:PathKept -and $core -notlike '*..*') {
+            [void]$builder.Append($match.Value)
+        } elseif ($quoted) {
+            [void]$builder.Append('"<path>"')
+        } else {
+            [void]$builder.Append('<path>' + $tail)
+        }
+        $last = $match.Index + $match.Length
+    }
+    [void]$builder.Append($Text, $last, $Text.Length - $last)
+    $clean = $builder.ToString()
     # The whole folder name, spaces included ("C:\Users\John Smith"), with
     # either slash. Review 2026-11-30: stopping at a space left "Smith".
     # "Documents and Settings" is the old name, still a link on Windows 11.
-    $clean = $Text -replace '(?i)([A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)(?!<user>)[^\\/"\r\n]+', '$1<user>'
+    # (Kept from before the path rule above, which already removes these.)
+    $clean = $clean -replace '(?i)([A-Z]:[\\/]+(?:Users|Documents and Settings)[\\/]+)(?!<user>)[^\\/"\r\n]+', '$1<user>'
     $clean = $clean -replace '(?i)(serial\s*(?:number|no\.?)?\s*[:=]\s*)\S+', '$1<removed>'
     if ($env:COMPUTERNAME -and $env:COMPUTERNAME.Length -ge 3) {
         $clean = $clean -replace ('(?i)' + [regex]::Escape($env:COMPUTERNAME)), '<computer>'
@@ -2171,8 +2214,64 @@ function Test-PCDoctorSignedBy {
         return $false
     }
     if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate) { return $false }
-    $name = [regex]::Escape($Publisher)
-    return [bool]($signature.SignerCertificate.Subject -match "(^|,\s*)(CN|O)=`"?$name`"?(,|$)")
+    # The parsed CN and O fields, compared exactly and with case: a pattern
+    # over the whole subject also matched inside another field, such as
+    # O="Foo, CN=Intel Corporation" (review 2026-12-15).
+    foreach ($field in @(ConvertFrom-PCDoctorDistinguishedName -Name ([string]$signature.SignerCertificate.Subject))) {
+        if (($field.Key -ceq 'CN' -or $field.Key -ceq 'O') -and $field.Value -ceq $Publisher) { return $true }
+    }
+    return $false
+}
+
+function ConvertFrom-PCDoctorDistinguishedName {
+    # A certificate subject as Windows writes it ('CN=Intel Corporation,
+    # O=Intel Corporation, L=Santa Clara, S=CA, C=US') split into its fields,
+    # each with Key and Value. A value in double quotes may hold commas, plus
+    # signs and equals signs; "" inside it is one quote. A backslash keeps
+    # the next character as it is. Keys are upper-cased, values kept as they
+    # are, without the quotes.
+    param([string]$Name)
+    $fields = New-Object System.Collections.Generic.List[object]
+    if ([string]::IsNullOrEmpty($Name)) { return }
+    $key = New-Object System.Text.StringBuilder
+    $value = New-Object System.Text.StringBuilder
+    $inKey = $true
+    $inQuotes = $false
+    $i = 0
+    while ($i -le $Name.Length) {
+        $atEnd = ($i -eq $Name.Length)
+        $c = [char]0
+        if (-not $atEnd) { $c = $Name[$i] }
+        if (-not $atEnd -and $inQuotes) {
+            if ($c -eq '"') {
+                if ($i + 1 -lt $Name.Length -and $Name[$i + 1] -eq '"') { [void]$value.Append('"'); $i += 2; continue }
+                $inQuotes = $false
+            } else {
+                [void]$value.Append($c)
+            }
+        } elseif (-not $atEnd -and $c -eq '\' -and $i + 1 -lt $Name.Length) {
+            if ($inKey) { [void]$key.Append($Name[$i + 1]) } else { [void]$value.Append($Name[$i + 1]) }
+            $i += 2
+            continue
+        } elseif ($atEnd -or $c -eq ',' -or $c -eq '+' -or $c -eq ';') {
+            $k = $key.ToString().Trim()
+            if ($k) { $fields.Add([pscustomobject]@{ Key = $k.ToUpperInvariant(); Value = $value.ToString().Trim() }) }
+            [void]$key.Clear()
+            [void]$value.Clear()
+            $inKey = $true
+        } elseif ($inKey -and $c -eq '=') {
+            $inKey = $false
+        } elseif ($inKey) {
+            [void]$key.Append($c)
+        } elseif ($c -eq '"' -and $value.ToString().Trim().Length -eq 0) {
+            [void]$value.Clear()
+            $inQuotes = $true
+        } else {
+            [void]$value.Append($c)
+        }
+        $i++
+    }
+    return $fields.ToArray()
 }
 
 function Find-PCDoctorPresentMon {
@@ -2374,10 +2473,34 @@ function Select-PCDoctorPresentMonRows {
 
 # ----------------------------------------------------------------- upload
 
+function Enable-PCDoctorModernTls {
+    # HttpClient on .NET Framework (Windows PowerShell 5.1) offers only the
+    # protocols in ServicePointManager.SecurityProtocol, which is SSL 3 and
+    # TLS 1.0 there unless the PC has the SchUseStrongCrypto setting, so an
+    # upload to an https dashboard could fail (review 2026-12-15). TLS 1.2 is
+    # added, and TLS 1.3 where this .NET knows it (checked by name, so an
+    # older .NET does not fail on it) and Windows has it (build 20348 and
+    # later: Windows 11, Server 2022; asking an older Windows for it can make
+    # the connection fail). A value of SystemDefault (0) is left alone:
+    # Windows then picks, and adding protocols to it would turn its choice
+    # off. PowerShell 7's HttpClient does not read this setting.
+    param([int]$WindowsBuild = [Environment]::OSVersion.Version.Build)
+    try {
+        $current = [Net.ServicePointManager]::SecurityProtocol
+        if ([int]$current -eq 0) { return }
+        $wanted = $current -bor [Net.SecurityProtocolType]::Tls12
+        if ($WindowsBuild -ge 20348 -and [enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') {
+            $wanted = $wanted -bor [Net.SecurityProtocolType]'Tls13'
+        }
+        [Net.ServicePointManager]::SecurityProtocol = $wanted
+    } catch { }
+}
+
 function Send-PCDoctorRun {
     # POST the zip to a PC Doctor server. Returns the server's answer, or
     # throws with a message worth showing.
     param([string]$ZipPath, [string]$Url, [string]$Label)
+    Enable-PCDoctorModernTls
     Add-Type -AssemblyName System.Net.Http
     $client = New-Object System.Net.Http.HttpClient
     $client.Timeout = [TimeSpan]::FromSeconds(120)

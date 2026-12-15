@@ -190,7 +190,7 @@ Describe 'Protect-PCDoctorText' {
         $clean | Should -Not -Match 'Alice'
         $clean | Should -Not -Match 'ABC123XYZ'
         $clean | Should -Not -Match ([regex]::Escape($env:COMPUTERNAME))
-        $clean | Should -Match 'C:\\Users\\<user>'
+        $clean | Should -Match '^Dump at <path>, device serial number: <removed> on '
     }
     It 'caps the length and survives empty input' {
         (Protect-PCDoctorText -Text ('x' * 5000)).Length | Should -Be 600
@@ -203,7 +203,90 @@ Describe 'Protect-PCDoctorText' {
     It 'removes the name from the old Documents and Settings folder too' {
         # Security audit, 2026-12-10.
         $clean = Protect-PCDoctorText -Text 'C:\Documents and Settings\Bob Jones\Desktop\x.exe'
-        $clean | Should -Be 'C:\Documents and Settings\<user>\Desktop\x.exe'
+        $clean | Should -Be '<path>'
+    }
+    It 'removes a file name Ntfs gives without a drive letter' {
+        # Ntfs event 55 names the damaged file relative to its volume (review
+        # 2026-12-15); the volume and the rest of the message stay.
+        $text = "A corruption was discovered in the file system structure on volume C:.`r`n`r`nThe Master File Table (MFT) contains a corrupted file record.  The file reference number is 0x1000000001234.  The name of the file is `"\Users\John\Documents\Tax 2025.pdf`"."
+        $clean = Protect-PCDoctorText -Text $text
+        $clean | Should -Not -Match 'John|Documents|Tax|2025|pdf'
+        $clean | Should -Match 'on volume C:\.'
+        $clean | Should -Match 'The name of the file is "<path>"\.$'
+        $clean | Should -Match 'reference number is 0x1000000001234\.'
+    }
+    It 'removes device, UNC and long paths, quoted or not' {
+        $volume = 'The file system structure on the disk is corrupt and unusable. Please run the chkdsk utility on the volume \Device\HarddiskVolume3.'
+        Protect-PCDoctorText -Text $volume | Should -Be $volume
+        $samples = @(
+            'The name of the file is \Device\HarddiskVolume3\Users\John Smith\Documents\Tax 2025.pdf and more',
+            'The name of the file is "\Device\HarddiskVolume3\Users\John Smith\Documents\Tax 2025.pdf".',
+            'Could not open \\fileserver\share\John\notes.txt today',
+            'Could not open \\?\C:\Users\John\notes.txt today',
+            'Could not open D:\Projects\John\notes.txt today',
+            'Could not open C:/Users/John/notes.txt today'
+        )
+        foreach ($sample in $samples) {
+            $clean = Protect-PCDoctorText -Text $sample
+            $clean | Should -Not -Match 'John|notes|Tax|Users|Projects|fileserver'
+            $clean | Should -Match '<path>'
+        }
+        Protect-PCDoctorText -Text $samples[0] | Should -Be 'The name of the file is <path> and more'
+        Protect-PCDoctorText -Text $samples[2] | Should -Be 'Could not open <path> today'
+    }
+    It 'keeps the disk names the diagnosis reads from disk events' {
+        # The analyzer finds the disk number in "\Device\Harddisk1\DR1" (ids 7,
+        # 51, 52, 11) and in "Disk 1" (id 153).
+        $messages = @(
+            'The device, \Device\Harddisk1\DR1, has a bad block.',
+            'An error was detected on device \Device\Harddisk2\DR2 during a paging operation.',
+            'The driver has detected that device \Device\Harddisk0\DR0 has predicted that it will fail. Immediately back up your data and replace your hard disk drive. A failure may be imminent.',
+            'The IO operation at logical block address 0x2a8f30 for Disk 1 (PDO name: \Device\0000002f) was retried.',
+            'Reset to device, \Device\RaidPort0, was issued.',
+            'The driver detected a controller error on \Device\Harddisk3\DR3.'
+        )
+        foreach ($message in $messages) { Protect-PCDoctorText -Text $message | Should -Be $message }
+        Protect-PCDoctorText -Text '\Device\Harddisk1\DR1' -MaxLength 200 | Should -Be '\Device\Harddisk1\DR1'
+    }
+    It 'keeps driver paths in System32 but not a path joined to them' {
+        Protect-PCDoctorText -Text '\SystemRoot\System32\drivers\nvlddmkm.sys' | Should -Be '\SystemRoot\System32\drivers\nvlddmkm.sys'
+        Protect-PCDoctorText -Text 'C:\Windows\System32\x.dll;C:\Users\John\y.txt' | Should -Be '<path>'
+        Protect-PCDoctorText -Text 'C:\Windows\System32\..\..\Users\John\y.txt' | Should -Be '<path>'
+    }
+    It 'leaves text with colons and web addresses alone' {
+        $text = 'Bus:Device:Function: 0x0:0x1:0x0, see https://example.com/a/b'
+        Protect-PCDoctorText -Text $text | Should -Be $text
+    }
+}
+
+Describe 'Event messages' {
+    It 'keep no file names from an Ntfs 55 record' {
+        $record = [pscustomobject]@{
+            TimeCreated  = [datetime]'2026-12-01T10:00:00Z'
+            ProviderName = 'Ntfs'
+            Id           = 55
+            Level        = 2
+            LogName      = 'System'
+            Message      = 'A corruption was discovered in the file system structure on volume C:. The name of the file is "\Users\John\Documents\Tax 2025.pdf".'
+        }
+        $record | Add-Member -MemberType ScriptMethod -Name ToXml -Value { '<Event><EventData><Data Name="DriveName">C:</Data></EventData></Event>' }
+        $converted = ConvertTo-PCDoctorEvent $record
+        $converted.message | Should -Be 'A corruption was discovered in the file system structure on volume C:. The name of the file is "<path>".'
+        $converted.id | Should -Be 55
+    }
+    It 'keep the disk path of a disk 7 record' {
+        $record = [pscustomobject]@{
+            TimeCreated  = [datetime]'2026-12-01T10:00:00Z'
+            ProviderName = 'disk'
+            Id           = 7
+            Level        = 2
+            LogName      = 'System'
+            Message      = 'The device, \Device\Harddisk1\DR1, has a bad block.'
+        }
+        $record | Add-Member -MemberType ScriptMethod -Name ToXml -Value { '<Event><EventData><Data Name="param1">\Device\Harddisk1\DR1</Data></EventData></Event>' }
+        $converted = ConvertTo-PCDoctorEvent $record
+        $converted.message | Should -Be 'The device, \Device\Harddisk1\DR1, has a bad block.'
+        $converted.data['param1'] | Should -Be '\Device\Harddisk1\DR1'
     }
 }
 
@@ -1053,6 +1136,57 @@ Describe 'Only signed tools are run' {
         Test-PCDoctorSignedBy -Path $notepad -Publisher 'Intel Corporation' | Should -BeFalse
     }
 
+    It 'compares the CN and O fields exactly, not a pattern over the subject' {
+        # Review 2026-12-15: a quoted field such as O="Foo, CN=Intel
+        # Corporation" satisfied the old pattern, which also ignored case.
+        # The mock's subject is the path passed in.
+        Mock -ModuleName PCDoctorCollector Get-AuthenticodeSignature {
+            [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = $LiteralPath } }
+        }
+        $accepted = @(
+            'CN=Intel Corporation, O=Intel Corporation, L=Santa Clara, S=California, C=US',
+            'CN=Intel(R) Software, O=Intel Corporation, C=US',
+            'CN="Intel Corporation", C=US'
+        )
+        foreach ($subject in $accepted) {
+            Test-PCDoctorSignedBy -Path $subject -Publisher 'Intel Corporation' | Should -BeTrue -Because $subject
+        }
+        $refused = @(
+            'CN=Evil, O="Foo, CN=Intel Corporation"',
+            'CN=Evil, O="Foo,CN=Intel Corporation", C=US',
+            'CN=Evil, O="Say ""hi"", O=Intel Corporation"',
+            'CN=intel corporation, O=INTEL CORPORATION',
+            'CN=Evil, OU=Intel Corporation',
+            'CN=Intel Corporation Ltd, O=Not Intel Corporation',
+            'CN=Evil\, CN=Intel Corporation'
+        )
+        foreach ($subject in $refused) {
+            Test-PCDoctorSignedBy -Path $subject -Publisher 'Intel Corporation' | Should -BeFalse -Because $subject
+        }
+        Test-PCDoctorSignedBy -Path 'CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' -Publisher 'Microsoft Corporation' | Should -BeTrue
+        Test-PCDoctorSignedBy -Path 'CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' -Publisher 'Microsoft Windows Hardware Compatibility Publisher' | Should -BeTrue
+        Test-PCDoctorSignedBy -Path 'CN=NVIDIA Corporation, O=NVIDIA Corporation, L=Santa Clara, S=California, C=US' -Publisher 'NVIDIA Corporation' | Should -BeTrue
+    }
+
+    It 'refuses a good subject when the signature is not valid' {
+        Mock -ModuleName PCDoctorCollector Get-AuthenticodeSignature {
+            [pscustomobject]@{ Status = 'HashMismatch'; SignerCertificate = [pscustomobject]@{ Subject = 'CN=Intel Corporation, O=Intel Corporation' } }
+        }
+        Test-PCDoctorSignedBy -Path 'x.exe' -Publisher 'Intel Corporation' | Should -BeFalse
+    }
+
+    It 'splits a subject into its fields' {
+        $fields = @(ConvertFrom-PCDoctorDistinguishedName -Name 'CN=Evil, O="Say ""hi"", CN=Intel Corporation", L=Santa Clara + C=US')
+        $fields.Count | Should -Be 4
+        $fields[0].Key | Should -Be 'CN'
+        $fields[0].Value | Should -Be 'Evil'
+        $fields[1].Key | Should -Be 'O'
+        $fields[1].Value | Should -Be 'Say "hi", CN=Intel Corporation'
+        $fields[2].Value | Should -Be 'Santa Clara'
+        $fields[3].Key | Should -Be 'C'
+        @(ConvertFrom-PCDoctorDistinguishedName -Name '').Count | Should -Be 0
+    }
+
     It 'refuses an unsigned file and a missing one' {
         $fake = Join-Path $TestDrive 'PresentMon-9.9.9-x64.exe'
         Set-Content -LiteralPath $fake -Value 'not a program'
@@ -1108,6 +1242,31 @@ Describe 'Only signed tools are run' {
             Find-PCDoctorNvidiaSmi -Elevated -IsTrusted { param($file) $file -like "$folder*" } | Should -BeNullOrEmpty
         } finally {
             $env:PATH = $saved
+        }
+    }
+}
+
+Describe 'Uploads over https' {
+    It 'offer TLS 1.2 even when only TLS 1.0 was on' {
+        # Review 2026-12-15: HttpClient on Windows PowerShell 5.1 offers only
+        # these protocols.
+        $saved = [Net.ServicePointManager]::SecurityProtocol
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls
+            Enable-PCDoctorModernTls -WindowsBuild 19045
+            $now = [Net.ServicePointManager]::SecurityProtocol
+            ($now -band [Net.SecurityProtocolType]::Tls12) | Should -Be ([Net.SecurityProtocolType]::Tls12)
+            ($now -band [Net.SecurityProtocolType]::Tls) | Should -Be ([Net.SecurityProtocolType]::Tls)
+            if ([enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') {
+                ($now -band [Net.SecurityProtocolType]'Tls13') | Should -Be 0
+                Enable-PCDoctorModernTls -WindowsBuild 22631
+                ([Net.ServicePointManager]::SecurityProtocol -band [Net.SecurityProtocolType]'Tls13') | Should -Be ([Net.SecurityProtocolType]'Tls13')
+            }
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]'SystemDefault'
+            Enable-PCDoctorModernTls -WindowsBuild 22631
+            [int][Net.ServicePointManager]::SecurityProtocol | Should -Be 0
+        } finally {
+            [Net.ServicePointManager]::SecurityProtocol = $saved
         }
     }
 }
