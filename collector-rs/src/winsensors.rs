@@ -13,8 +13,9 @@
 //! `WindowsSensors` itself is Windows-only.
 //!
 //! With an NVIDIA card, `nvidia-smi` adds its temperature, load, power and
-//! video memory, as in the PowerShell collector - only System32's copy, and
-//! only when it carries NVIDIA's signature (see nvidia.rs).
+//! video memory, as in the PowerShell collector - only System32's copy or the
+//! driver store's, and only when it carries NVIDIA's signature (see
+//! nvidia.rs).
 
 use std::collections::BTreeMap;
 

@@ -9,7 +9,7 @@
     minutes; later starts take seconds.
 
       Docker route   needs Docker Desktop running. Includes photo reading.
-      Python route   needs Python 3.11+ and (first time only) Node.js 20+.
+      Python route   needs Python 3.11+ and (first time only) Node.js 20.19+ or 22.12+.
                      Photo reading also needs the Tesseract OCR program.
 
     Your data stays on this computer: in Docker volumes, or in the "data" folder.
@@ -150,7 +150,7 @@ if ($Mode -eq 'Docker') {
     $index = Join-Path $root 'web\dist\index.html'
     if (-not (Test-Path -LiteralPath $index)) {
         if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-            Stop-WithMessage 'The dashboard has not been built yet and Node.js was not found. Install Node.js 20 or newer from nodejs.org (needed once), or use Docker.'
+            Stop-WithMessage 'The dashboard has not been built yet and Node.js was not found. Install Node.js 22 (or 20.19 or newer) from nodejs.org (needed once), or use Docker.'
         }
         Write-Info 'First start: building the dashboard (a minute or two) ...'
         & cmd.exe /c 'npm --prefix web ci --no-audit --no-fund && npm --prefix web run build'
