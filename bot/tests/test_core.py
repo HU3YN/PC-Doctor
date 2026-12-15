@@ -411,7 +411,9 @@ def test_no_bot_token_header_without_a_token():
 
 
 def test_the_bot_token_is_read_and_kept_out_of_repr():
-    settings = core.load_settings(BASE_ENV | {"PCDOCTOR_BOT_TOKEN": " bot-secret "})
+    settings = core.load_settings(
+        BASE_ENV | {"PCDOCTOR_URL": "https://api.test", "PCDOCTOR_BOT_TOKEN": " bot-secret "}
+    )
     assert settings.api_token == "bot-secret"
     assert "bot-secret" not in repr(settings)
     assert core.load_settings(BASE_ENV).api_token == ""
@@ -661,3 +663,31 @@ def test_text_from_the_api_is_escaped_too():
 def test_error_text_is_escaped_and_capped():
     text = core.format_error(core.ApiError("@everyone " + "x" * 5000))
     assert "@everyone" not in text and len(text) <= core.DISCORD_MESSAGE_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("url", "allowed"),
+    [
+        ("https://pcdoctor.example.com", True),
+        ("http://localhost:8080", True),
+        ("http://127.0.0.1:8080", True),
+        ("http://[::1]:8080", True),
+        ("http://192.168.1.20:8080", True),
+        ("http://api:8000", True),  # a Compose service name
+        ("http://pcdoctor.example.com", False),
+        ("http://api.test", False),
+        ("http://8.8.8.8", False),
+    ],
+)
+def test_the_bot_token_is_never_sent_over_plain_http_across_the_internet(url, allowed):
+    """Review 2026-12-15: the token went with every upload to whatever
+    PCDOCTOR_URL was, plain HTTP to a far host included."""
+    env = BASE_ENV | {"PCDOCTOR_URL": url, "PCDOCTOR_BOT_TOKEN": "bot-secret"}
+    if allowed:
+        assert core.load_settings(env).api_token == "bot-secret"
+    else:
+        with pytest.raises(core.ConfigError) as error:
+            core.load_settings(env)
+        assert "bot-secret" not in str(error.value)
+    # Without a token there is nothing to leak: any http(s) address is accepted.
+    assert core.load_settings(BASE_ENV | {"PCDOCTOR_URL": url}).api_url == url

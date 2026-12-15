@@ -6,6 +6,7 @@ reply text live here so they can be tested without a token or a network.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import tempfile
@@ -82,6 +83,24 @@ def _base_url(name: str, value: str) -> str:
     return value.rstrip("/")
 
 
+def stays_local(url: str) -> bool:
+    """True for HTTPS, or plain HTTP that does not cross the internet: this
+    computer, a private address, or a one-word name (a Compose or Docker
+    service such as ``http://api:8000``). The bot token is sent with every
+    upload, and on plain HTTP across the internet anyone on the way reads it."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").rstrip(".")
+    if parts.scheme == "https":
+        return True
+    if host == "localhost" or (host and "." not in host and ":" not in host):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
+
+
 def _positive_number(name: str, raw: str | None, default: float) -> float:
     if raw is None or not raw.strip():
         return default
@@ -125,6 +144,12 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     cooldown = _positive_number(
         "PCDOCTOR_COOLDOWN_SECONDS", env.get("PCDOCTOR_COOLDOWN_SECONDS"), DEFAULT_COOLDOWN_SECONDS
     )
+    api_token = env.get("PCDOCTOR_BOT_TOKEN", "").strip()
+    if api_token and not stays_local(api_url):
+        raise ConfigError(
+            "PCDOCTOR_URL must be https:// when PCDOCTOR_BOT_TOKEN is set (plain http is "
+            "allowed only to this computer, a private address or a one-word service name)."
+        )
     return Settings(
         token=token,
         guild_ids=frozenset(guild_ids),
@@ -132,7 +157,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         public_url=public_url,
         max_upload_bytes=int(max_mb * 1024 * 1024),
         cooldown_seconds=cooldown,
-        api_token=env.get("PCDOCTOR_BOT_TOKEN", "").strip(),
+        api_token=api_token,
     )
 
 

@@ -38,6 +38,12 @@ real server yet - see [What is not tested](#what-is-not-tested).
   logged. User names, user IDs, file names, labels and links are not logged
   either. The file is sent to the API under a fixed name, not the person's own.
 - **Cooldown.** One `/diagnose` per person per minute (configurable).
+- **Who may use it.** Anyone in an approved server. To limit it to some roles
+  or channels, a moderator sets that in **Server Settings > Integrations >
+  PC Doctor**; Discord enforces it before the command reaches the bot.
+- **The bot token stays off plain HTTP.** With `PCDOCTOR_BOT_TOKEN` set, the bot
+  will not start unless `PCDOCTOR_URL` is https, or plain http to this computer,
+  a private address or a one-word service name (`http://api:8000`).
 
 ## Settings
 
