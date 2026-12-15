@@ -80,6 +80,8 @@ warning.
   ambiguous gap is usually an alt-tab, so it should not turn the verdict to
   "warning" on its own; the warning is kept for when the record proves the game
   was on screen.
+- Gap times and "frames start / stop at" are given on the capture clock, and
+  the frame-time chart is shifted onto the same clock as the sensor charts.
 
 **One burst, then smooth play** (rules 2026.12.2). A run whose hitches (spikes
 of 100 ms or more) all fall within 60 s, followed by at least 2 minutes of
@@ -113,8 +115,6 @@ one burst, still go by the rate and the one-burst rule above. The frame-time
 model already called that run stutter (flagged windows more than 60 s apart).
 Chosen with the eight real cases in view: agreement with the labels, not a
 test.
-- Gap times and "frames start / stop at" are given on the capture clock, and
-  the frame-time chart is shifted onto the same clock as the sensor charts.
 
 **Only a launcher or Windows drew** (rules 2026.12.5, 2026-12-10). When the
 program whose frames are kept is a game launcher, the console or part of

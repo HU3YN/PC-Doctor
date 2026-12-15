@@ -160,8 +160,9 @@ HTTP: on a network you share with others, put HTTPS in front
 
 [`deploy/`](deploy/) has Terraform for one small AWS server running k3s, the
 Kubernetes manifests, Prometheus alerts, a Grafana dashboard and a k6 load
-test. They are checked for format and schema in CI but **have never been
-applied to a real account**. Before exposing it to the internet: HTTPS only
+test. In CI the Kubernetes manifests get a schema check and the Compose stack
+loads the alerts; the Terraform is not checked there. None of it **has ever
+been applied to a real account**. Before exposing it to the internet: HTTPS only
 (the sign-in cookie and photos must not travel in the clear), strong
 passwords for PostgreSQL, Grafana and the metrics token, the master account
 created straight away, and backups. [deploy/README.md](deploy/README.md) walks

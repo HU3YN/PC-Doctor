@@ -33,11 +33,21 @@ alembic check                                        # fails if models and migra
 
 | Path | What it does |
 |---|---|
-| `routers/runs.py` | Upload, list, read, re-analyse, download, delete runs |
+| `routers/runs.py` | Upload, list, read, re-analyse, download, delete runs, revoke private links |
 | `routers/worklog.py` | Work log: create, search, similar cases, export, import |
 | `routers/reference.py` | Stop codes, form options, statistics, demo data, health |
+| `routers/auth.py`, `routers/oauth.py` | Master sign-in; optional Discord and Google sign-in and member accounts |
+| `routers/intake.py` | The collector download, the won't-start checklist, and reading a photo of an error screen without storing it |
+| `routers/inbox.py` | The photo inbox and the QR links phones send photos through |
+| `routers/live.py` | Live capture sessions |
+| `routers/assist.py` | The optional AI helper (master only, only with a key) |
 | `services/ingest.py` | Unpacks an upload safely, analyses it, stores it |
 | `services/similarity.py` | Finds earlier work-log cases that look like this one, and says why |
 | `services/privacy.py` | Warns when an entry looks like it holds customer data |
 | `services/export.py` | Work log to JSON / CSV / Markdown |
+| `services/collector_build.py` | Builds the collector zip, the same bytes every time for the same commit |
+| `services/compare.py` | Where a run sits among runs of the same graphics card and game |
+| `services/photo.py` | Reads the text off a photo (Tesseract) |
+| `bodylimit.py` | Holds every request body except uploads to 4 MB before anything reads it |
+| `worker.py` | The queue worker for the upload service: unpack, analyse, store |
 | `migrations/` | Alembic migrations |

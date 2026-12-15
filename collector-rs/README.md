@@ -8,8 +8,11 @@ collector disturbs a running game less than PowerShell does (roadmap Phase 6).
 
 It does **not** replace `collector/`: it reads no specs, events or disk health.
 When LibreHardwareMonitor is not running it falls back to Windows' own
-counters (load, speed, RAM, GPU load - no temperatures), like the PowerShell
-collector, but without `nvidia-smi`.
+counters (load, speed, RAM, GPU load), like the PowerShell collector, and on
+an NVIDIA card also reads `nvidia-smi` (temperature, load, power, video
+memory). Unlike the PowerShell collector it does not read Windows'
+graphics-adapter temperature, so an AMD or Intel card has no temperature
+then.
 
 **Read-only.** It changes no settings and installs nothing. It reads
 PresentMon's CSV and LibreHardwareMonitor's `data.json`, and writes a folder and
@@ -23,7 +26,7 @@ with the files at the top level of the zip:
 | File | Contents |
 |---|---|
 | `presentmon.csv` | PresentMon's rows for the tested program only, unchanged, header included. Any PresentMon header style (1.x `msBetweenPresents`, 2.x `MsBetweenPresents`, `--v2_metrics` `FrameTime`) |
-| `sensors.csv` | `elapsed_s` + the 14 fixed columns, one row per interval. `cpu_perf_pct` is always empty (it comes from Windows counters, which this collector does not read) |
+| `sensors.csv` | `elapsed_s` + the 14 fixed columns, one row per interval. `cpu_perf_pct` is filled only by the Windows-counter fallback (LibreHardwareMonitor has no such sensor) |
 | `sensors_raw.json` | One snapshot of the sensor list (`SensorId`, `Type`, `Text`, `Value`) - sensor nodes only, no hardware or computer names |
 | `manifest.json` | The PowerShell collector's fields (`schema_version` 1, `capture.presentmon`, `capture.sensors`, ...), `mode: "capture"`, `collector.name: "pcdoctor-capture-rs"`, `event_window_days` and `is_admin` set to `null` (not read). Extra keys the analyzer ignores: `collector_resources`, `capture.presentmon.other_frames_removed`, `capture.presentmon.columns` |
 | `collector.log` | What it did, and warnings. No file paths |
@@ -206,13 +209,15 @@ Known differences from the PowerShell collector:
 - When LibreHardwareMonitor does not answer, it reads Windows' counters
   (`src/winsensors.rs`: PDH under English counter names, and
   `GlobalMemoryStatusEx`) for CPU load, busiest core, CPU speed, RAM and GPU
-  load, and the manifest says `"source": "windows"`. It does not run
-  `nvidia-smi` (the PowerShell collector does, after checking NVIDIA's
-  signature), so an NVIDIA card's temperature and power are missing then.
-  When it does read `nvidia-smi` (System32 or the driver store), it requires
-  a valid signature from NVIDIA Corporation, or from Microsoft Windows
-  Hardware Compatibility Publisher (WHQL) on a file whose CompanyName is
-  exactly "NVIDIA Corporation".
+  load, and the manifest says `"source": "windows"`. With an NVIDIA card it
+  also runs `nvidia-smi` (`src/nvidia.rs`) for the card's temperature, load,
+  power and video memory, and the source is `windows+nvidia-smi`. It uses
+  only the copy in System32 or the driver store, and only with a valid
+  signature from NVIDIA Corporation, or from Microsoft Windows Hardware
+  Compatibility Publisher (WHQL) on a file whose CompanyName is exactly
+  "NVIDIA Corporation", as the PowerShell collector checks. It does not read
+  Windows' graphics-adapter temperature (`D3DKMTQueryAdapterInfo`), which
+  the PowerShell collector uses for AMD and Intel cards.
   CI runs it on windows-latest (a VM, no LibreHardwareMonitor): the capture
   records `sensors.source` `windows` with CPU load in every sample. Not yet
   run on a real PC.

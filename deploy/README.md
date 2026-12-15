@@ -1,13 +1,13 @@
 # deploy (Phase 3)
 
-Three things live here:
+Four things live here:
 
 | Folder | What | Checked how |
 |---|---|---|
 | `monitoring/` | Prometheus config, alert rules, a Grafana dashboard | Loaded by the Compose stack below |
 | `loadtest/` | A k6 load test for the upload service | Run against a local stack |
-| `terraform/` | One AWS server with k3s on it | `terraform fmt` only - **never applied** |
-| `k8s/` | The app on k3s, HTTPS only | Schema check only - **never applied to a cluster** |
+| `terraform/` | One AWS server with k3s on it | Not checked in CI - **never applied** |
+| `k8s/` | The app on k3s, HTTPS only | Schema check in CI (kubeconform) only - **never applied to a cluster** |
 
 The Terraform and k3s files have not been run against a real AWS account or
 cluster. Read them before you use them, and expect to fix things the first time.

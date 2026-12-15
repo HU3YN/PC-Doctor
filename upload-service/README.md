@@ -63,5 +63,6 @@ With the whole stack: `docker compose -f docker-compose.yml -f docker-compose.sc
 ## Not done
 
 The spool is a folder on a shared volume, which is right for one server. For
-more than one server it needs to become object storage (S3): `writeAtomically`
-in `server.go` and `process_job` in the worker are the two places to change.
+more than one server it needs to become object storage (S3): the spool write
+in `Server.upload` (`server.go`, the hidden `.incoming-*` file renamed into
+place) and `process_job` in the worker are the two places to change.

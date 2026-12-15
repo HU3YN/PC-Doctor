@@ -52,8 +52,8 @@ Example `label.json`:
 }
 ```
 
-`run_eval.py` reads `expected`, `must_not`, `description` and `machine`; the
-other fields are for people.
+`run_eval.py` reads only `expected` and `must_not`; the other fields are for
+people.
 
 There are 9 real cases (GTA V on the owner's PC); the rules get 9 of 9
 with `--real-only` (rules 2026.12.15, 2026-12-15; the ninth was added after

@@ -106,25 +106,6 @@ means the same as `null`.
 - `specs.json` `restart_pending` (added 2026-12-14, collector 1.0.8): `true`
   when Windows waits for a restart to finish installing updates, `false` when
   not, `null` when the registry could not be read.
-
-## sensors.csv columns
-
-`cpu_temp_c`, `cpu_load_pct`, `cpu_core_max_load_pct`, `cpu_clock_mhz`,
-`cpu_perf_pct` (speed relative to rated speed, from Windows' "% Processor
-Performance" counter whatever `sensors.source` is; with a LibreHardwareMonitor
-source it was empty before 2026-12-01, and since then any of `cpu_load_pct`,
-`cpu_perf_pct` and `cpu_clock_mhz` that LibreHardwareMonitor left empty is
-filled from Windows' counters for the same second), `cpu_power_w`,
-`gpu_temp_c`, `gpu_hotspot_c`, `gpu_load_pct`, `gpu_clock_mhz`, `gpu_power_w`,
-`gpu_fan_rpm`, `gpu_vram_used_pct`, `ram_used_pct`, then, always last,
-`game_foreground` (added 2026-11-30): `1` if the captured game
-(`capture.target_process`) owned the foreground window at that sample, `0` if
-another window (or none) did, empty if unknown (no target process, or the
-foreground could not be read). A gap in the frames while it is `0` is the
-player alt-tabbing, not a freeze. Files from before 2026-11-30 lack the column.
-
-Decimals always use a dot. Readings outside a sane range (a temperature of 0
-or 255) are ignored by the analyzer.
 - `manifest.json` `capture.foreground` (added 2026-11-30): counts for the
   `game_foreground` column of `sensors.csv`: `samples_known` (cells that are
   `0` or `1`) and `samples_game_foreground` (cells that are `1`). The game is
@@ -137,6 +118,27 @@ or 255) are ignored by the analyzer.
   `avg_core_pct` (average % of one core), `avg_total_pct` (average % of the
   whole CPU) and `peak_working_set_mb` (`null` if unreadable); and
   `total_avg_total_pct`, the three `avg_total_pct` added up.
+
+## sensors.csv columns
+
+`cpu_temp_c`, `cpu_load_pct`, `cpu_core_max_load_pct`, `cpu_clock_mhz`,
+`cpu_perf_pct` (speed relative to rated speed, from Windows' "% Processor
+Performance" counter whatever `sensors.source` is; with a LibreHardwareMonitor
+source it was empty before 2026-12-01, and since then any of `cpu_load_pct`,
+`cpu_perf_pct` and `cpu_clock_mhz` that LibreHardwareMonitor left empty is
+filled from Windows' counters for the same second; the Rust capture
+collector fills it only when it falls back to Windows' counters),
+`cpu_power_w`,
+`gpu_temp_c`, `gpu_hotspot_c`, `gpu_load_pct`, `gpu_clock_mhz`, `gpu_power_w`,
+`gpu_fan_rpm`, `gpu_vram_used_pct`, `ram_used_pct`, then, always last,
+`game_foreground` (added 2026-11-30): `1` if the captured game
+(`capture.target_process`) owned the foreground window at that sample, `0` if
+another window (or none) did, empty if unknown (no target process, or the
+foreground could not be read). A gap in the frames while it is `0` is the
+player alt-tabbing, not a freeze. Files from before 2026-11-30 lack the column.
+
+Decimals always use a dot. Readings outside a sane range (a temperature of 0
+or 255) are ignored by the analyzer.
 
 ## Changing the format
 
