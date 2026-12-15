@@ -121,6 +121,12 @@ class Thresholds:
     gpu_temp_crit_c: float = 95.0
     gpu_hotspot_warn_c: float = 100.0
     gpu_hotspot_crit_c: float = 110.0
+    # AMD Radeon cards: AMD has described hot spot (junction) readings up to
+    # about 110 °C as normal operation, so they warn only above this...
+    gpu_hotspot_amd_warn_c: float = 110.0
+    # ...and on any card, a hot spot this far above the core temperature (held
+    # for cpu_temp_held_s) points at dried paste or a poorly seated cooler.
+    gpu_hotspot_gap_warn_c: float = 25.0
     ssd_temp_warn_c: float = 70.0
     hdd_temp_warn_c: float = 55.0
     # --- throttling

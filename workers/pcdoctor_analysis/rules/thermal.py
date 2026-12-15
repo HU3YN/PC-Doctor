@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from statistics import median
 
@@ -263,49 +264,125 @@ def gpu_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
         return None
     core = max(sensors.values("gpu_temp_c"), default=None)
     hotspot = max(sensors.values("gpu_hotspot_c"), default=None)
+    radeon = _radeon_card(run)
+    spot_line = t.gpu_hotspot_amd_warn_c if radeon else t.gpu_hotspot_warn_c
     core_warn = core is not None and core >= t.gpu_temp_warn_c
-    spot_warn = hotspot is not None and hotspot >= t.gpu_hotspot_warn_c
-    if not (core_warn or spot_warn):
+    # AMD's own line is "up to 110 °C is normal", so only above it counts.
+    spot_warn = hotspot is not None and (hotspot > spot_line if radeon else hotspot >= spot_line)
+    gap = _hotspot_gap(sensors, t.cpu_temp_held_s)
+    gap_warn = gap is not None and gap > t.gpu_hotspot_gap_warn_c
+    if not (core_warn or spot_warn or gap_warn):
         return []
-    critical = (core is not None and core >= t.gpu_temp_crit_c) or (
-        hotspot is not None and hotspot >= t.gpu_hotspot_crit_c
-    )
+    core_critical = core is not None and core >= t.gpu_temp_crit_c
+    if radeon:
+        spot_critical = spot_warn and (
+            (core is not None and core >= t.gpu_temp_warn_c) or bool(gpu_throttling(run, t))
+        )
+    else:
+        spot_critical = hotspot is not None and hotspot >= t.gpu_hotspot_crit_c
+    critical = core_critical or spot_critical
     readings = []
     if core is not None:
         readings.append(f"core peaked at {core:.0f} °C")
     if hotspot is not None:
         readings.append(f"hot spot peaked at {hotspot:.0f} °C")
-    evidence = {}
+    evidence: dict[str, object] = {}
     if core is not None:
         evidence["gpu_temp_max_c"] = round(core, 1)
     if hotspot is not None:
         evidence["gpu_hotspot_max_c"] = round(hotspot, 1)
+    if gap is not None:
+        evidence["hotspot_above_core_c"] = round(gap, 1)
+    evidence["hotspot_line_c"] = spot_line
     fans = sensors.values("gpu_fan_rpm")
     if fans:
         evidence["gpu_fan_max_rpm"] = round(max(fans))
-    title_temp = core if core is not None else hotspot
+    # The title names the reading that tripped the check.
+    if core_warn and (core_critical or not spot_warn):
+        title = f"GPU running hot: core peak {core:.0f} °C"
+    elif spot_warn:
+        title = f"GPU running hot: hot spot peak {hotspot:.0f} °C"
+    else:
+        title = f"GPU hot spot runs {gap:.0f} °C above the core temperature"
+    summary = f"The graphics card's {' and its '.join(readings)}. "
+    if core_warn or spot_warn:
+        summary += (
+            "Most cards start cutting clock speed in the mid-80s on the core, and running "
+            "this hot for long shortens the life of the fans and thermal pads. "
+        )
+    if radeon and hotspot is not None:
+        summary += (
+            "AMD has said hot spot readings up to about 110 °C are normal for its Radeon "
+            "cards, so only readings above that count here. "
+        )
+    if gap_warn:
+        summary += (
+            f"The hot spot stayed about {gap:.0f} °C above the core temperature. A gap that "
+            "large usually points at dried thermal paste or a cooler that is not pressing "
+            "evenly on the chip."
+        )
+    else:
+        summary += (
+            "A hot spot far above the core temperature points at dried paste or a poorly "
+            "seated cooler."
+        )
     return [
         Finding(
             code="thermal.gpu_hot",
             category="thermal",
             severity=Severity.CRITICAL if critical else Severity.WARNING,
-            title=f"GPU running hot: peak {title_temp:.0f} °C",
-            summary=(
-                f"The graphics card's {' and its '.join(readings)}. Most cards start cutting "
-                "clock speed in the mid-80s, and running this hot for long shortens the life of "
-                "the fans and thermal pads. A hot spot far above the core temperature points at "
-                "dried paste or a poorly seated cooler."
-            ),
+            title=title,
+            summary=summary.strip(),
             next_checks=[
                 "Check that all the card's fans spin up under load.",
                 "Blow dust out of the card's heatsink and the case filters.",
                 "Give the card air: clear the slots below it, add or fix case intake fans.",
-                "On an older card, replace the thermal paste and pads.",
+                "On an older card, replace the thermal paste and pads (or ask the shop or the "
+                "card maker if it is under warranty).",
                 "Use a more aggressive fan curve (the vendor tool or the card's BIOS switch).",
             ],
             evidence=evidence,
         )
     ]
+
+
+def _radeon_card(run: RunData) -> bool:
+    """The graphics card the sensors read is an AMD Radeon. A Ryzen CPU's
+    built-in "AMD Radeon(TM) Graphics" sits next to an NVIDIA card in many
+    PCs (the owner's has an RTX 5080 too), and an Intel CPU's built-in
+    graphics next to a Radeon card, so a named Radeon card (RX, Pro, VII)
+    decides first, then any NVIDIA card, then whether every GPU is AMD."""
+    gpus = run.specs.get("gpu", []) if run.specs else []
+    names = [
+        str(g.get("name") or "").lower()
+        for g in gpus
+        if isinstance(g, dict) and "basic display" not in str(g.get("name") or "").lower()
+    ]
+    if any(w in n for n in names for w in ("nvidia", "geforce")):
+        return False
+    if any(_RADEON_CARD.search(n) for n in names):
+        return True
+    return bool(names) and all("radeon" in n or n.startswith("amd") for n in names)
+
+
+_RADEON_CARD = re.compile(r"radeon.*\b(rx|pro|vii)\b")
+
+
+def _hotspot_gap(sensors: SensorData, seconds: float) -> float | None:
+    """How far the hot spot stayed above the core temperature, sample by
+    sample, judged on the level held for ``seconds``."""
+    cores = sensors.series.get("gpu_temp_c", [])
+    spots = sensors.series.get("gpu_hotspot_c", [])
+    elapsed: list[float] = []
+    gaps: list[float | None] = []
+    for i, (c, h) in enumerate(zip(cores, spots, strict=False)):
+        if c is None or h is None or i >= len(sensors.elapsed_s):
+            continue
+        elapsed.append(sensors.elapsed_s[i])
+        gaps.append(h - c)
+    if len(gaps) < 3:
+        return None
+    return _held_level(SensorData(elapsed_s=elapsed, series={"gap": gaps}), "gap", seconds)
 
 
 @rule(

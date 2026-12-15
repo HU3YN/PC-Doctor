@@ -403,6 +403,69 @@ def test_gpu_hot_core_and_hot_spot():
     assert one(thermal.gpu_hot(make_run(sensors=spot), T)).evidence["gpu_hotspot_max_c"] == 104.0
 
 
+def gpu_specs(*names):
+    return {"gpu": [{"name": n} for n in names]}
+
+
+def test_gpu_hot_title_names_the_reading_that_tripped_it():
+    # Before review 2026-12-15 a hot spot of 112 °C made a critical finding
+    # titled with the 80 °C core temperature.
+    spot = make_sensors(gpu_temp_c=[80.0] * 20, gpu_hotspot_c=[112.0] * 20)
+    finding = one(thermal.gpu_hot(make_run(sensors=spot), T))
+    assert finding.severity is Severity.CRITICAL
+    assert finding.title == "GPU running hot: hot spot peak 112 °C"
+
+
+def test_gpu_hot_spot_on_radeon_uses_amds_line():
+    # Reviewer probe D2: an RX 6800 XT, hot spot 102 °C, core 78 °C: normal.
+    run = make_run(
+        specs=gpu_specs("AMD Radeon RX 6800 XT"),
+        sensors=make_sensors(gpu_temp_c=[78.0] * 20, gpu_hotspot_c=[102.0] * 20),
+    )
+    assert thermal.gpu_hot(run, T) == []
+    # Over 110 °C with a cool-ish core and no throttling: a warning.
+    over = make_run(
+        specs=gpu_specs("AMD Radeon RX 7900 XTX"),
+        sensors=make_sensors(gpu_temp_c=[86.0] * 20, gpu_hotspot_c=[111.0] * 20),
+    )
+    finding = one(thermal.gpu_hot(over, T))
+    assert finding.severity is Severity.WARNING and "110 °C" in finding.summary
+    # Over 110 °C with a hot core: critical.
+    hot = make_run(
+        specs=gpu_specs("AMD Radeon RX 7900 XTX"),
+        sensors=make_sensors(gpu_temp_c=[90.0] * 20, gpu_hotspot_c=[112.0] * 20),
+    )
+    assert one(thermal.gpu_hot(hot, T)).severity is Severity.CRITICAL
+    # A Ryzen's built-in Radeon next to an NVIDIA card: the NVIDIA lines apply.
+    nvidia = make_run(
+        specs=gpu_specs("NVIDIA GeForce RTX 5080", "AMD Radeon(TM) Graphics"),
+        sensors=make_sensors(gpu_temp_c=[78.0] * 20, gpu_hotspot_c=[102.0] * 20),
+    )
+    assert one(thermal.gpu_hot(nvidia, T)).severity is Severity.WARNING
+    # An Intel CPU's built-in graphics next to a Radeon card: AMD's line.
+    intel = make_run(
+        specs=gpu_specs("Intel(R) UHD Graphics 770", "AMD Radeon RX 7800 XT"),
+        sensors=make_sensors(gpu_temp_c=[78.0] * 20, gpu_hotspot_c=[102.0] * 20),
+    )
+    assert thermal.gpu_hot(intel, T) == []
+
+
+def test_gpu_hot_spot_far_above_the_core_warns_on_any_card():
+    # Reviewer probe D: RX 7900 XTX, hot spot 110 °C, core 80 °C. Within AMD's
+    # range, but 30 °C above the core is a paste or mounting sign.
+    run = make_run(
+        specs=gpu_specs("AMD Radeon RX 7900 XTX"),
+        sensors=make_sensors(gpu_temp_c=[80.0] * 20, gpu_hotspot_c=[110.0] * 20),
+    )
+    finding = one(thermal.gpu_hot(run, T))
+    assert finding.severity is Severity.WARNING
+    assert finding.title == "GPU hot spot runs 30 °C above the core temperature"
+    assert finding.evidence["hotspot_above_core_c"] == 30.0
+    # A one-sample jump in the gap does not count.
+    blip = make_sensors(gpu_temp_c=[70.0] * 20, gpu_hotspot_c=[82.0] * 10 + [99.0] + [82.0] * 9)
+    assert thermal.gpu_hot(make_run(sensors=blip), T) == []
+
+
 def test_gpu_throttling():
     sensors = make_sensors(
         gpu_temp_c=[70.0] * 20 + [86.0] * 20,
