@@ -11,7 +11,16 @@ from pcdoctor_analysis import synth
 from pcdoctor_api import metrics
 from pcdoctor_api.config import get_settings
 from pcdoctor_api.services import auth
-from pcdoctor_api.worker import JOB_PREFIX, handle, process_job
+from pcdoctor_api.worker import (
+    ALIVE_PREFIX,
+    JOB_PREFIX,
+    JOBS_KEY,
+    PROCESSING_PREFIX,
+    STOPPED_MID_JOB,
+    handle,
+    process_job,
+    recover_jobs,
+)
 
 
 def queue_job(name: str = "healthy", **overrides) -> dict:
@@ -77,7 +86,46 @@ class FakeRedis:
     def __init__(self) -> None:
         self.values: dict[str, int | str] = {}
         self.expiry: dict[str, int] = {}
+        self.lists: dict[str, list] = {}
         self._queued: list | None = None
+
+    def get(self, key):  # noqa: ANN001
+        return self.values.get(key)
+
+    def exists(self, *keys):  # noqa: ANN001
+        return sum(key in self.values or bool(self.lists.get(key)) for key in keys)
+
+    def rpush(self, key, *values):  # noqa: ANN001
+        self.lists.setdefault(key, []).extend(values)
+        return len(self.lists[key])
+
+    def lmove(self, source, destination, src="LEFT", dest="RIGHT"):  # noqa: ANN001
+        items = self.lists.get(source)
+        if not items:
+            return None
+        value = items.pop(0 if src == "LEFT" else -1)
+        target = self.lists.setdefault(destination, [])
+        target.append(value) if dest == "RIGHT" else target.insert(0, value)
+        return value
+
+    def blmove(self, source, destination, timeout, src="LEFT", dest="RIGHT"):  # noqa: ANN001
+        return self.lmove(source, destination, src, dest)
+
+    def lrange(self, key, start, end):  # noqa: ANN001
+        items = self.lists.get(key, [])
+        return list(items[start : None if end == -1 else end + 1])
+
+    def lrem(self, key, count, value):  # noqa: ANN001
+        items = self.lists.get(key, [])
+        if value in items:
+            items.remove(value)
+            return 1
+        return 0
+
+    def scan_iter(self, match=None):  # noqa: ANN001
+        import fnmatch
+
+        return [key for key, items in self.lists.items() if items and fnmatch.fnmatch(key, match)]
 
     def pipeline(self, transaction=True):  # noqa: ANN001
         self._queued = []
@@ -256,3 +304,91 @@ def test_a_short_redis_drop_does_not_lose_the_job_state(client, monkeypatch):
     down = Flaky(99)
     assert handle(down, json.dumps(queue_job()), get_settings())["status"] == "done"
     assert down.saved == {}
+
+
+def test_a_job_is_moved_aside_and_cleared_only_once_its_state_is_saved(client, monkeypatch):
+    # The worker used BLPOP: a job was off the queue before it was analysed,
+    # so a worker killed mid-job left it "queued" for a day (review
+    # 2026-12-15). Now it waits in the worker's own list until its state is
+    # saved.
+    import redis as redis_py
+
+    from pcdoctor_api import worker
+
+    fake = FakeRedis()
+    mine = PROCESSING_PREFIX + "me"
+    fake.rpush(JOBS_KEY, json.dumps(queue_job()))
+    raw = fake.blmove(JOBS_KEY, mine, worker.POLL_SECONDS, "LEFT", "RIGHT")
+    assert fake.lists == {JOBS_KEY: [], mine: [raw]}
+    state = handle(fake, raw, get_settings(), mine)
+    assert state["status"] == "done" and fake.lists[mine] == []
+    assert json.loads(fake.values[JOB_PREFIX + "job-0001"]) == state
+
+    class StatesDown(FakeRedis):
+        def set(self, key, value, ex=None, nx=False):  # noqa: ANN001
+            if key.startswith(JOB_PREFIX):
+                raise redis_py.ConnectionError("gone")
+            return super().set(key, value, ex=ex, nx=nx)
+
+    monkeypatch.setattr(worker.time, "sleep", lambda _s: None)
+    down = StatesDown()
+    raw = json.dumps(queue_job())
+    down.rpush(mine, raw)
+    assert handle(down, raw, get_settings(), mine)["status"] == "done"
+    assert down.lists[mine] == [raw]  # kept for recover_jobs to settle
+
+
+def stopped_worker_left(fake: FakeRedis, job: dict, worker: str = "gone") -> str:
+    raw = json.dumps(job)
+    fake.set(JOB_PREFIX + job["id"], json.dumps({"status": "queued"}))
+    fake.rpush(PROCESSING_PREFIX + worker, raw)
+    return raw
+
+
+def test_a_job_a_killed_worker_left_is_failed_not_left_queued(client):
+    settings = get_settings()
+    fake = FakeRedis()
+    job = queue_job()
+    stopped_worker_left(fake, job)
+    # A worker that is alive keeps its job.
+    busy = stopped_worker_left(fake, {**job, "id": "job-0002"}, worker="busy")
+    fake.set(ALIVE_PREFIX + "busy", "1", ex=120)
+
+    assert recover_jobs(fake, settings, "me") == 1
+    state = json.loads(fake.values[JOB_PREFIX + "job-0001"])
+    assert state == {"status": "failed", "error": STOPPED_MID_JOB}
+    assert not (settings.spool / job["file"]).exists()  # not re-run, so not kept
+    assert fake.lists[PROCESSING_PREFIX + "busy"] == [busy]
+    assert not fake.lists.get(PROCESSING_PREFIX + "gone")
+    assert not fake.lists.get(PROCESSING_PREFIX + "me")
+    assert json.loads(fake.values[JOB_PREFIX + "job-0002"])["status"] == "queued"
+    assert client.get("/api/runs").json()["total"] == 0
+
+
+def test_a_job_whose_run_was_saved_before_the_kill_is_done(client, guest, session):
+    # Killed after the commit but before the state was saved: the run and
+    # the uploader's key are stored, so the job is done, with that run.
+    settings = get_settings()
+    job = queue_job("cpu_overheat")
+    stored = process_job(session, settings, job)
+    fake = FakeRedis()
+    stopped_worker_left(fake, job)
+    assert recover_jobs(fake, settings, "me") == 1
+    assert json.loads(fake.values[JOB_PREFIX + "job-0001"]) == {
+        "status": "done",
+        "run_id": stored["run_id"],
+    }
+    assert guest.get("/api/shared/the-private-key").json()["id"] == stored["run_id"]
+
+
+def test_a_settled_job_left_in_a_list_is_only_removed(client):
+    fake = FakeRedis()
+    job = queue_job()
+    stopped_worker_left(fake, job, worker="me")  # its state could not be cleared from the list
+    done = json.dumps({"status": "done", "run_id": "abc"})
+    fake.set(JOB_PREFIX + job["id"], done)
+    expired = stopped_worker_left(fake, {**job, "id": "job-0003"})
+    del fake.values[JOB_PREFIX + "job-0003"]
+    assert recover_jobs(fake, get_settings(), "me") == 0
+    assert fake.values[JOB_PREFIX + job["id"]] == done
+    assert not fake.lists.get(PROCESSING_PREFIX + "me") and expired
