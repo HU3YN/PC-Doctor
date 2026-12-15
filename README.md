@@ -135,7 +135,8 @@ first time (a few minutes), and opens the dashboard.
 - **With Docker Desktop** running: nothing else to install. Includes photo reading.
 - **Without Docker**: install [Python 3.11+](https://www.python.org/downloads/)
   (tick "Add python.exe to PATH") and, for the first start only,
-  [Node.js 20+](https://nodejs.org/). Photo reading also needs the
+  [Node.js](https://nodejs.org/) 20.19+ or 22.12+ (what the dashboard's build
+  tool, Vite 8, accepts). Photo reading also needs the
   [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) program.
 
 Click "Load demo data" to look around with made-up runs and notes (removed

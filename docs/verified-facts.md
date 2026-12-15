@@ -79,7 +79,7 @@ Checked by downloading and running PresentMon 2.6.0 (the latest release,
 
 **Since verified:** captures of a real game. The test machine has no display,
 so PresentMon recorded no frames there; on the owner's PC the GTA V captures
-(2026-11-29 to 2026-12-08) recorded its frames (docs/results.md).
+(2026-11-29 to 2026-12-13) recorded its frames (docs/results.md).
 
 ## LibreHardwareMonitor
 
@@ -95,7 +95,12 @@ Read from its source (latest release 0.9.6):
 - Sensor names used for the mapping come from `IntelCpu.cs`, `Amd17Cpu.cs`,
   `GenericCpu.cs`, `NvidiaGpu.cs`, `AmdGpu.cs` and `TotalMemory.cs`.
 
-**Not verified:** readings from a real LibreHardwareMonitor on real hardware.
+**Since verified, in part:** LibreHardwareMonitorLib, read through the
+temporary driver, gave CPU and GPU temperatures on the owner's Ryzen 7 9800X3D
+and RTX 5080 from 2026-12-01 (seven of the nine real cases in `eval/cases/`
+have `sensors.source` `librehardwaremonitorlib`; docs/results.md).
+**Not verified:** the LibreHardwareMonitor program's web server (`data.json`)
+on real hardware, and any other CPU or GPU.
 The mapping is unit-tested against the names in the source, and the collector
 saves one raw snapshot (`sensors_raw.json`) per capture so a wrong mapping on
 unusual hardware can be seen and fixed.

@@ -4,7 +4,7 @@ Two goals: a tool worth using at work, and real practice in the skills
 internship postings ask for. The plan's own rules apply: **ship in order**,
 and **only finished, measured work goes on a resume**.
 
-## Where things stand (2026-12-14)
+## Where things stand (2026-12-15)
 
 "Built" means the code exists and its tests pass in CI. It does not mean it
 has been tried on real hardware or real accounts - the right-hand column says
@@ -14,8 +14,8 @@ can check; [results.md](results.md) has every measured number.
 | Phase | What | Status | Still missing |
 |---|---|---|---|
 | 1 | Collector, diagnosis (39 fault types, rules 2026.12.15), API, dashboard, work log, start script | **Used on a real PC**: twelve runs on the owner's PC (2026-11-15 to 2026-12-13; run 12 with collector 1.0.7 from the portable dashboard), CPU temperature through the temporary driver with Memory Integrity on, collector overhead 0.15-0.37% of the CPU. collector-v1.0.0 to v1.0.8 published, each rebuilt from its tag to the same SHA-256 (attestation checked on the owner's PC for 1.0.0 and 1.0.2 to 1.0.7; 1.0.8 still to check); runs 7-10 used the 1.0.1 zip, run 11 the 1.0.3 zip. A 165 FPS cap removed GTA V's CPU-side hitches | Captures from other PCs and games |
-| 2 | AI troubleshooter (`POST /api/assist/troubleshoot`) and its scoring script (`eval/agent_eval.py`) | Built, off by default. Rules alone: 9 of 9 real labeled cases right (rules 2026.12.10, 2026-12-13) | Not planned: the owner keeps PC Doctor free of API keys (2026-12-13). 20+ real labeled cases still matter for the rules |
-| 3 | Go upload service, Redis queue and worker, Prometheus metrics, Grafana, alerts, k6 load test, Terraform and k3s files | Built | Terraform and k3s applied to a real AWS account; k6 numbers |
+| 2 | AI troubleshooter (`POST /api/assist/troubleshoot`) and its scoring script (`eval/agent_eval.py`) | Built, off by default. Rules alone: 9 of 9 real labeled cases right (rules 2026.12.15, 2026-12-15) | Not planned: the owner keeps PC Doctor free of API keys (2026-12-13). 20+ real labeled cases still matter for the rules |
+| 3 | Go upload service, Redis queue and worker, Prometheus metrics, Grafana, alerts, k6 load test, Terraform and k3s files | Built; k6 run in a cloud container only (2026-12-08, results.md) | Terraform and k3s applied to a real AWS account; k6 numbers on a real machine |
 | 4 | Discord and Google sign-in (OAuth with PKCE), member accounts, webhook, Discord bot, bot upload token | Built, off by default and hidden unless set up | Not planned for now: the owner keeps PC Doctor on its own (2026-12-13). The OAuth code stays for study |
 | 5 | Frame-time model (PyTorch 1-D CNN) compared with the stutter rule | Trained on synthetic data, checked on 9 real captures: 9 of 9 on whole runs (2026-12-13; the ninth was not in view when anything was tuned). A stutter frame is at least 2x the base, at least 8 ms longer and at least 100 ms (the owner's definition). Three cases were in view while the label and generator were tuned; the three golf runs of 2026-12-07 were not, but they were in view, the 180 FPS one among them, when the one-burst rule (part of the whole-run call) was chosen | New captures as a real test; retraining once real cases exist |
 | 6 | Rust capture collector, live streaming, DuckDB build comparison | Built; CI on Windows runs it with the real PresentMon (accepted, a changed copy refused) and Windows' counters | A run on a real PC with a game; overhead against PowerShell |
@@ -53,7 +53,7 @@ one change to make on your own for each.
 | Go | 3 | `upload-service/`: streaming zip checks, Redis queue, metrics, fuzz target | Add a per-address upload size budget per hour |
 | Caches and message brokers | 3 | Redis job queue (blocking pop), shared rate limits, live-session buffers | Add a dead-letter list for jobs that fail three times |
 | Monitoring | 3 | Prometheus metrics in three services, Grafana dashboard, alert rules | Add an alert on upload-to-diagnosis time |
-| Cloud (AWS), Terraform, Kubernetes | 3 | `deploy/terraform`, `deploy/k8s` (format and schema checked only) | Apply it to a free-tier account and write down what broke |
+| Cloud (AWS), Terraform, Kubernetes | 3 | `deploy/terraform`, `deploy/k8s` (the k8s files schema-checked in CI; Terraform not checked) | Apply it to a free-tier account and write down what broke |
 | Load testing | 3 | `deploy/loadtest/upload.js` (k6) | Run it on your PC and record throughput and error rate |
 | OAuth | 4 | Authorization code flow with PKCE written out by hand in `services/oauth.py` | Add GitHub as a third provider |
 | Integrations | 4 | Discord webhook, `bot/` with `/diagnose` | Add a `/stopcode` command that uses the Look up data |
