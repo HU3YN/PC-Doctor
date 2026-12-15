@@ -276,10 +276,16 @@ def test_cpu_limited_needs_a_waiting_gpu_and_a_busy_core():
     [
         ([70.0] * 60, None),
         ([70.0] * 59 + [89.9], None),
-        ([70.0] * 59 + [91.0], Severity.WARNING),  # a peak over the warning line
+        # A single 1-second peak used to warn (91 °C) or be critical (100 °C).
+        # Since review 2026-12-15 the lines are judged on the level held for
+        # 10 seconds, and a short peak is only a note (reviewer probe A: an
+        # i9-13900K at 72 °C with one sample at 100 °C).
+        ([70.0] * 59 + [91.0], Severity.INFO),
+        ([70.0] * 59 + [100.0], Severity.INFO),
+        ([70.0] * 40 + [92.0] * 12 + [70.0] * 8, Severity.WARNING),  # held 12 s
         ([86.0] * 20 + [70.0] * 40, Severity.WARNING),  # sustained: a third of the run hot
         ([86.0] * 10 + [70.0] * 50, None),  # hot for only a sixth of the run
-        ([70.0] * 59 + [100.0], Severity.CRITICAL),
+        ([70.0] * 40 + [100.0] * 12 + [70.0] * 8, Severity.CRITICAL),  # held at the limit
     ],
 )
 def test_cpu_hot_thresholds(temps, expected):
@@ -288,6 +294,33 @@ def test_cpu_hot_thresholds(temps, expected):
         assert findings == []
     else:
         assert one(findings).severity is expected
+
+
+def test_cpu_hot_one_second_spike_is_a_note_without_shutdown_talk():
+    temps = [72.0] * 60 + [100.0] + [72.0] * 59
+    finding = one(thermal.cpu_hot(make_run(sensors=make_sensors(cpu_temp_c=temps)), T))
+    assert finding.severity is Severity.INFO
+    assert finding.evidence["cpu_temp_max_c"] == 100.0
+    assert finding.evidence["cpu_temp_held_c"] == 72.0
+    assert "shut" not in finding.summary
+
+
+def test_cpu_hot_is_critical_when_hot_and_throttling():
+    sensors = make_sensors(
+        cpu_temp_c=[80.0] * 20 + [95.0] * 20,
+        cpu_clock_mhz=[4800.0 + i % 3 for i in range(20)] + [3600.0 + i % 3 for i in range(20)],
+        cpu_load_pct=[90.0] * 40,
+    )
+    finding = one(thermal.cpu_hot(make_run(sensors=sensors), T))
+    assert finding.severity is Severity.CRITICAL
+    assert "slows itself down" in finding.summary and "shut" not in finding.summary
+    # The same heat with the clock holding: a warning.
+    holds = make_sensors(
+        cpu_temp_c=[80.0] * 20 + [95.0] * 20,
+        cpu_clock_mhz=[4800.0 + i % 3 for i in range(40)],
+        cpu_load_pct=[90.0] * 40,
+    )
+    assert one(thermal.cpu_hot(make_run(sensors=holds), T)).severity is Severity.WARNING
 
 
 def test_cpu_hot_without_a_temperature_sensor_is_no_data():

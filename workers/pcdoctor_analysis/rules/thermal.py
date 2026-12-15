@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from statistics import median
 
@@ -19,6 +20,26 @@ COOLING_CHECKS = [
 ]
 
 
+def _held_level(sensors: SensorData, column: str, seconds: float) -> float:
+    """The highest reading the column stayed at or above for ``seconds`` in a
+    row: the minimum over each run of consecutive samples spanning that long,
+    then the maximum of those. Shorter runs than that give their minimum."""
+    pairs = [
+        (sensors.elapsed_s[i], v)
+        for i, v in enumerate(sensors.series.get(column, []))
+        if v is not None and i < len(sensors.elapsed_s)
+    ]
+    values = [v for _, v in pairs]
+    if len(pairs) < 2:
+        return min(values)
+    steps = sorted(b[0] - a[0] for a, b in zip(pairs, pairs[1:], strict=False))
+    step = steps[len(steps) // 2] or 1.0
+    width = max(2, math.ceil(seconds / step))
+    if len(values) < width:
+        return min(values)
+    return max(min(values[i : i + width]) for i in range(len(values) - width + 1))
+
+
 @rule(
     "thermal.cpu_hot",
     "thermal",
@@ -32,47 +53,85 @@ def cpu_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
         return None
     temps = sensors.values("cpu_temp_c")
     peak = max(temps)
+    held = _held_level(sensors, "cpu_temp_c", t.cpu_temp_held_s)
     hot_share = sum(1 for v in temps if v >= t.cpu_temp_sustained_c) / len(temps)
     sustained = hot_share >= t.cpu_temp_sustained_share
-    if peak < t.cpu_temp_warn_c and not sustained:
-        return []
-    critical = peak >= t.cpu_temp_crit_c
+    held_s = f"{t.cpu_temp_held_s:.0f}"
+    evidence = {
+        "cpu_temp_max_c": round(peak, 1),
+        "cpu_temp_held_c": round(held, 1),
+        "held_seconds": t.cpu_temp_held_s,
+        "cpu_temp_avg_c": round(sum(temps) / len(temps), 1),
+        "share_of_run_hot": round(hot_share, 3),
+        "hot_line_c": t.cpu_temp_sustained_c,
+    }
+    if held < t.cpu_temp_warn_c and not sustained:
+        if peak < t.cpu_temp_warn_c:
+            return []
+        # Only a short peak: worth a note, not a fault.
+        return [
+            Finding(
+                code="thermal.cpu_hot",
+                category="thermal",
+                severity=Severity.INFO,
+                title=f"CPU briefly reached {peak:.0f} °C",
+                summary=(
+                    f"The CPU touched {peak:.0f} °C for a moment, but never stayed at "
+                    f"{t.cpu_temp_warn_c:.0f} °C or more for {held_s} seconds in a row (the "
+                    f"most it held for that long was {held:.0f} °C). Short peaks like this "
+                    "happen when a game loads or compiles shaders, and are not a cooling "
+                    "fault on their own. If they come often, check the cooler is seated "
+                    "well and the fans ramp up."
+                ),
+                next_checks=[
+                    "Nothing to do now. If the PC feels slow or loud, run a longer capture "
+                    "and see whether the temperature stays high."
+                ],
+                evidence=evidence,
+            )
+        ]
+    throttling = bool(cpu_throttling(run, t))
+    critical = held >= t.cpu_temp_crit_c or (held >= t.cpu_temp_warn_c and throttling)
     summary = (
-        f"The CPU peaked at {peak:.0f} °C and spent {hot_share:.0%} of the run at "
-        f"{t.cpu_temp_sustained_c:.0f} °C or hotter. "
+        f"The CPU stayed at {held:.0f} °C or more for {held_s} seconds (peak {peak:.0f} °C) "
+        f"and spent {hot_share:.0%} of the run at {t.cpu_temp_sustained_c:.0f} °C or hotter. "
     )
     if critical:
         summary += (
-            "That is at the processor's thermal limit: it protects itself by slowing down, and "
-            "may shut the PC off."
+            "That is at the processor's temperature limit: it slows itself down to stop "
+            "getting hotter, so you lose performance."
         )
+        if throttling:
+            summary += " The throttling check also saw its speed drop while it was this hot."
     else:
         summary += (
             "That is hotter than a healthy cooling setup should allow, and close to where the "
             "processor starts slowing itself down."
         )
     summary += (
-        " Some recent CPUs (Ryzen 7000 and newer, high-end Core i7/i9) are designed to run "
-        "into the 90s under an all-core load, so judge this together with the throttling check."
+        " Some recent CPUs (many Ryzen 7000 and newer, and high-end Core i7/i9) are made to "
+        "run in the 90s under a full all-core load, so judge this together with the "
+        "throttling check."
+    )
+    title = (
+        f"CPU running hot: {held:.0f} °C for {held_s}+ seconds"
+        if held >= t.cpu_temp_warn_c
+        else f"CPU running hot: {hot_share:.0%} of the run at "
+        f"{t.cpu_temp_sustained_c:.0f} °C or more"
     )
     return [
         Finding(
             code="thermal.cpu_hot",
             category="thermal",
             severity=Severity.CRITICAL if critical else Severity.WARNING,
-            title=f"CPU running hot: peak {peak:.0f} °C",
+            title=title,
             summary=summary,
             next_checks=COOLING_CHECKS
             + [
                 "If it is an AIO liquid cooler: listen for the pump and feel both tubes - one "
                 "hot and one cold means no flow."
             ],
-            evidence={
-                "cpu_temp_max_c": round(peak, 1),
-                "cpu_temp_avg_c": round(sum(temps) / len(temps), 1),
-                "share_of_run_hot": round(hot_share, 3),
-                "hot_line_c": t.cpu_temp_sustained_c,
-            },
+            evidence=evidence,
         )
     ]
 

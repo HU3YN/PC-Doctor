@@ -111,6 +111,12 @@ class Thresholds:
     cpu_temp_crit_c: float = 100.0
     cpu_temp_sustained_c: float = 85.0
     cpu_temp_sustained_share: float = 0.25  # share of the run above the line
+    # The CPU temperature lines are judged on the level the CPU held for this
+    # many seconds in a row, not on its single hottest reading: a 1-second
+    # sample at 100 °C (a boost burst or a sensor blip) made a normal PC
+    # "critical" (review 2026-12-15). A time, not a percentile, so a short heat
+    # soak in a long capture still counts and a short capture is not stricter.
+    cpu_temp_held_s: float = 10.0
     gpu_temp_warn_c: float = 87.0
     gpu_temp_crit_c: float = 95.0
     gpu_hotspot_warn_c: float = 100.0
