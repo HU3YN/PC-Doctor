@@ -779,10 +779,12 @@ def tired_laptop(seed: int = 8) -> SampleRun:
             37,
             "Warning",
             "The speed of processor 0 in group 0 is being limited by system firmware. The "
-            "processor has been in this reduced performance state for 71 seconds since the "
-            "last report.",
+            f"processor has been in this reduced performance state for {seconds} seconds "
+            "since the last report.",
         )
-        for d in (6.0, 3.1, 0.4)
+        # A real firmware limit: about 50 minutes held back in total, well over
+        # Thresholds.firmware_limit_warn_s (a few seconds is normal).
+        for d, seconds in ((6.0, 1260), (3.1, 980), (0.4, 745))
     ]
     return _assemble(
         "tired_laptop",

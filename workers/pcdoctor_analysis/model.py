@@ -153,6 +153,15 @@ class Thresholds:
     bluescreens_crit: int = 3
     whea_corrected_warn: int = 1
     display_driver_resets_warn: int = 1
+    # Kernel-Processor-Power event 37 ("speed ... limited by system firmware")
+    # says how long the limit lasted. Short limits are logged on healthy PCs
+    # too (review 2026-12-15: one event of "0 seconds" warned), so it warns
+    # only when the firmware held one processor back this long in total over
+    # the event window...
+    firmware_limit_warn_s: float = 600.0
+    # ...or when the capture measured the CPU below this share of its rated
+    # speed for most of the run (median of the Windows performance counter).
+    firmware_limit_perf_pct: float = 90.0
     # --- system
     gpu_driver_old_months: int = 18
     battery_wear_warn_pct: float = 40.0  # capacity lost versus design

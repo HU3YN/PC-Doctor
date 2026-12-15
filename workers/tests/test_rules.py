@@ -602,7 +602,47 @@ def test_memory_diagnostic():
 def test_firmware_speed_limit():
     name = "Microsoft-Windows-Kernel-Processor-Power"
     assert events.firmware_speed_limit(make_run(events=[]), T) == []
-    assert one(events.firmware_speed_limit(make_run(events=[event(name, 37)]), T)).category == "cpu"
+    # One event used to warn whatever it said. Since review 2026-12-15 a short
+    # or unstated limit is a note; only a long total, or a slow CPU measured in
+    # the capture, warns.
+    plain = one(events.firmware_speed_limit(make_run(events=[event(name, 37)]), T))
+    assert plain.category == "cpu" and plain.severity is Severity.INFO
+
+
+def limit_event(seconds, processor=5):
+    return event(
+        "Microsoft-Windows-Kernel-Processor-Power",
+        37,
+        f"The speed of processor {processor} in group 0 is being limited by system firmware. "
+        f"The processor has been in this reduced performance state for {seconds} seconds since "
+        "the last report.",
+    )
+
+
+def test_firmware_speed_limit_reads_how_long():
+    # Reviewer probe B: one event of 0 seconds on a normal desktop.
+    zero = one(events.firmware_speed_limit(make_run(events=[limit_event(0)]), T))
+    assert zero.severity is Severity.INFO
+    assert zero.evidence["longest_total_seconds"] == 0
+    # Many processors each reporting the same short limit do not add up.
+    cores = [limit_event(120, p) for p in range(16)]
+    assert one(events.firmware_speed_limit(make_run(events=cores), T)).severity is Severity.INFO
+    # One processor held back for 15 minutes in total: a warning.
+    long = [limit_event(450), limit_event(450)]
+    finding = one(events.firmware_speed_limit(make_run(events=long), T))
+    assert finding.severity is Severity.WARNING
+    assert finding.evidence["longest_total_seconds"] == 900
+
+
+def test_firmware_speed_limit_warns_when_the_capture_measured_a_slow_cpu():
+    slow = make_sensors(cpu_perf_pct=[70.0] * 30, cpu_load_pct=[80.0] * 30)
+    run = make_run(events=[limit_event(30)], sensors=slow)
+    finding = one(events.firmware_speed_limit(run, T))
+    assert finding.severity is Severity.WARNING and "70%" in finding.summary
+    # A slow counter while idle is normal power saving, not the limit.
+    idle = make_sensors(cpu_perf_pct=[40.0] * 30, cpu_load_pct=[5.0] * 30)
+    run = make_run(events=[limit_event(30)], sensors=idle)
+    assert one(events.firmware_speed_limit(run, T)).severity is Severity.INFO
 
 
 # ----------------------------------------------------------------- storage

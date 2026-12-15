@@ -160,6 +160,7 @@ captures, recording the score before and after each change.
 | SSD worn | 80%+ of rated life used (critical 95%+) | |
 | Low space | under 10% free, or under 15 GB on the Windows drive | |
 | RAM / VRAM full | 95% / 97%+ for the worst 5% of the run | A single momentary peak does not count |
+| Firmware speed limit | warning when one processor was held back 600+ seconds in total over the event window (from "for N seconds" in each Kernel-Processor-Power 37 message), or the capture measured the busy CPU under 90% of its rated speed (median); otherwise info | Short limits are logged on healthy PCs too. Seconds are added up per processor, because Windows can log one event per processor for the same limit |
 | Unexpected shutdowns | any is a warning; 3+ in 30 days is critical | |
 | Slow refresh rate | a higher rate is offered that is 1.2x+ and 20 Hz+ above the current one | So 59 vs 60 Hz (the same mode) never fires. If Windows offers no higher rate but the screen's own list does, the finding points at the cable or port |
 | Long time since a restart | 7+ days (info only) | Fast Startup keeps Windows running across Shut down, so only Restart resets it |

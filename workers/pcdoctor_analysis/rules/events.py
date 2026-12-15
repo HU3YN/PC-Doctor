@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from statistics import median
 from typing import Any
 
 from ..loader import RunData
@@ -843,6 +844,50 @@ def memory_diagnostic_failed(run: RunData, t: Thresholds) -> list[Finding] | Non
     ]
 
 
+_LIMIT_SECONDS = re.compile(r"for (\d+) seconds", re.IGNORECASE)
+_LIMIT_PROCESSOR = re.compile(r"processor (\d+) in group (\d+)", re.IGNORECASE)
+
+
+def _firmware_limit_seconds(events: list[dict[str, Any]]) -> int | None:
+    """The longest total time one processor was held back, from the "for N
+    seconds" in each message (each event counts the time since the last
+    report). Summed per processor, because Windows can log one event per
+    processor for the same limit. None when no message says how long."""
+    per_processor: Counter[str] = Counter()
+    found = False
+    for event in events:
+        message = str(event.get("message", ""))
+        seconds = _LIMIT_SECONDS.search(message)
+        if not seconds:
+            continue
+        found = True
+        which = _LIMIT_PROCESSOR.search(message)
+        key = f"{which[1]}/{which[2]}" if which else "?"
+        per_processor[key] += int(seconds[1])
+    if not found:
+        return None
+    return max(per_processor.values())
+
+
+def _busy_cpu_perf(run: RunData, t: Thresholds) -> float | None:
+    """Median CPU speed against rated (Windows performance counter) while the
+    CPU was busy; an idle CPU slows down on its own. None without the data."""
+    sensors = run.sensors
+    if sensors is None:
+        return None
+    perf = sensors.series.get("cpu_perf_pct", [])
+    load = sensors.series.get("cpu_core_max_load_pct") or sensors.series.get("cpu_load_pct", [])
+    busy = [
+        p
+        for i, p in enumerate(perf)
+        if p is not None
+        and i < len(load)
+        and load[i] is not None
+        and load[i] >= t.throttle_min_load_pct
+    ]
+    return median(busy) if len(busy) >= 10 else None
+
+
 @rule(
     "cpu.firmware_speed_limit",
     "cpu",
@@ -857,26 +902,62 @@ def firmware_speed_limit(run: RunData, t: Thresholds) -> list[Finding] | None:
     if not events:
         return []
     first, last = _times(events)
+    seconds = _firmware_limit_seconds(events)
+    perf = _busy_cpu_perf(run, t)
+    slow_now = perf is not None and perf < t.firmware_limit_perf_pct
+    long_limit = seconds is not None and seconds >= t.firmware_limit_warn_s
+    serious = long_limit or slow_now
+    if seconds is None:
+        how_long = ""
+    elif seconds >= 120:
+        how_long = f" The longest total for one processor was about {seconds / 60:.0f} minutes."
+    else:
+        how_long = f" The longest total for one processor was {seconds} second(s)."
+    summary = (
+        f"Windows logged {len(events)} event(s) in {_window(run)} saying the processor's "
+        f"speed was limited by the PC's own firmware.{how_long} "
+    )
+    if slow_now:
+        summary += (
+            f"During this capture the busy CPU also ran at only about {perf:.0f}% of its "
+            "rated speed (median), so the limit is costing performance now. "
+        )
+    if serious:
+        summary += (
+            "The BIOS or embedded controller is holding the CPU back - on a laptop usually "
+            "because of heat, a weak or third-party charger, or a worn battery; on a desktop "
+            "because of a power or temperature limit in the BIOS."
+        )
+    else:
+        summary += (
+            "Short limits like this are also logged on healthy PCs, for example around start-up "
+            "or when the PC wakes, so on their own they are not a fault. Worth a look only if "
+            "the PC also feels slow."
+        )
     return [
         Finding(
             code="cpu.firmware_speed_limit",
             category="cpu",
-            severity=Severity.WARNING,
-            title=f"Firmware limited the CPU's speed ({len(events)} event(s))",
-            summary=(
-                f"Windows logged {len(events)} event(s) in {_window(run)} saying the processor's "
-                "speed is being limited by the PC's own firmware. "
-                "The BIOS or embedded controller is holding the CPU back - on a laptop usually "
-                "because of heat, a weak or third-party charger, or a worn battery; on a desktop "
-                "because of a power or temperature limit in the BIOS."
+            severity=Severity.WARNING if serious else Severity.INFO,
+            title=(
+                f"Firmware limited the CPU's speed ({len(events)} event(s))"
+                if serious
+                else f"Short firmware speed limits on the CPU ({len(events)} event(s))"
             ),
+            summary=summary,
             next_checks=[
                 "Check CPU temperatures and clean the cooling.",
                 "On a laptop: use the original charger at its full wattage and check battery "
                 "health.",
                 "Update the BIOS and check its power and thermal limit settings.",
             ],
-            evidence={"count": len(events), "first": first, "last": last},
+            evidence={
+                "count": len(events),
+                "first": first,
+                "last": last,
+                "longest_total_seconds": seconds,
+                "cpu_perf_median_pct": round(perf, 1) if perf is not None else None,
+            },
             error_codes=["Kernel-Processor-Power-37"],
         )
     ]
