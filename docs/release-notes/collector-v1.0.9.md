@@ -36,3 +36,22 @@ Fixes from an independent review of 1.0.8 (2026-12-15).
 - Not in the collector zip, the PC Doctor window of the portable dashboard:
   Quit and the switch to the local network no longer fail when the server
   process has already ended.
+
+## New: a memory test
+
+- `MemoryTest.cmd` (and the Memory test button in the PC Doctor window)
+  tests the RAM from inside Windows: it takes the free memory beyond a
+  reserve (1 GB or 15% of the RAM, whichever is larger), runs solid,
+  checkerboard, walking ones and zeros, own address, moving inversions and
+  seeded random patterns over it on every CPU thread, and reads them back.
+  Quick is one pass, Standard three, or it runs until you stop it. It gives
+  memory back if other programs need it. The test is C# compiled when it
+  starts; nothing is downloaded.
+- The result is a run with a new `memory_test` field in `manifest.json` and
+  the usual `specs.json`; the new rule `memory.test_errors` reports errors as
+  critical with the steps to find the stick, and a clean run as a note with
+  its limits (a test inside Windows cannot reach the memory Windows uses).
+- "Windows memory test at next restart" opens Windows Memory Diagnostic and
+  explains its two buttons; the next check reads its result from the event
+  log.
+- Not yet run on a real PC.

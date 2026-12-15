@@ -331,6 +331,45 @@ def _overhead(draw: st.DrawFn) -> Any:
 
 
 @st.composite
+def _memory_test(draw: st.DrawFn) -> Any:
+    """manifest.json "memory_test" (collector/Test-PCDoctorMemory.ps1)."""
+    names = ["solid zeros", "moving inversions", "random"]
+    return {
+        "duration": draw(
+            _field(st.sampled_from(["quick", "standard", "until_stopped"]))
+        ),
+        "passes_planned": draw(_count),
+        "passes_completed": draw(_count),
+        "finished": draw(_flag),
+        "stop_reason": draw(
+            _field(st.sampled_from([None, "stopped", "low_memory", "error"]))
+        ),
+        "patterns": draw(_field(st.just(names))),
+        "bytes_tested": draw(_field(st.one_of(st.none(), st.integers(0, 2**40)))),
+        "bytes_given_back": draw(_count),
+        "threads": draw(_count),
+        "duration_seconds": draw(_pct),
+        "speed_gb_per_s": draw(_pct),
+        "errors_total": draw(_field(st.one_of(st.none(), st.integers(0, 2**40)))),
+        "errors_by_pattern": draw(
+            _field(
+                st.dictionaries(
+                    st.one_of(st.sampled_from(names), st.text(max_size=60)), _count
+                )
+            )
+        ),
+        "error_bits": draw(
+            _field(
+                st.lists(
+                    st.fixed_dictionaries({"bit": _count, "count": _count}), max_size=6
+                )
+            )
+        ),
+        "first_errors": draw(_field(st.lists(json_value, max_size=3))),
+    }
+
+
+@st.composite
 def _temperature_driver(draw: st.DrawFn) -> Any:
     return {
         "name": draw(_text),
@@ -476,6 +515,9 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
             )
         if draw(st.integers(0, 8)) == 0:
             document["capture"] = draw(junk)
+        # The PC Doctor memory test (collector 1.0.9).
+        if draw(st.booleans()):
+            document["memory_test"] = draw(st.one_of(_memory_test(), junk))
     return document
 
 

@@ -26,6 +26,15 @@ THE PC DOCTOR WINDOW
                                      it; the diagnosis then opens by itself.
     - Game capture                   5 minutes while you play: stutter,
                                      heat. Start the game first.
+    - Memory test                    tests the RAM: Quick (one pass),
+                                     Standard (three passes), or Windows'
+                                     own test at the next restart, which
+                                     also reaches the memory Windows uses.
+                                     Windows asks to allow it; the result
+                                     opens by itself. Errors mean a bad
+                                     stick or slot, or XMP/EXPO settings
+                                     the PC cannot run; a clean result is
+                                     good evidence, not proof.
     - Let other PCs and phones in    so other PCs on your network can
                                      download the collector and phones can
                                      send photos. Trusted networks only.

@@ -45,10 +45,14 @@ def test_collector_download_is_a_ready_to_use_zip(client):
             "PCDoctor-collector/PCDoctor.cmd",
             "PCDoctor-collector/Collect-PCDoctor.ps1",
             "PCDoctor-collector/PCDoctorCollector.psm1",
+            "PCDoctor-collector/MemoryTest.cmd",
+            "PCDoctor-collector/Test-PCDoctorMemory.ps1",
+            "PCDoctor-collector/PCDoctorMemoryTest.psm1",
         } <= names
         assert not any("tests" in name for name in names)
-        launcher = archive.read("PCDoctor-collector/PCDoctor.cmd")
-        assert b"\r\n" in launcher and b"\n" not in launcher.replace(b"\r\n", b"")  # CRLF only
+        for cmd in ("PCDoctor.cmd", "MemoryTest.cmd"):
+            launcher = archive.read(f"PCDoctor-collector/{cmd}")
+            assert b"\r\n" in launcher and b"\n" not in launcher.replace(b"\r\n", b"")  # CRLF only
 
 
 def test_collector_download_is_404_when_the_collector_is_not_there(client, monkeypatch, tmp_path):

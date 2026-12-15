@@ -440,6 +440,7 @@ function Start-Check([string]$Mode) {
 function Watch-Check {
     $job = $script:checkRun
     if (-not $job) { return }
+    if ($job.kind -eq 'memory' -and -not $job.upload -and $script:ui) { $script:ui.checkNote.Text = Get-MemoryTestNote }
     if ($job.upload) {
         if (-not $job.upload.task.IsCompleted) { return }
         $task = $job.upload.task
@@ -491,6 +492,130 @@ function Watch-Check {
     $content.Add($file, 'file', [System.IO.Path]::GetFileName($job.zip))
     $job.upload = @{ client = $client; stream = $stream; task = $client.PostAsync("$script:direct/api/runs", $content) }
     Update-Menu
+}
+
+# ---- "Memory test": the collector's Test-PCDoctorMemory.ps1 (through
+# MemoryTest.cmd, which asks for administrator rights like PCDoctor.cmd), or
+# Windows Memory Diagnostic at the next restart. The test writes its zip to
+# the same "runs" folder, so Watch-Check uploads it and opens the result.
+# While it runs it keeps one line of progress in runs\memory-test-progress.txt,
+# shown in the window.
+$memoryProgressFile = Join-Path $collectorRuns 'memory-test-progress.txt'
+
+function Show-MemoryTestChoice {
+    # 'Quick', 'Standard', 'Boot', or $null for Cancel.
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = 'Memory test'
+    $dialog.Icon = New-Object System.Drawing.Icon $iconFile
+    $dialog.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $dialog.MaximizeBox = $false
+    $dialog.MinimizeBox = $false
+    $dialog.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $dialog.AutoSize = $true
+    $dialog.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $dialog.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $dialog.BackColor = New-Colour 21 19 17
+    $dialog.ForeColor = New-Colour 243 236 226
+    $panel = New-Object System.Windows.Forms.FlowLayoutPanel
+    $panel.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown
+    $panel.WrapContents = $false
+    $panel.AutoSize = $true
+    $panel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $panel.Padding = (New-Pad 24 20 24 16)
+    $intro = New-Text 'Tests the RAM by writing patterns to most of the free memory and reading them back, on every CPU thread. Close other programs first; the PC is slow while it runs. Windows asks to allow it.' 0 $false
+    $quick = New-Button 'Quick: one pass' $true
+    $quick.DialogResult = [System.Windows.Forms.DialogResult]::Yes
+    $standard = New-Button 'Standard: three passes' $false
+    $standard.DialogResult = [System.Windows.Forms.DialogResult]::No
+    $limits = New-Text 'A test inside Windows cannot reach the memory Windows itself uses, so a clean result is good evidence, not proof. Errors are strong evidence of a bad stick or slot, or of XMP/EXPO settings the PC cannot run.' 9 $true
+    $boot = New-Button 'Windows memory test at next restart' $false
+    $boot.DialogResult = [System.Windows.Forms.DialogResult]::Retry
+    $bootNote = New-Text 'Windows Memory Diagnostic runs before Windows starts, so it also tests the memory Windows uses. The next Check this PC reads its result.' 9 $true
+    $cancel = New-Button 'Cancel' $false
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    foreach ($control in @($intro, $quick, $standard, $limits, $boot, $bootNote, $cancel)) { $panel.Controls.Add($control) }
+    $dialog.Controls.Add($panel)
+    $dialog.AcceptButton = $quick
+    $dialog.CancelButton = $cancel
+    try {
+        $answer = $dialog.ShowDialog($script:window)
+    } finally { $dialog.Dispose() }
+    switch ($answer) {
+        ([System.Windows.Forms.DialogResult]::Yes) { return 'Quick' }
+        ([System.Windows.Forms.DialogResult]::No) { return 'Standard' }
+        ([System.Windows.Forms.DialogResult]::Retry) { return 'Boot' }
+    }
+    return $null
+}
+
+function Start-WindowsMemoryDiagnostic {
+    # Windows' own test, mdsched.exe from System32. It has no documented
+    # switch to book the test without its window, so it is opened and its
+    # two buttons are explained first. Windows asks to allow it.
+    $mdsched = Join-Path ([Environment]::SystemDirectory) 'mdsched.exe'
+    if (-not (Test-Path -LiteralPath $mdsched -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show('Windows Memory Diagnostic (mdsched.exe) is not on this PC.', 'Memory test') | Out-Null
+        return
+    }
+    $go = [System.Windows.Forms.MessageBox]::Show(
+        "Windows Memory Diagnostic opens next (Windows asks to allow it). It has two buttons:`n`n- Restart now and check for problems: restarts at once, so save your work first.`n- Check for problems the next time I start my computer: waits for your next restart.`n`nThe test takes 10 to 30 minutes or more; F1 during the test offers the Extended test. Windows shows the result after you sign in and writes it to the event log. Run Check this PC afterwards: it reads the result from there.",
+        'Memory test', [System.Windows.Forms.MessageBoxButtons]::OKCancel, [System.Windows.Forms.MessageBoxIcon]::Information)
+    if ($go -ne [System.Windows.Forms.DialogResult]::OK) { return }
+    try {
+        Start-Process -FilePath $mdsched -WorkingDirectory ([Environment]::SystemDirectory) -ErrorAction Stop
+        Write-LauncherLog 'memory test: opened Windows Memory Diagnostic'
+    } catch {
+        # Most often: No in the Windows question.
+        Write-LauncherLog "memory test: Windows Memory Diagnostic did not open: $($_.Exception.Message)"
+    }
+}
+
+function Start-MemoryTest {
+    if ($script:checkRun) {
+        [System.Windows.Forms.MessageBox]::Show('A check is already running. Its window shows how far it is.', 'PC Doctor') | Out-Null
+        return
+    }
+    $choice = Show-MemoryTestChoice
+    if (-not $choice) { return }
+    if ($choice -eq 'Boot') { Start-WindowsMemoryDiagnostic; return }
+    $launcher = Join-Path $collectorDir 'MemoryTest.cmd'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show("The memory test is not in this copy of PC Doctor ($launcher is missing).", 'PC Doctor') | Out-Null
+        return
+    }
+    # The same guard as Check this PC: it runs as administrator.
+    if ($script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1') {
+        Write-LauncherLog "memory test refused: other accounts can change $script:openFolder"
+        [System.Windows.Forms.MessageBox]::Show(
+            "Other accounts on this PC can change the files in`n$script:openFolder`n`nso PC Doctor will not run its memory test as administrator from there.`n`nQuit PC Doctor, move the whole PCDoctor folder into your own folders (for example Documents), start it from there and try again. Your data stays where it is.",
+            'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
+    }
+    $before = @()
+    if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
+    Remove-Item -LiteralPath $memoryProgressFile -Force -ErrorAction SilentlyContinue
+    $arguments = "-Duration $choice -NonInteractive"
+    Start-Process -FilePath $launcher -ArgumentList $arguments -WorkingDirectory $collectorDir
+    # Generous limits: a slow PC with a lot of RAM takes long.
+    $limit = $(if ($choice -eq 'Standard') { 600 } else { 180 })
+    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'memory' }
+    Write-LauncherLog "memory test started: $arguments"
+    Update-Menu
+}
+
+function Get-MemoryTestNote {
+    # The test's own progress line, if it has written one: printable ASCII
+    # only, and short, since another program could have written the file.
+    $line = $null
+    try {
+        if (Test-Path -LiteralPath $memoryProgressFile -PathType Leaf) {
+            $line = [string](Get-Content -LiteralPath $memoryProgressFile -TotalCount 1 -ErrorAction Stop)
+            $line = ($line -replace '[^\x20-\x7E]', '').Trim()
+            if ($line.Length -gt 120) { $line = $line.Substring(0, 120) }
+        }
+    } catch { $line = $null }
+    if ($line) { return "Memory test: $line. Q or Esc in its window stops it early; the result so far is kept." }
+    return 'Memory test: running in its own window (Windows asks to allow it first). The result opens here when it is done.'
 }
 
 function Remove-Data([bool]$Backup, [string]$ShortcutRoot, [string]$BackupDir) {
@@ -578,7 +703,9 @@ function Update-Menu {
         # Left on even when the folder is open to others: a click says why.
         $script:ui.quick.Enabled = $running -and -not $checking
         $script:ui.capture.Enabled = $running -and -not $checking
+        $script:ui.memory.Enabled = $running -and -not $checking
         $script:ui.checkNote.Text = if ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
+            elseif ($checking -and $script:checkRun.kind -eq 'memory') { Get-MemoryTestNote }
             elseif ($checking) { 'Checking this PC. Its window shows how far it is (Windows asks to allow it first). The diagnosis opens here when it is done.' }
             elseif ($script:lastCheck) { "Last check: $script:lastCheck" }
             else { 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' }
@@ -720,6 +847,8 @@ function New-Window {
     $ui.capture.add_Click({ Invoke-Safely { Start-Check 'Capture' } })
     $ui.checkRow.Controls.Add($ui.quick)
     $ui.checkRow.Controls.Add($ui.capture)
+    $ui.memory = New-Button 'Memory test' $false
+    $ui.memory.add_Click({ Invoke-Safely { Start-MemoryTest } })
     $ui.checkNote = New-Text 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' 9 $true
     $ui.folderWarn = New-Text '' 9 $false
     $ui.folderWarn.ForeColor = New-Colour 255 196 92
@@ -764,7 +893,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.checkNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.memory, $ui.checkNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)

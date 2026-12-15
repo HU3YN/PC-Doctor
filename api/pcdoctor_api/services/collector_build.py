@@ -57,6 +57,9 @@ COLLECTOR_FILES = (
     "PCDoctorCollector.psm1",
     "Get-Tools.ps1",
     "Get-TemperatureTools.ps1",
+    "MemoryTest.cmd",  # the memory test (Test-PCDoctorMemory.ps1)
+    "Test-PCDoctorMemory.ps1",
+    "PCDoctorMemoryTest.psm1",
     "README.md",
     "PresentMon-LICENSE.txt",  # Intel's licence: it must travel with their program
     "temperature-tools.json",  # the pins: the collector checks the files against them

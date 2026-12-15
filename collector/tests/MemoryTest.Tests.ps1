@@ -1,0 +1,271 @@
+# Pester 5 tests for the memory test (PCDoctorMemoryTest.psm1 and
+# Test-PCDoctorMemory.ps1). Run on Windows:
+#   Invoke-Pester collector/tests
+# The pure functions run anywhere; the compiled test runs on small areas of
+# memory (128-256 MB), with a bit flipped on purpose to prove it is found.
+
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '..\PCDoctorCollector.psm1') -Force -DisableNameChecking
+    Import-Module (Join-Path $PSScriptRoot '..\PCDoctorMemoryTest.psm1') -Force -DisableNameChecking
+
+    # Values above Int64's range are made from strings: PowerShell arithmetic
+    # on them can turn into a double and lose the low bits.
+    $script:AllOnes = [uint64]'18446744073709551615'          # 0xFFFFFFFFFFFFFFFF
+    $script:AllOnesBut4 = [uint64]'18446744073709551599'      # 0xFFFFFFFFFFFFFFEF
+    $script:TopBit = [uint64]'9223372036854775808'            # 0x8000000000000000
+
+    function New-FakeFault([int]$Pass, [string]$Pattern, [uint64]$Expected, [uint64]$Actual, [int64]$Offset, [uint64]$Differing, [int[]]$Bits) {
+        # As the C# Fault class gives them (Differing and BitNumbers are computed there).
+        [pscustomobject]@{ Pass = $Pass; Pattern = $Pattern; Expected = $Expected; Actual = $Actual; Offset = $Offset; Differing = $Differing; BitNumbers = $Bits }
+    }
+
+    function Invoke-SmallTest([int]$FaultPattern = -1, [int64]$FaultOffset = 0, [uint64]$FaultMask = 0, [int]$Passes = 1) {
+        Initialize-PCDoctorMemoryTester
+        $tester = New-Object PCDoctorMemory.Tester ([int64]64MB)
+        $tester.TargetBytes = 128MB
+        $tester.ReserveBytes = 0
+        $tester.BackoffBelowBytes = 0
+        $tester.ReleaseUntilBytes = 0
+        $tester.Passes = $Passes
+        $tester.Threads = 2
+        $tester.FaultPattern = $FaultPattern
+        $tester.FaultPass = 0
+        $tester.FaultOffset = $FaultOffset
+        $tester.FaultMask = $FaultMask
+        $tester.Start()
+        if (-not $tester.Wait(300000)) { $tester.RequestStop('stopped'); [void]$tester.Wait(30000) }
+        return $tester
+    }
+}
+
+Describe 'Get-PCDoctorMemoryTestPlan' {
+    It 'keeps 15% of 32 GB free and tests the rest of the free memory in whole chunks' {
+        $plan = Get-PCDoctorMemoryTestPlan -TotalBytes 32GB -AvailableBytes 26GB
+        $plan.reserve_bytes | Should -Be ([int64][math]::Ceiling(32GB * 0.15))
+        $plan.test_bytes % 64MB | Should -Be 0
+        $plan.test_bytes | Should -BeLessOrEqual (26GB - $plan.reserve_bytes)
+        $plan.test_bytes | Should -BeGreaterThan (26GB - $plan.reserve_bytes - 64MB)
+        $plan.chunks | Should -Be ($plan.test_bytes / 64MB)
+        $plan.enough | Should -BeTrue
+    }
+
+    It 'keeps at least 1 GB free on a small PC' {
+        $plan = Get-PCDoctorMemoryTestPlan -TotalBytes 4GB -AvailableBytes 2GB
+        $plan.reserve_bytes | Should -Be 1GB
+        $plan.test_bytes | Should -Be 1GB
+    }
+
+    It 'gives back below half the reserve and stops at three quarters' {
+        $plan = Get-PCDoctorMemoryTestPlan -TotalBytes 16GB -AvailableBytes 12GB
+        $plan.reserve_bytes | Should -Be ([int64][math]::Ceiling(16GB * 0.15))
+        $plan.backoff_below_bytes | Should -Be ([int64][math]::Floor($plan.reserve_bytes / 2))
+        $plan.release_until_bytes | Should -Be ([int64][math]::Floor($plan.reserve_bytes * 3 / 4))
+    }
+
+    It 'tests nothing when too little is free' {
+        $plan = Get-PCDoctorMemoryTestPlan -TotalBytes 4GB -AvailableBytes 1200MB
+        $plan.test_bytes | Should -Be 128MB
+        $plan.enough | Should -BeFalse
+        (Get-PCDoctorMemoryTestPlan -TotalBytes 8GB -AvailableBytes 500MB).test_bytes | Should -Be 0
+        (Get-PCDoctorMemoryTestPlan -TotalBytes 0 -AvailableBytes -5).test_bytes | Should -Be 0
+    }
+
+    It 'honours a size limit and the 32-bit limit' {
+        (Get-PCDoctorMemoryTestPlan -TotalBytes 32GB -AvailableBytes 26GB -MaxBytes 300MB).test_bytes | Should -Be 256MB
+        (Get-PCDoctorMemoryTestPlan -TotalBytes 32GB -AvailableBytes 26GB -Is64BitProcess $false).test_bytes | Should -Be 1GB
+    }
+}
+
+Describe 'Get-PCDoctorMemoryTestPasses' {
+    It 'is one pass, three, or until stopped' {
+        Get-PCDoctorMemoryTestPasses -Duration Quick | Should -Be 1
+        Get-PCDoctorMemoryTestPasses -Duration Standard | Should -Be 3
+        Get-PCDoctorMemoryTestPasses -Duration UntilStopped | Should -Be 0
+        { Get-PCDoctorMemoryTestPasses -Duration Forever } | Should -Throw
+    }
+}
+
+Describe 'Format-PCDoctorMemoryTestProgress' {
+    It 'shows percent, pass, pattern, speed and errors' {
+        $line = Format-PCDoctorMemoryTestProgress -Percent 42.7 -Pass 1 -Passes 3 -Pattern 'moving inversions' -GigabytesPerSecond 9.84 -Errors 0
+        $line | Should -Be ' 42%  pass 2 of 3  moving inversions  9.8 GB/s  errors: 0'
+    }
+
+    It 'says when it runs until stopped' {
+        $line = Format-PCDoctorMemoryTestProgress -Percent 150 -Pass 4 -Passes 0 -Pattern 'random' -GigabytesPerSecond 0 -Errors 7
+        $line | Should -Match '^100%  pass 5 \(until stopped'
+        $line | Should -Match 'errors: 7$'
+    }
+}
+
+Describe 'Summarising errors' {
+    It 'keeps the first errors with hex values, the differing bits and the offset' {
+        $faults = @(
+            (New-FakeFault 0 'solid ones' $script:AllOnes $script:AllOnesBut4 4096 16 @(4)),
+            (New-FakeFault 2 'random' 5 4 8 1 @(0))
+        )
+        $sample = ConvertTo-PCDoctorMemoryErrorSample -Faults $faults
+        $sample.Count | Should -Be 2
+        $sample[0].pass | Should -Be 1
+        $sample[0].pattern | Should -Be 'solid ones'
+        $sample[0].expected | Should -Be '0xFFFFFFFFFFFFFFFF'
+        $sample[0].read | Should -Be '0xFFFFFFFFFFFFFFEF'
+        $sample[0].differing_bits | Should -Be '0x0000000000000010'
+        @($sample[0].bit_numbers) | Should -Be @(4)
+        $sample[0].offset | Should -Be 4096
+        $sample[1].pass | Should -Be 3
+    }
+
+    It 'keeps at most the first 20 (all are counted elsewhere)' {
+        $faults = @(1..50 | ForEach-Object { New-FakeFault 0 'random' 0 1 ($_ * 8) 1 @(0) })
+        $sample = ConvertTo-PCDoctorMemoryErrorSample -Faults $faults
+        $sample.Count | Should -Be 20
+        $sample[19].offset | Should -Be 160
+        (ConvertTo-PCDoctorMemoryErrorSample -Faults @()).Count | Should -Be 0
+    }
+
+    It 'lists the failing bits, most first' {
+        $counts = New-Object 'long[]' 64
+        $counts[3] = 5
+        $counts[40] = 12
+        $counts[63] = 5
+        $bits = ConvertTo-PCDoctorMemoryErrorBits -Counts $counts
+        @($bits | ForEach-Object { $_.bit }) | Should -Be @(40, 3, 63)
+        $bits[0].count | Should -Be 12
+        (ConvertTo-PCDoctorMemoryErrorBits -Counts (New-Object 'long[]' 64)).Count | Should -Be 0
+    }
+
+    It 'builds the manifest record and its verdict' {
+        $names = @('solid zeros', 'solid ones', 'random')
+        $plan = Get-PCDoctorMemoryTestPlan -TotalBytes 32GB -AvailableBytes 26GB
+        $bitCounts = New-Object 'long[]' 64
+        $bitCounts[4] = 3
+        $result = [pscustomobject]@{
+            PassesCompleted = 1; BytesAtStart = 20GB; BytesAtEnd = 19GB; BytesGivenBack = 1GB; LockedBytesAtStart = 20GB
+            Threads = 16; ElapsedSeconds = 100.0; BytesProcessed = 440GB; FaultsTotal = 3; StopReason = $null
+            FaultsByPattern = [long[]]@(0, 3, 0); FaultBits = $bitCounts
+            Faults = @(New-FakeFault 0 'solid ones' $script:AllOnes $script:AllOnesBut4 64 16 @(4))
+        }
+        $record = ConvertTo-PCDoctorMemoryTestRecord -Duration Quick -PassesPlanned 1 -Plan $plan -Result $result -PatternNames $names
+        $record.duration | Should -Be 'quick'
+        $record.finished | Should -BeTrue
+        $record.stop_reason | Should -BeNullOrEmpty
+        $record.bytes_tested | Should -Be 20GB
+        $record.bytes_given_back | Should -Be 1GB
+        $record.pages_locked | Should -BeTrue
+        $record.speed_gb_per_s | Should -Be 4.4
+        $record.errors_total | Should -Be 3
+        $record.errors_by_pattern['solid ones'] | Should -Be 3
+        $record.errors_by_pattern['random'] | Should -Be 0
+        $record.error_bits[0].bit | Should -Be 4
+        $record.first_errors[0].offset | Should -Be 64
+        $json = ConvertTo-Json -InputObject $record -Depth 8 | ConvertFrom-Json
+        $json.errors_by_pattern.'solid ones' | Should -Be 3
+        $json.first_errors[0].read | Should -Be '0xFFFFFFFFFFFFFFEF'
+
+        $lines = Format-PCDoctorMemoryTestVerdict -Record $record
+        $lines[0] | Should -Match '^ERRORS: 3 read'
+        ($lines -join ' ') | Should -Match 'XMP/EXPO'
+        ($lines -join ' ') | Should -Match 'solid ones'
+        ($lines -join ' ') | Should -Match '1\.0 GB was given back'
+
+        $result.FaultsTotal = 0
+        $result.FaultsByPattern = [long[]]@(0, 0, 0)
+        $result.StopReason = 'stopped'
+        $result.PassesCompleted = 0
+        $clean = ConvertTo-PCDoctorMemoryTestRecord -Duration UntilStopped -PassesPlanned 0 -Plan $plan -Result $result -PatternNames $names
+        $clean.passes_planned | Should -BeNullOrEmpty
+        $clean.finished | Should -BeFalse
+        $clean.duration | Should -Be 'until_stopped'
+        ((Format-PCDoctorMemoryTestVerdict -Record $clean) -join ' ') | Should -Match 'not one full pass'
+    }
+}
+
+Describe 'Windows Memory Diagnostic' {
+    It 'is mdsched.exe in System32, and the text explains both buttons and where the result goes' {
+        Get-PCDoctorMemoryDiagnosticPath | Should -Match 'mdsched\.exe$'
+        $text = (Get-PCDoctorMemoryDiagnosticText) -join ' '
+        $text | Should -Match 'Restart now and check for problems'
+        $text | Should -Match 'the next time I start my computer'
+        $text | Should -Match 'Check this PC'
+    }
+}
+
+Describe 'The compiled memory test' {
+    It 'compiles, and a clean area gives no errors' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        $tester = Invoke-SmallTest
+        $tester.IsFinished | Should -BeTrue
+        $tester.ErrorText | Should -BeNullOrEmpty
+        $tester.BytesAtStart | Should -Be 128MB
+        $tester.PassesCompleted | Should -Be 1
+        $tester.FaultsTotal | Should -Be 0
+        $tester.Percent | Should -Be 100
+        $tester.BytesProcessed | Should -Be (128MB * $tester.StepsPerPass)
+        $tester.BytesAllocated | Should -Be 0
+        [PCDoctorMemory.Tester]::PatternNames.Count | Should -Be 10
+    }
+
+    It 'finds a bit flipped after <name> was written, and reports it exactly' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) -ForEach @(
+        @{ name = 'solid ones'; index = 1; offset = 4096; expected = [uint64]'18446744073709551615' }
+        @{ name = 'solid zeros'; index = 0; offset = (64MB + 8); expected = [uint64]0 }
+        @{ name = 'moving inversions'; index = 8; offset = 1024; expected = [uint64]0 }
+        @{ name = 'own address'; index = 6; offset = 800; expected = [uint64]800 }
+    ) {
+        $tester = Invoke-SmallTest -FaultPattern $index -FaultOffset $offset -FaultMask 16
+        $tester.ErrorText | Should -BeNullOrEmpty
+        $tester.FaultsTotal | Should -Be 1
+        $tester.FaultsByPattern[$index] | Should -Be 1
+        $tester.FaultBits[4] | Should -Be 1
+        $fault = $tester.Faults[0]
+        $fault.Pattern | Should -Be $name
+        $fault.Pass | Should -Be 0
+        $fault.Offset | Should -Be $offset
+        $fault.Expected | Should -Be $expected
+        $fault.Differing | Should -Be ([uint64]16)
+        @($fault.BitNumbers) | Should -Be @(4)
+    }
+
+    It 'finds a flip in the random pattern on its second sweep' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        $tester = Invoke-SmallTest -FaultPattern 9 -FaultOffset 123456 -FaultMask $script:TopBit
+        $tester.FaultsTotal | Should -Be 1
+        $tester.Faults[0].Pattern | Should -Be 'random'
+        $tester.Faults[0].Offset | Should -Be 123456
+        @($tester.Faults[0].BitNumbers) | Should -Be @(63)
+    }
+
+    It 'stops when asked and gives the memory back' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        Initialize-PCDoctorMemoryTester
+        $tester = New-Object PCDoctorMemory.Tester ([int64]64MB)
+        $tester.TargetBytes = 128MB
+        $tester.Passes = 0
+        $tester.Start()
+        Start-Sleep -Milliseconds 500
+        $tester.RequestStop('stopped')
+        $tester.Wait(60000) | Should -BeTrue
+        $tester.StopReason | Should -Be 'stopped'
+        $tester.BytesAllocated | Should -Be 0
+    }
+}
+
+Describe 'Test-PCDoctorMemory.ps1' {
+    It 'writes a run with memory_test and specs.json' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        $out = Join-Path $TestDrive 'runs'
+        $shell = (Get-Process -Id $PID).Path
+        $script = Join-Path $PSScriptRoot '..\Test-PCDoctorMemory.ps1'
+        & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Duration Quick -MaxMegabytes 256 -NonInteractive -OutputDir $out | Out-Host
+        $LASTEXITCODE | Should -Be 0
+        $folder = Get-ChildItem -LiteralPath $out -Directory | Select-Object -First 1
+        $folder.Name | Should -Match '^PCDoctor-memtest-\d{8}-\d{6}$'
+        Test-Path -LiteralPath (Join-Path $out ($folder.Name + '.zip')) | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $out 'memory-test-progress.txt') | Should -BeFalse
+        $manifest = Get-Content -LiteralPath (Join-Path $folder.FullName 'manifest.json') -Raw | ConvertFrom-Json
+        $manifest.mode | Should -Be 'memory_test'
+        $manifest.label | Should -Be 'Memory test (quick)'
+        $manifest.memory_test.bytes_tested | Should -Be 256MB
+        $manifest.memory_test.passes_completed | Should -Be 1
+        $manifest.memory_test.errors_total | Should -Be 0
+        @($manifest.memory_test.patterns).Count | Should -Be 10
+        $specs = Get-Content -LiteralPath (Join-Path $folder.FullName 'specs.json') -Raw | ConvertFrom-Json
+        $specs.memory.total_bytes | Should -BeGreaterThan 0
+    }
+}

@@ -30,6 +30,19 @@ and that folder is deleted at the end. The run records `capture.temperature_driv
 version, whether it was already installed, whether you were asked, whether the
 collector installed and removed it).
 
+The memory test (`MemoryTest.cmd`, `Test-PCDoctorMemory.ps1`, from 1.0.9;
+the PC Doctor window's **Memory test** button) borrows free memory, writes
+test patterns to it, reads them back, and gives it back. It changes no
+setting. It reads nothing beyond the PC specs listed below (for the RAM
+modules and their speeds) and the amount of free memory, and its result is
+only its own numbers: how much was tested, how long, how fast, and each
+failed read as pattern, value written, value read and an offset inside the
+test area (never a real memory address and nothing that was in memory
+before). It sends nothing unless you send the result, the same way as a
+check. Its "Windows memory test at next restart" choice only opens Windows'
+own Windows Memory Diagnostic; that result lands in the event log, where the
+next check reads it like any other memory test result.
+
 The collector download carries one program that is not ours: Intel's
 PresentMon, unmodified, in its `tools` folder. It is run from there during a
 capture and is not installed.

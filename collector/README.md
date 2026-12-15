@@ -180,6 +180,69 @@ frames decides. It also stores, per second, only a
 yes/no for whether the game's window was in front, so alt-tabbing is not
 mistaken for a freeze.
 
+## Memory test
+
+Double-click **`MemoryTest.cmd`** (or use **Memory test** in the PC Doctor
+window). Like `PCDoctor.cmd` it asks Windows for administrator rights. Then
+choose:
+
+- **Quick**: one pass of every pattern.
+- **Standard**: three passes.
+- **Until I stop it**: passes until you press Q, Esc or Ctrl+C.
+- **Windows memory test at next restart**: opens Windows Memory Diagnostic
+  (`mdsched.exe`). It has no documented switch to book the test without its
+  window, so PC Doctor explains its two buttons: "Restart now and check for
+  problems" restarts at once, "Check for problems the next time I start my
+  computer" waits. F1 during that test offers the Extended test. The result
+  shows after you sign in and goes to the event log, where the next check
+  reads it (`memory.diagnostic_failed`).
+
+What the test from Windows does (`Test-PCDoctorMemory.ps1`, the test itself
+in C# in `PCDoctorMemoryTest.psm1`, compiled when it starts; nothing is
+downloaded):
+
+- It keeps 1 GB or 15% of the RAM free, whichever is larger, and takes the
+  rest of the free memory in 64 MB chunks. It writes to every page at once
+  and tries to lock the chunks in RAM so none of them goes to the page file
+  (Windows may refuse; the result says whether it worked). If another program
+  needs memory while it runs and free memory falls under half the reserve, it
+  gives chunks back.
+- Each pass runs these patterns over every chunk, on every CPU thread, and
+  reads each one back: solid zeros, solid ones, checkerboard (0101... and
+  1010... in alternate 64-bit words) and its inverse, walking ones and
+  walking zeros (one bit set or clear per word, moving one place per word and
+  per pass), own address (each word holds its own offset) and its inverse,
+  moving inversions (fill, then upward read-and-invert, downward
+  read-and-invert, final read; the starting value changes by pass), and a
+  seeded random pattern written in one sweep and checked in a second.
+- Every failed read is counted; the first 200 are kept with the pass,
+  pattern, value written, value read, the bits that differ and the offset in
+  the test area.
+- The console shows percent, pass, pattern, speed (GB/s) and errors so far;
+  the PC Doctor window shows the same line.
+
+The result is a run like any other (`manifest.json` with `memory_test`, see
+[docs/run-format.md](../docs/run-format.md), and `specs.json` for the RAM
+modules and their speeds) in the `runs` folder, as
+`PCDoctor-memtest-....zip`. From the PC Doctor window it is sent to the
+dashboard and opens in the browser; from `MemoryTest.cmd` it is sent only if
+the copy has a `send-to.txt` and you say yes, or with `-UploadUrl`.
+
+What a result means: errors are strong evidence of a bad stick or slot, or of
+memory settings the PC cannot run (XMP/EXPO, an overclock). A clean result is
+good evidence, not proof: a test inside Windows cannot reach the memory
+Windows itself is using, so it can miss a fault there. Windows Memory
+Diagnostic at the next restart covers that part.
+
+How long it takes depends on the RAM size and speed; it has not been timed
+on a real PC yet. `-MaxMegabytes 2048` tests less, for a quick look.
+
+```powershell
+.\Test-PCDoctorMemory.ps1 -Duration Quick
+.\Test-PCDoctorMemory.ps1 -Duration Standard -UploadUrl http://192.168.1.20:8080
+.\Test-PCDoctorMemory.ps1 -BootTest                    # Windows Memory Diagnostic
+```
+
 ## Sending the result back
 
 A collector downloaded from a PC Doctor dashboard on another PC has a

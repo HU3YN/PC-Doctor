@@ -6,7 +6,7 @@ says what it could not check.
 
 | File | Contents |
 |---|---|
-| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick` or `capture`), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
+| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, or `memory_test` for a memory test run), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
 | `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
 | `disks.json` | `physical_disks[]` (`name`, `media_type`, `bus_type`, `health_status`, `operational_status`, `size_bytes`, `firmware`, `reliability`, `number`) and `volumes[]` (`drive_letter`, `file_system`, `size_bytes`, `free_bytes`, `health_status`, `is_system`, `disk_number`: the `number` of the disk holding it, from 1.0.7) |
@@ -111,6 +111,30 @@ means the same as `null`.
   `0` or `1`) and `samples_game_foreground` (cells that are `1`). The game is
   matched by the process IDs in PresentMon's kept rows, or by its name when
   there are none; no name of another program is stored.
+- `manifest.json` `memory_test` (added 2026-12-16, collector 1.0.9): the
+  result of the memory test (`collector/Test-PCDoctorMemory.ps1`). Such a run
+  has `mode` `memory_test`, a `specs.json` (for the RAM modules) and no
+  events, disks or capture. `null` when the test could not be prepared (the
+  reason is in `warnings`). Fields: `duration` (`quick`, `standard` or
+  `until_stopped`), `passes_planned` (1, 3, or `null` for until stopped),
+  `passes_completed`, `finished` (every planned pass ran), `stop_reason`
+  (`null`, `stopped` by the person, `low_memory` when other programs needed
+  the memory, `error`), `patterns` (the pattern names, in the order they
+  run), `bytes_tested` (the test area at the start), `bytes_at_end`,
+  `bytes_given_back` (released during the test because free memory fell
+  under half the reserve), `bytes_total_physical`,
+  `bytes_available_at_start`, `bytes_reserved` (kept free: 1 GiB or 15% of
+  the RAM, whichever is larger), `pages_locked` (all of the area was locked in
+  RAM, so none of it went to the page file), `threads`, `duration_seconds`
+  (the test itself, not the allocation), `speed_gb_per_s` (GiB of the test
+  area covered per second, summed over every write or read sweep),
+  `errors_total` (every failed read is counted), `errors_by_pattern` (pattern
+  name to count, every pattern listed), `error_bits` (at most 16 entries,
+  most first: `bit` 0-63 of the 64-bit word and `count`), and
+  `first_errors` (the first 20 of at most 200 kept by the test: `pass`
+  (from 1), `pattern`, `expected` and `read` as `0x` and 16 hex digits,
+  `differing_bits` the same way, `bit_numbers`, and `offset`, the byte offset
+  inside the test area; never a real address).
 - `manifest.json` `capture.overhead` (added 2026-11-24): what the collector
   itself cost during the capture. `seconds` (the capture's actual length),
   `logical_processors`, then `collector`, `presentmon` and `temperature_reader`
