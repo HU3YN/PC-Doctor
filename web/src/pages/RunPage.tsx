@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
@@ -13,7 +13,7 @@ import { Swap } from "../components/Motion";
 import { deleteLater } from "../components/Undo";
 import { StartHere } from "../components/StartHere";
 import { stepsPerFinding, type StepsToShow } from "../steps";
-import { earlierCheck, forgetChecks, myChecks, rememberCheck } from "../myChecks";
+import { compareLink, forgetChecks, myChecks, otherChecks, rememberCheck, type MyCheck } from "../myChecks";
 import { samePc } from "../compare";
 import { termsIn } from "../glossary";
 import { UploadZone } from "../components/UploadZone";
@@ -485,32 +485,45 @@ function WordsOnThisPage({ run }: { run: RunDetail }) {
 }
 
 /** For a guest's private link: run the check again after a fix, and compare
- *  with the check made before it in this browser. */
+ *  with the nearest other check of this PC made in this browser, earlier or
+ *  later (a zip dropped in may have been collected before this one). */
 function CheckAgain({ shareKey, run }: { shareKey: string; run: RunDetail }) {
   const [forgotten, setForgotten] = useState(false);
-  const before = forgotten ? undefined : earlierCheck(shareKey, run.captured_at ?? run.created_at);
+  const at = run.captured_at ?? run.created_at;
+  const others = forgotten ? [] : otherChecks(shareKey, at);
   // Offered only for the same PC, so a browser shared by several people
   // never leads one of them to another's run.
-  const earlier = useQuery({
-    queryKey: ["shared", before?.key],
-    queryFn: () => api.sharedRun(before?.key ?? ""),
-    enabled: Boolean(before),
-    retry: false,
+  const loaded = useQueries({
+    queries: others.map((check) => ({
+      queryKey: ["shared", check.key],
+      queryFn: () => api.sharedRun(check.key),
+      retry: false,
+    })),
   });
-  const offer = before && earlier.data && samePc(earlier.data, run);
+  // The nearest one of the same PC; wait while a nearer one is still loading.
+  let offer: MyCheck | undefined;
+  for (const [index, check] of others.entries()) {
+    const query = loaded[index];
+    if (!query || query.isPending) break;
+    if (query.data && samePc(query.data, run)) {
+      offer = check;
+      break;
+    }
+  }
+  const here: MyCheck = { key: shareKey, at };
   const kept = !forgotten && myChecks().length > 0;
   return (
     <section className="section no-print" aria-labelledby="check-again">
       <div className="section-title">
         <h2 id="check-again">Fixed something? Check again</h2>
       </div>
-      {offer && before && (
+      {offer && (
         <div className="notice">
           <Icon name="info" />
           <span className="grow">
-            This browser also sent a check of this PC on {formatDateTime(before.at)}. See what changed since then.
+            This browser also sent a check of this PC, {`collected ${formatDateTime(offer.at)} (${Date.parse(offer.at) <= Date.parse(at) ? "before" : "after"} this one).`} See what changed between them.
           </span>
-          <Link className="btn small" to={`/compare?ka=${encodeURIComponent(before.key)}&kb=${encodeURIComponent(shareKey)}`}>
+          <Link className="btn small" to={compareLink(offer, here)}>
             Before and after
           </Link>
         </div>

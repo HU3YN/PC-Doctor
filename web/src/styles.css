@@ -2323,6 +2323,45 @@ kbd {
 .change-word.worse {
   color: var(--warning);
 }
+.change-word.same {
+  color: var(--muted);
+}
+/* "What changed" at the top of the compare page: one line per point. */
+.summary-lines {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  overflow-wrap: anywhere;
+}
+/* The checks remembered in this browser, on /compare for a guest. */
+.remembered-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.remembered-checks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+/* The text takes the line; on a phone the button wraps under it. */
+.remembered-what {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.remembered-checks li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
 .compare-findings {
   list-style: none;
   margin: 0;

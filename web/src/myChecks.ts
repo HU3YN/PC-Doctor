@@ -47,10 +47,25 @@ export function forgetChecks(): void {
   }
 }
 
-/** The newest check from this browser made before `at`, other than `key`. */
-export function earlierCheck(key: string, at: string): MyCheck | undefined {
+/** The other checks from this browser, the nearest in time to `at` first,
+ *  earlier or later: a zip collected before the one open (dropped in after
+ *  it) is as good a "before" as one sent earlier. */
+export function otherChecks(key: string, at: string): MyCheck[] {
   const when = Date.parse(at);
+  const distance = (item: MyCheck) => Math.abs(Date.parse(item.at) - when);
   return myChecks()
-    .filter((item) => item.key !== key && Date.parse(item.at) < when)
-    .sort((x, y) => Date.parse(y.at) - Date.parse(x.at))[0];
+    .filter((item) => item.key !== key)
+    // Equally near: the earlier one first, as it is a real "before".
+    .sort((x, y) => distance(x) - distance(y) || Date.parse(x.at) - Date.parse(y.at));
+}
+
+/** Two checks in time order, the older one first: it is the "before". */
+export function beforeAndAfter<T extends MyCheck>(x: T, y: T): [T, T] {
+  return Date.parse(x.at) <= Date.parse(y.at) ? [x, y] : [y, x];
+}
+
+/** The address of the before-and-after page for two checks, older first. */
+export function compareLink(x: MyCheck, y: MyCheck): string {
+  const [before, after] = beforeAndAfter(x, y);
+  return `/compare?ka=${encodeURIComponent(before.key)}&kb=${encodeURIComponent(after.key)}`;
 }
