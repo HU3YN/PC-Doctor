@@ -833,6 +833,18 @@ def neglected_office_pc(seed: int = 9) -> SampleRun:
         part_numbers=["HMA81GU6CJR8N-VK"] * 2,
         board=("Dell Inc.", "0NNNCT"),
     )
+    specs["gpu"][0].update(resolution="1920x1080", refresh_hz=60)
+    specs["displays"] = [
+        {
+            "adapter": specs["gpu"][0]["name"],
+            "resolution": "1920x1080",
+            "refresh_hz": 60,
+            "max_refresh_hz_at_resolution": 60,
+            "max_refresh_hz": 60,
+            "monitor": "Example 24F",
+            "monitor_max_refresh_hz": 60,
+        }
+    ]
     specs["os"]["last_boot"] = _iso(BASE_TIME - timedelta(days=23))
     specs["os"]["uptime_hours"] = 23 * 24.0
     # Collector 1.0.7 and later: Device Manager, the page file, and 1.0.8's

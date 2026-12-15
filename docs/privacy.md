@@ -153,6 +153,13 @@ hash of it is stored. They cannot list or open anything else. A test fails
 the build if any part of the API is left open by accident
 (`api/tests/test_auth.py`).
 
+For "Before and after", the web page keeps the private-link keys of up to ten
+checks sent from that browser (uploaded on the page, or opened by the
+collector that sent them), with their dates, in the browser's own storage.
+Nothing else is kept there and none of it is sent anywhere else. "Forget the
+checks uploaded from this browser" on a result page clears it; do that on a
+shared computer.
+
 The master's password is stored as a salted scrypt hash. Sign-in sessions are
 random tokens kept in an HttpOnly cookie; the database holds only their hashes.
 

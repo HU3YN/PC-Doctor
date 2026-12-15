@@ -45,8 +45,16 @@ session', starting at Step 0."
   redacted in both logs; no send-to.txt for `127.1`/`0.0.0.0`/`localhost.`;
   `no-store` on a zip that has one. Next for the owner: tag 1.0.8.
 - **Also new 2026-12-14:** "Analyse them again" on the Runs page
-  (`GET`/`POST /api/runs/reanalysis`, 100 runs per click, missing uploads
-  skipped); rules 2026.12.13 (`os.restart_pending`, 39 fault types).
+  (`GET`/`POST /api/runs/reanalysis`, up to 100 runs or 30 s per click,
+  missing and unreadable uploads skipped); rules 2026.12.13
+  (`os.restart_pending`, 39 fault types).
+- **Done 2026-12-15 (no owner input):** a bug review of 2026-12-13/14 found 7,
+  all fixed: the collector and the PC Doctor window open the result with
+  `?sent=1` so a sent-back check offers "Before and after" again (the page
+  strips the marker); reanalysis time limit; `-Non...` switch prefixes;
+  `Run-Benchmark.ps1 -CpuOnly` replaces a CUDA PyTorch; Safari drop
+  highlight. A ninth demo run, "Slow office PC", shows the newer checks
+  (hard disk, no page file, Device Manager, restart pending, uptime).
 - **Owner's choices (2026-12-13):** PC Doctor stands on its own: no API key
   (the AI helper stays off) and no Discord or Google sign-in (both hidden
   unless set up; the code stays, off). Waiting on decisions: an offline
