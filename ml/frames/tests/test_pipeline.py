@@ -50,6 +50,13 @@ def test_train_is_repeatable(trained, tmp_path):
         config, epochs=1, batch_size=32, width=8, seed=3, out_dir=tmp_path, log=lambda *_: None
     )
     assert again["metrics_synthetic"] == card["metrics_synthetic"]
+    # The README promises the same weights, not only the same scores.
+    import torch
+
+    first = torch.load(out / "model.pt", weights_only=True)["state_dict"]
+    second = torch.load(tmp_path / "model.pt", weights_only=True)["state_dict"]
+    assert first.keys() == second.keys()
+    assert all(torch.equal(first[k], second[k]) for k in first)
 
 
 def test_evaluate_scores_model_and_rule_on_the_same_windows(trained, tmp_path):
@@ -190,3 +197,85 @@ def test_onnx_cuda_libraries_are_loaded_from_the_nvidia_packages(monkeypatch):
             raise OSError("cudnn64_9.dll not found")
 
     assert "OSError: cudnn64_9.dll not found" in benchmark.load_onnx_cuda_libraries(Broken)
+
+
+def test_model_card_states_the_label_the_code_uses(trained):
+    # The card's label must name all three conditions stutter_frames applies,
+    # the 100 ms floor included (it was missing until 2026-12-15).
+    import numpy as np
+
+    from dataset import stutter_frames
+
+    _, card = trained
+    text = card["label_definition"]
+    assert ">= 2x" in text and ">= 8 ms longer" in text and ">= 100 ms" in text
+    assert "1000 ms" in text
+    # And the code really has that floor: 2x and 8 ms over, but under 100 ms.
+    assert not stutter_frames(np.array([99.0]), np.array([40.0]))[0]
+    assert stutter_frames(np.array([100.0]), np.array([40.0]))[0]
+
+
+def test_benchmark_batches_hold_exactly_the_windows_they_say():
+    # Long gaps are removed before windowing, so a series can give fewer
+    # windows than 8; a batch of 1000 once held only 998.
+    for n in (1, 256, 1000):
+        data = benchmark.bench_inputs(n)
+        assert data.shape == (n, benchmark.WINDOW)
+
+
+def test_benchmark_checks_every_engines_answers(trained):
+    import numpy as np
+
+    out, _ = trained
+    report = benchmark.run(out, batch_sizes=(1, 3), repeats=1, threads=[1], log=lambda *_: None)
+    for r in report["results"]:
+        assert "error" not in r and r["max_abs_diff"] <= benchmark.ANSWER_ATOL
+        assert "logits" not in r  # the answers are checked, not written out
+    ref = np.zeros(3)
+    assert benchmark.check_answers(np.full(3, 0.001), ref) == pytest.approx(0.001)
+    for wrong in (np.full(3, 0.5), np.array([0.0, 0.0, np.nan]), np.zeros(2)):
+        with pytest.raises(benchmark.EngineUnavailable):
+            benchmark.check_answers(wrong, ref)
+
+
+def test_a_stale_onnx_file_is_not_timed_as_the_model(trained, tmp_path):
+    # An ONNX file from other weights gives other answers: listed as not run.
+    import shutil
+
+    import torch
+
+    import model as frame_model
+
+    out, _ = trained
+    shutil.copy(out / "model.pt", tmp_path / "model.pt")
+    torch.manual_seed(99)
+    export_onnx.export(frame_model.FrameCNN(width=8), tmp_path / "model.onnx")
+    report = benchmark.run(tmp_path, batch_sizes=(2,), repeats=1, threads=[1], log=lambda *_: None)
+    failed = [r for r in report["results"] if "error" in r]
+    assert [r["engine"] for r in failed] == ["onnxruntime"]
+    assert "differ from PyTorch" in failed[0]["error"]
+
+
+def test_benchmark_refuses_zero_repeats():
+    with pytest.raises(ValueError):
+        benchmark.time_calls(lambda: None, 0)
+
+
+def test_onnx_check_covers_edge_inputs_and_catches_a_different_model(trained, tmp_path):
+    import numpy as np
+    import torch
+
+    import model as frame_model
+
+    out, _ = trained
+    net = frame_model.load(str(out / "model.pt"))
+    export_onnx.export(net, tmp_path / "same.onnx")
+    result = export_onnx.check(net, tmp_path / "same.onnx")
+    assert result["match"] and isinstance(result["opset"], int)
+    edges = export_onnx.edge_windows()
+    assert edges.shape[0] == 4 and result["windows"] >= 4
+    assert np.isfinite(frame_model.predict_logits(net, edges)).all()
+    # Other weights in the file: the check must say MISMATCH.
+    torch.manual_seed(5)
+    export_onnx.export(frame_model.FrameCNN(width=8), tmp_path / "other.onnx")
+    assert not export_onnx.check(net, tmp_path / "other.onnx")["match"]

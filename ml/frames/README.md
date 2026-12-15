@@ -22,8 +22,8 @@ That is not a measured accuracy. See
 | `metrics.py` | Counts (N of M), precision and recall, the same for the model and the rule |
 | `train.py` | Trains with a fixed seed. Writes `out/model.pt` and `out/model_card.json` |
 | `evaluate.py` | Model **and** the real `performance.stutter` rule on the same held-out windows; `--real-only` |
-| `export_onnx.py` | Writes `out/model.onnx` and checks ONNX Runtime matches PyTorch |
-| `benchmark.py` | PyTorch vs ONNX Runtime, CPU (and GPU if present), batch 1/8/64/256, median and p95 |
+| `export_onnx.py` | Writes `out/model.onnx` and checks ONNX Runtime matches PyTorch (synthetic windows plus a few edge cases: zeros, a flat window, one 950 ms hitch) |
+| `benchmark.py` | PyTorch vs ONNX Runtime, CPU (and GPU if present), batch 1/8/64/256, median and p95; every engine's answers checked against PyTorch on the CPU |
 | `tests/` | pytest, about 5-20 s on a CPU |
 
 `out/` and `.venv/` are git-ignored.
@@ -61,7 +61,11 @@ exports and checks ONNX, runs `benchmark.py --repeats 200`, and writes
 the hardware only and lists any engine that could not run, with the reason.
 ONNX Runtime asked for CUDA but unable to load it runs on the CPU and only
 warns; the benchmark checks which engine really ran, so such timings are
-never labelled GPU. CI runs it `-CpuOnly` on GitHub's Windows runner.
+never labelled GPU. Each timed engine's answers are also compared with
+PyTorch on the CPU (within 0.01 of a logit, `max_abs_diff` in the report);
+an engine that answers differently, for example from an `out/model.onnx`
+exported from older weights, is listed as not run instead of timed. CI runs
+it `-CpuOnly` on GitHub's Windows runner.
 
 By hand, from `ml/frames/`:
 

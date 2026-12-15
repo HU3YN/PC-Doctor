@@ -58,8 +58,16 @@ def markdown(report: dict) -> str:
         ]
         lines.append(f"| {engine} | {device} | {threads} | " + " | ".join(values) + " |")
     if failed:
-        lines += ["", "Did not run:", ""]
-        lines += [f"- {r['engine']} on {r['device']}: {r['error']}" for r in failed]
+        lines += ["", "Did not run, or stopped:", ""]
+        for r in failed:
+            # An engine can time the small batches and then fail (out of
+            # memory, wrong answers): its row then has cells, and saying it
+            # "did not run" would be wrong. Name where it stopped.
+            key = (r["engine"], r["device"], r["threads"])
+            where = f"{r['engine']} on {r['device']}, {r['threads']} thread(s)"
+            if key in rows and r.get("batch") is not None:
+                where += f", from batch {r['batch']} on (smaller batches are in the table)"
+            lines.append(f"- {where}: {r['error']}")
         loading = software.get("onnxruntime_cuda_libraries")
         if loading and any(r["device"] == "CUDAExecutionProvider" for r in failed):
             lines.append(f"- ONNX Runtime's CUDA libraries: {loading}")

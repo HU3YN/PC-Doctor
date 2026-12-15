@@ -22,8 +22,9 @@
 
     The table says which engines really ran on the GPU. ONNX Runtime needs
     CUDA and cuDNN libraries it can find; when it cannot, that engine is
-    listed under "Did not run" with the reason, never timed on the CPU and
-    called GPU. Downloads: about 3 GB with CUDA, about 300 MB with -CpuOnly.
+    listed under "Did not run, or stopped" with the reason, never timed on
+    the CPU and called GPU. Every timed engine's answers are also checked
+    against PyTorch on the CPU. Downloads: about 3 GB with CUDA, about 300 MB with -CpuOnly.
 
 .PARAMETER CpuOnly
     CPU builds of PyTorch and ONNX Runtime: a much smaller download, no GPU.

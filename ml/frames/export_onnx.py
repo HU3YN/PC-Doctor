@@ -50,22 +50,46 @@ def export(net: torch.nn.Module, path: Path, window: int = WINDOW) -> None:
     )
 
 
+def edge_windows(window: int = WINDOW) -> np.ndarray:
+    """Inputs a real capture can hold but the generator does not make: zeros
+    (raised to 0.5 ms inside the model), a flat window (every frame the
+    median), one 950 ms hitch, and a steady climb. The two engines must agree
+    on these too, not only on typical windows."""
+    flat = np.full(window, 16.7)
+    hitch = np.full(window, 6.9)
+    hitch[-1] = 950.0
+    return np.stack([np.zeros(window), flat, hitch, np.linspace(0.1, 999.0, window)]).astype(
+        np.float32
+    )
+
+
 def check(net: torch.nn.Module, path: Path, window: int = WINDOW, atol: float = 1e-4) -> dict:
     """Compare PyTorch and ONNX Runtime on synthetic windows, at a few batch sizes."""
     import onnx
     import onnxruntime as ort
 
-    onnx.checker.check_model(onnx.load(str(path)))  # is the file well formed?
+    proto = onnx.load(str(path))
+    onnx.checker.check_model(proto)  # is the file well formed?
+    opset = max(
+        (o.version for o in proto.opset_import if o.domain in ("", "ai.onnx")), default=None
+    )
     session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
 
     windows = to_windows(make_synthetic(16, seed=99, n_frames=window * 4), window).frames
+    windows = np.concatenate([edge_windows(window), windows])
     worst = 0.0
     for batch in (1, 7, len(windows)):  # odd sizes too, to prove the batch axis is free
         x = windows[:batch]
         expected = frame_model.predict_logits(net, x)
         got = session.run(["logit"], {"frames_ms": x.astype(np.float32)})[0]
         worst = max(worst, float(np.abs(expected - got).max()))
-    return {"max_abs_diff": worst, "atol": atol, "match": worst <= atol, "windows": len(windows)}
+    return {
+        "max_abs_diff": worst,
+        "atol": atol,
+        "match": worst <= atol,  # False for NaN too
+        "windows": len(windows),
+        "opset": opset,
+    }
 
 
 def main(argv: list[str] | None = None, log=print) -> int:

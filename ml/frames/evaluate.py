@@ -14,7 +14,8 @@ Writes ``out/eval.json`` next to the model.
 Synthetic scores are a PLUMBING CHECK. The generator, its label definition and
 this model were all written together; a high synthetic score proves only that
 the parts are connected. Only ``--real-only`` on real, hand-labeled captures
-gives a number worth quoting - and there are none yet.
+gives a number worth quoting, and with a handful of captures of one game on
+one PC (eval/cases/) even that is a check, not an accuracy.
 """
 
 from __future__ import annotations

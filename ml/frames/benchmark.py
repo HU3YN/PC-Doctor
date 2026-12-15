@@ -143,6 +143,8 @@ def machine() -> dict:
 
 def time_calls(call, repeats: int, warmup: int = 5) -> dict:
     """Median and p95 wall time of ``call()`` in milliseconds."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
     for _ in range(warmup):  # first calls are slow (memory allocation, caches)
         call()
     times = []
@@ -175,9 +177,11 @@ def bench_torch(net, data: np.ndarray, batch: int, device: str, repeats: int, th
         # 2026-12-13 the input went to the GPU once, before timing, so the
         # PyTorch GPU figures left out the copies the ONNX ones included.
         with torch.no_grad():
-            net(x.to(device)).cpu()  # .cpu() waits for the GPU to finish
+            return net(x.to(device)).cpu()  # .cpu() waits for the GPU to finish
 
-    return time_calls(call, repeats)
+    timing = time_calls(call, repeats)
+    timing["logits"] = call().numpy()
+    return timing
 
 
 def bench_onnx(
@@ -194,7 +198,46 @@ def bench_onnx(
         used = session.get_providers()
         raise EngineUnavailable(f"ONNX Runtime used {used} instead of {provider}")
     x = data[:batch].astype(np.float32)
-    return time_calls(lambda: session.run(["logit"], {"frames_ms": x}), repeats)
+    timing = time_calls(lambda: session.run(["logit"], {"frames_ms": x}), repeats)
+    timing["logits"] = session.run(["logit"], {"frames_ms": x})[0]
+    return timing
+
+
+# The largest logit difference from PyTorch on the CPU that still counts as
+# the same answers. export_onnx.py allows 1e-4 on the CPU; a GPU may use
+# TF32 or other kernels, so this is looser, but a wrong build (garbage
+# kernels for a new card) is far outside it.
+ANSWER_ATOL = 1e-2
+
+
+def check_answers(logits: np.ndarray, reference: np.ndarray) -> float:
+    """Largest difference from the reference; EngineUnavailable when too large.
+
+    A fast engine that gives wrong answers is not a timing worth reporting.
+    """
+    logits = np.asarray(logits, dtype=np.float64).reshape(-1)
+    if logits.shape != reference.shape:
+        raise EngineUnavailable(f"returned {logits.shape[0]} answers for {reference.shape[0]}")
+    diff = float(np.abs(logits - reference).max())
+    if not diff <= ANSWER_ATOL:  # also catches NaN
+        raise EngineUnavailable(f"answers differ from PyTorch on the CPU by {diff:.3g}")
+    return diff
+
+
+def bench_inputs(n: int, window: int = WINDOW) -> np.ndarray:
+    """Exactly ``n`` real-looking windows (synthetic frame times).
+
+    Long gaps are removed before windowing, so a series can give fewer
+    windows than its length suggests; until 2026-12-15 a batch could then
+    hold fewer windows than its label said (--batch-sizes 1000 timed 998).
+    Series are added until there are enough.
+    """
+    n_series = n // 8 + 1
+    while True:
+        data = to_windows(make_synthetic(n_series, seed=7, n_frames=window * 8), window).frames
+        if len(data) >= n:
+            return data[:n]
+        n_series += max(1, (n - len(data)) // 6 + 1)
 
 
 def load_onnx_cuda_libraries(ort) -> str | None:
@@ -241,11 +284,10 @@ def run(
         onnx_path = Path(tmp.name) / "model.onnx"
         export(net, onnx_path)
 
-    # Real-looking input: synthetic windows, enough for the biggest batch.
-    need = max(batch_sizes)
-    n_series = need // 8 + 1
-    data = to_windows(make_synthetic(n_series, seed=7, n_frames=WINDOW * 8), WINDOW).frames
-    data = data[:need]
+    # Real-looking input: synthetic windows, enough for the biggest batch,
+    # and PyTorch's answers on the CPU to check every engine against.
+    data = bench_inputs(max(batch_sizes))
+    reference = frame_model.predict_logits(net, data).astype(np.float64)
 
     # On the CPU each engine runs twice: with one thread, and with one thread
     # per logical core. For a model this small, more threads can be *slower*:
@@ -270,13 +312,20 @@ def run(
                     timing = bench_torch(net, data, batch, device, repeats, threads)
                 else:
                     timing = bench_onnx(onnx_path, data, batch, device, repeats, threads)
+                timing["max_abs_diff"] = check_answers(timing.pop("logits"), reference[:batch])
             except Exception as error:  # noqa: BLE001 - one engine failing must not end the run
                 # A GPU path that cannot run here (a missing CUDA library, a
                 # card the installed build has no kernels for) is recorded
                 # once, and the other engines still run.
                 message = f"{type(error).__name__}: {error}".splitlines()[0][:300]
                 results.append(
-                    {"engine": engine, "device": device, "threads": threads, "error": message}
+                    {
+                        "engine": engine,
+                        "device": device,
+                        "threads": threads,
+                        "batch": batch,  # the first batch size that failed
+                        "error": message,
+                    }
                 )
                 log(f"{engine:<12} {device:<21} {threads:2d} thr  did not run: {message}")
                 break
@@ -296,6 +345,7 @@ def run(
                 f"({timing['median_ms_per_window']:.4f} ms/window)"
             )
     torch.set_num_threads(default_threads)
+    net.to("cpu")  # the CUDA engine moved it
     if tmp:
         tmp.cleanup()
 
@@ -323,6 +373,10 @@ def run(
         # Only timings that were really taken on the GPU count.
         "timing_includes": (
             "both engines: the input copied to the device, the model, the answer copied back"
+        ),
+        "answers_checked": (
+            f"every timed cell's answers are within {ANSWER_ATOL:g} of PyTorch on the CPU "
+            "(max_abs_diff); an engine outside it is listed as not run"
         ),
         "gpu_tested": any(
             r["device"] in ("cuda", "CUDAExecutionProvider") and "error" not in r for r in results

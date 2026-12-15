@@ -14,8 +14,20 @@ def describe() -> list[str]:
     return [
         f"PyTorch {torch.__version__} (CUDA build: {torch.version.cuda or 'no'})",
         f"GPU: {gpu}",
-        f"ONNX Runtime {ort.__version__}, engines: {', '.join(ort.get_available_providers())}",
+        onnx_line(ort.__version__, ort.get_available_providers()),
     ]
+
+
+def onnx_line(version: str, providers: list[str]) -> str:
+    """ONNX Runtime's engines. get_available_providers lists the engines the
+    package was built with, not the ones that will load: CUDA is listed even
+    when its libraries are missing, and ONNX Runtime then runs on the CPU
+    (the owner's PC, 2026-12-13). Say so, so the list is not read as "GPU
+    ready"; benchmark.py checks which engine really ran."""
+    line = f"ONNX Runtime {version}, engines built in: {', '.join(providers)}"
+    if "CUDAExecutionProvider" in providers:
+        line += " (CUDA still has to load its libraries; benchmark.py checks that it did)"
+    return line
 
 
 if __name__ == "__main__":

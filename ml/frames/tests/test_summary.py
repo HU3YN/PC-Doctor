@@ -67,7 +67,7 @@ def test_markdown_has_a_row_per_engine_and_a_column_per_batch():
     assert "| pytorch | cuda | 1 | 0.300 (0.400) | - |" in text
     assert "RTX 5080" in text and "CUDA 12.8" in text and "GPU timed:** yes" in text
     # The engine that did not run is named with its reason, never as a row.
-    assert "- onnxruntime on CUDAExecutionProvider: EngineUnavailable: x" in text
+    assert "- onnxruntime on CUDAExecutionProvider, 1 thread(s): EngineUnavailable: x" in text
     assert "| onnxruntime | CUDAExecutionProvider" not in text
     with_note = dict(
         REPORT,
@@ -82,3 +82,27 @@ def test_main_writes_the_markdown_next_to_the_report(tmp_path, capsys):
     assert summary.main(["--report", str(report)]) == 0
     assert (tmp_path / "benchmark.md").read_text(encoding="utf-8") == summary.markdown(REPORT)
     assert "wrote" in capsys.readouterr().out
+
+
+def test_an_engine_that_stopped_part_way_is_not_said_never_to_have_run():
+    # PyTorch on CUDA timed batch 1, then failed at batch 256: its row has a
+    # cell, and the note names the batch it stopped at.
+    report = dict(
+        REPORT,
+        results=[
+            *REPORT["results"],
+            {
+                "engine": "pytorch",
+                "device": "cuda",
+                "threads": 1,
+                "batch": 256,
+                "error": "OutOfMemoryError: y",
+            },
+        ],
+    )
+    text = summary.markdown(report)
+    assert "| pytorch | cuda | 1 | 0.300 (0.400) | - |" in text
+    assert "- pytorch on cuda, 1 thread(s), from batch 256 on" in text
+    assert "OutOfMemoryError: y" in text
+    # An engine with no timed cell gets no "from batch" note.
+    assert "CUDAExecutionProvider, 1 thread(s): EngineUnavailable" in text

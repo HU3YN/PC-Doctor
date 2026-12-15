@@ -31,7 +31,14 @@ import torch
 from torch import nn
 
 import model as frame_model
-from dataset import DataConfig, Windows
+from dataset import (
+    LONG_GAP_MS,
+    NOTICEABLE_MS,
+    SPIKE_MIN_EXTRA_MS,
+    SPIKE_RATIO,
+    DataConfig,
+    Windows,
+)
 from metrics import score
 
 HERE = Path(__file__).resolve().parent
@@ -45,6 +52,21 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
     # Ask PyTorch to pick only operations that give the same result every run.
     torch.use_deterministic_algorithms(True)
+
+
+def label_definition() -> str:
+    """The label in words, built from the constants dataset.py labels with.
+
+    Built, not typed, so the card cannot drift from the code: until
+    2026-12-15 it left out the 100 ms floor added on 2026-12-01.
+    """
+    return (
+        f"A window is 'stutter' when at least one frame took >= {SPIKE_RATIO:g}x the "
+        f"generator's known base frame time AND >= {SPIKE_MIN_EXTRA_MS:g} ms longer AND "
+        f">= {NOTICEABLE_MS:g} ms in all (see dataset.py). Frames over {LONG_GAP_MS:g} ms "
+        "(long gaps, e.g. alt-tab) are removed before windowing, as the analyzer leaves "
+        "them out."
+    )
 
 
 def evaluate_split(net: nn.Module, windows: Windows, loss_fn: nn.Module) -> dict:
@@ -136,12 +158,7 @@ def train(
         "created": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "seed": seed,
         "data_config": config.to_dict(),
-        "label_definition": (
-            "A window is 'stutter' when at least one frame took >= 2x the generator's "
-            "known base frame time AND >= 8 ms longer (see dataset.py). Frames over "
-            "1000 ms (long gaps, e.g. alt-tab) are removed before windowing, as the "
-            "analyzer leaves them out."
-        ),
+        "label_definition": label_definition(),
         "sizes": {
             name: {"windows": len(w), "stutter": w.positives, "series": len(set(w.series_ids))}
             for name, w in data.items()
