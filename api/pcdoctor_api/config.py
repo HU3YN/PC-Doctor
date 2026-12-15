@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     # data/setup-code.txt anyway. Requests from other PCs, or through a proxy,
     # still need it. Never set this behind a reverse proxy on the same host.
     local_setup: bool = False
+    # Set only by the portable PC Doctor window (launcher/PCDoctor-Tray.ps1):
+    # a random key made fresh each time it starts the server. With it, the
+    # window can open a live session for "Monitor this PC" through
+    # POST /api/live/launcher, from this PC only (loopback, no proxy headers,
+    # a local Host) and only with this key. Empty (the default) = that route
+    # is off. Watching the session still needs the master's sign-in.
+    launcher_key: str = Field(default="", max_length=200)
     # How many proxies we run in front of the API, each adding one address to
     # X-Forwarded-For. Docker Compose: 1 (nginx). k3s: 2 (Traefik, then nginx).
     # The caller's address is that many places from the right; anything further

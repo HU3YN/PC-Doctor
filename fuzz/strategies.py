@@ -384,6 +384,31 @@ def _temperature_driver(draw: st.DrawFn) -> Any:
 
 
 @st.composite
+def _stress_test(draw: st.DrawFn) -> Any:
+    threads = draw(st.integers(0, 8))
+    return {
+        "kind": draw(st.one_of(st.sampled_from(["cpu", "power"]), _text)),
+        "requested_seconds": draw(_count),
+        "seconds": draw(_hours),
+        "stopped_early": draw(_flag),
+        "threads": draw(_count),
+        "work_units": draw(_count),
+        "units_per_second": draw(_hours),
+        "units_per_second_per_thread": draw(
+            st.one_of(st.lists(_hours, min_size=threads, max_size=threads), junk)
+        ),
+        "errors": draw(_count),
+        "errors_per_thread": draw(
+            st.one_of(st.lists(_count, min_size=threads, max_size=threads), junk)
+        ),
+        "first_error_seconds": draw(_hours),
+        "check": draw(_text),
+        "peak_cpu_power_w": draw(_pct),
+        "peak_gpu_power_w": draw(_pct),
+    }
+
+
+@st.composite
 def _foreground(draw: st.DrawFn) -> Any:
     return {
         "samples_known": draw(_count),
@@ -514,6 +539,10 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
             capture["presentmon"] = draw(
                 _presentmon_info(_as_dict(capture, "presentmon"))
             )
+        if draw(st.booleans()):
+            document["stress_test"] = draw(st.one_of(_stress_test(), junk))
+            if draw(st.booleans()):
+                document["mode"] = "stress"
         if draw(st.integers(0, 8)) == 0:
             document["capture"] = draw(junk)
         # The PC Doctor memory test (collector 1.0.9).

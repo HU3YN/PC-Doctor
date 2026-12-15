@@ -447,3 +447,69 @@ def test_the_redis_store_keeps_at_most_max_sessions_and_forgets_expired_ones(mon
     clock[0] += live.SESSION_HOURS * 3600 + 10
     store.create("later")
     assert len(fake.data[store._key("index")]) == 1  # expired entries are gone
+
+
+def _launcher_app(monkeypatch, key: str):
+    from pcdoctor_api.config import get_settings
+    from pcdoctor_api.main import create_app
+
+    monkeypatch.setenv("PCDOCTOR_LAUNCHER_KEY", key)
+    get_settings.cache_clear()
+    return create_app()
+
+
+LOCAL_HOST = {"host": "127.0.0.1:8080"}
+
+
+def test_the_launcher_route_is_off_without_the_key(client):
+    from fastapi.testclient import TestClient
+
+    with TestClient(client.app, client=("127.0.0.1", 50000)) as this_pc:
+        answer = this_pc.post(
+            "/api/live/launcher", json={}, headers={**LOCAL_HOST, "X-PCDoctor-Launcher-Key": ""}
+        )
+        assert answer.status_code == 404
+
+
+def test_the_launcher_opens_a_session_from_this_pc_with_its_key(client, monkeypatch, guest):
+    from fastapi.testclient import TestClient
+
+    from pcdoctor_api.config import get_settings
+
+    key = "k" * 43
+    app = _launcher_app(monkeypatch, key)
+    good = {**LOCAL_HOST, "X-PCDoctor-Launcher-Key": key}
+    with TestClient(app, client=("127.0.0.1", 50000)) as this_pc:
+        opened = this_pc.post("/api/live/launcher", json={"label": "bench 1"}, headers=good)
+        assert opened.status_code == 201, opened.text
+        session = opened.json()
+        assert session["samples_path"] == f"/api/live/{session['token']}/samples"
+        # The token adds samples; reading the session still needs the master.
+        line = {"type": "sensor", "t": 1.0, "values": {"cpu_temp_c": 55.0}}
+        assert this_pc.post(session["samples_path"], content=ndjson(line)).status_code == 200
+        assert this_pc.get(f"/api/live/{session['id']}").status_code == 401
+        assert client.get(f"/api/live/{session['id']}").status_code == 200  # the master sees it
+        # Wrong or missing key, a proxy header, or a Host that is not this PC.
+        refused = [
+            {**LOCAL_HOST, "X-PCDoctor-Launcher-Key": "k" * 42},
+            dict(LOCAL_HOST),
+            {**good, "X-Forwarded-For": "203.0.113.9"},
+            {**good, "Forwarded": "for=203.0.113.9"},
+            {**good, "host": "evil.example:8080"},
+            {**good, "host": "192.168.1.20:8080"},
+        ]
+        for headers in refused:
+            answer = this_pc.post("/api/live/launcher", json={}, headers=headers)
+            assert answer.status_code == 403, headers
+    with TestClient(app, client=("::ffff:127.0.0.1", 50000)) as mapped:
+        assert mapped.post("/api/live/launcher", json={}, headers=good).status_code == 201
+    for other in ("192.168.1.20", "203.0.113.9", "testclient"):
+        with TestClient(app, client=(other, 50000)) as lan:
+            assert lan.post("/api/live/launcher", json={}, headers=good).status_code == 403
+    monkeypatch.setenv("PCDOCTOR_TRUST_PROXY", "1")
+    get_settings.cache_clear()
+    from pcdoctor_api.main import create_app
+
+    with TestClient(create_app(), client=("127.0.0.1", 50000)) as behind_proxy:
+        assert behind_proxy.post("/api/live/launcher", json={}, headers=good).status_code == 403
+    get_settings.cache_clear()

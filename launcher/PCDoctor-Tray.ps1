@@ -175,6 +175,15 @@ function Start-Server {
     $info.Arguments = '/d /c ""' + $python + '" -I -m pcdoctor_api --host ' + $bind + ' --port ' + $port + ' >> "' + $logFile + '" 2>&1"'
     $info.WorkingDirectory = $homeDir   # so a .env in the PC Doctor folder is read
     $info.UseShellExecute = $false
+    # A new random key each start, given only to the server (not to this
+    # window's own environment, so nothing started from here inherits it).
+    # With it, and only from this PC, "Monitor this PC" can open a live
+    # session without the master's sign-in (POST /api/live/launcher).
+    $keyBytes = New-Object byte[] 32
+    $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $random.GetBytes($keyBytes) } finally { $random.Dispose() }
+    $script:launcherKey = [Convert]::ToBase64String($keyBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $info.EnvironmentVariables['PCDOCTOR_LAUNCHER_KEY'] = $script:launcherKey
     $info.CreateNoWindow = $true
     $script:server = [System.Diagnostics.Process]::Start($info)
     Set-Content -LiteralPath $pidFile -Value $script:server.Id -Encoding ASCII
@@ -474,7 +483,7 @@ function Watch-Check {
     if (-not $job.zip) {
         if (-not (Test-Path -LiteralPath $collectorRuns)) { return }
         $new = Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' |
-            Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $job.started.AddSeconds(-5) } |
+            Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $job.started.AddSeconds(-5) -and $_.Name -notlike 'PCDoctor-stress-*' } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if ($new) { $job.zip = $new.FullName }
         return
@@ -641,6 +650,192 @@ function Save-EventLogs {
     Write-LauncherLog "event logs: $arguments"
 }
 
+# ---- "Monitor this PC" and "CPU load test": the collector's monitor
+# (Watch-PCDoctor.ps1) runs as administrator in its own window and sends its
+# readings to a live session on this server; the live page opens here, in
+# the browser, from this window (never from the administrator one). A load
+# test the monitor finishes is saved as a run in the collector's runs folder
+# (PCDoctor-stress-*.zip), which is uploaded from here like a check.
+$script:monitorRun = $null
+
+function New-LiveSession([string]$Label) {
+    # Only this window has the key, and the server takes it only from this PC.
+    $body = @{ label = $Label } | ConvertTo-Json -Compress
+    return Invoke-RestMethod -Method Post -Uri "$script:direct/api/live/launcher" -Headers @{ 'X-PCDoctor-Launcher-Key' = $script:launcherKey } `
+        -Body $body -ContentType 'application/json' -TimeoutSec 10 -UseBasicParsing
+}
+
+function Show-LoadTestDialog {
+    # How long, and CPU only or a power test. $null when cancelled.
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'CPU load test'
+    $form.Icon = New-Object System.Drawing.Icon $iconFile
+    $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.AutoSize = $true
+    $form.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $panel = New-Object System.Windows.Forms.FlowLayoutPanel
+    $panel.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown
+    $panel.WrapContents = $false
+    $panel.AutoSize = $true
+    $panel.Padding = (New-Pad 16 14 16 12)
+    $intro = New-Object System.Windows.Forms.Label
+    $intro.Text = "Puts every CPU thread at full load and checks every result for calculation errors, while the monitor shows temperatures, clocks and power on the live page. When it ends, the diagnosis (heat, throttling, errors, score) opens in your browser."
+    $intro.AutoSize = $true
+    $intro.MaximumSize = New-Object System.Drawing.Size((Px 380), 0)
+    $intro.Margin = (New-Pad 0 0 0 10)
+    $lengthLabel = New-Object System.Windows.Forms.Label
+    $lengthLabel.Text = 'How long:'
+    $lengthLabel.AutoSize = $true
+    $minutes = @(1, 2, 5, 10, 15, 30)
+    $length = New-Object System.Windows.Forms.ComboBox
+    $length.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+    foreach ($m in $minutes) { [void]$length.Items.Add($(if ($m -eq 1) { '1 minute' } else { "$m minutes" })) }
+    $length.SelectedIndex = 2
+    $length.Width = Px 160
+    $length.Margin = (New-Pad 0 2 0 10)
+    $cpu = New-Object System.Windows.Forms.RadioButton
+    $cpu.Text = 'CPU load test'
+    $cpu.AutoSize = $true
+    $cpu.Checked = $true
+    $power = New-Object System.Windows.Forms.RadioButton
+    $power.Text = 'Power test: the same CPU load, and you start the graphics load test on the live page at the same time'
+    $power.AutoSize = $true
+    $power.MaximumSize = New-Object System.Drawing.Size((Px 380), 0)
+    $power.Margin = (New-Pad 3 2 0 12)
+    $buttons = New-Object System.Windows.Forms.FlowLayoutPanel
+    $buttons.AutoSize = $true
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Start'
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Cancel'
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $buttons.Controls.Add($ok)
+    $buttons.Controls.Add($cancel)
+    foreach ($control in @($intro, $lengthLabel, $length, $cpu, $power, $buttons)) { $panel.Controls.Add($control) }
+    $form.Controls.Add($panel)
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    try {
+        if ($form.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return $null }
+        return @{ Seconds = 60 * $minutes[$length.SelectedIndex]; Kind = $(if ($power.Checked) { 'Power' } else { 'Cpu' }) }
+    } finally { $form.Dispose() }
+}
+
+function Start-Monitor {
+    # $Test: '' (monitor only), 'Cpu' or 'Power'. $Temps: $true/$false, or
+    # $null to ask. $Extra: more arguments for the monitor (the CI check).
+    param([string]$Test = '', [int]$Seconds = 300, $Temps = $null, [string]$Extra = '')
+    if ($script:monitorRun) {
+        if ($Test) {
+            [System.Windows.Forms.MessageBox]::Show('The monitor is already running. Press L in its window for a CPU load test, or P for a power test.', 'PC Doctor') | Out-Null
+        } else {
+            Start-Process "$script:url/live/$($script:monitorRun.session)"
+        }
+        return
+    }
+    # The monitor runs as administrator: never from files another account
+    # could have changed (as for Check this PC).
+    if ($script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1') {
+        Write-LauncherLog "monitor refused: other accounts can change $script:openFolder"
+        [System.Windows.Forms.MessageBox]::Show(
+            "Other accounts on this PC can change the files in`n$script:openFolder`n`nso PC Doctor will not run its monitor as administrator from there.`n`nQuit PC Doctor, move the whole PCDoctor folder into your own folders (for example Documents), start it from there and try again. Your data stays where it is.",
+            'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
+    }
+    if ($null -eq $Temps) {
+        $answer = [System.Windows.Forms.MessageBox]::Show(
+            "Also read the CPU temperature?`n`nThat needs a small driver (PawnIO). It is installed while the monitor runs and removed again when you stop it (Q in its window), also if you close the window.",
+            'Monitor this PC', [System.Windows.Forms.MessageBoxButtons]::YesNoCancel, [System.Windows.Forms.MessageBoxIcon]::Question)
+        if ($answer -eq [System.Windows.Forms.DialogResult]::Cancel) { return }
+        $Temps = ($answer -eq [System.Windows.Forms.DialogResult]::Yes)
+    }
+    $label = 'Monitor this PC'
+    if ($Test -eq 'Cpu') { $label = 'CPU load test' } elseif ($Test -eq 'Power') { $label = 'Power test' }
+    try {
+        $session = New-LiveSession $label
+    } catch {
+        Write-LauncherLog "monitor: no live session: $($_.Exception.Message)"
+        [System.Windows.Forms.MessageBox]::Show("PC Doctor could not start a live session:`n`n$($_.Exception.Message)", 'PC Doctor') | Out-Null
+        return
+    }
+    $id = [string]$session.id
+    $path = [string]$session.samples_path
+    if ($id -cnotmatch '^[0-9a-f]{16}\z' -or $path -cnotmatch '^/api/live/[A-Za-z0-9_-]{16,128}/samples\z') {
+        Write-LauncherLog 'monitor: the server gave an unexpected live session'
+        return
+    }
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $collectorDir 'Watch-PCDoctor.ps1') + '" -LiveUrl ' + $script:direct + $path
+    if ($Temps) { $arguments += ' -InstallTemperatureDriver' } else { $arguments += ' -NoTemperatureDriver' }
+    if ($Test) { $arguments += " -LoadTest $Test -LoadSeconds $Seconds" }
+    if ($Extra) { $arguments += " $Extra" }
+    $seen = @()
+    if (Test-Path -LiteralPath $collectorRuns) { $seen = @(Get-ChildItem -LiteralPath $collectorRuns -Filter 'PCDoctor-stress-*.zip' | ForEach-Object { $_.FullName }) }
+    $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    try {
+        if ($env:PCDOCTOR_NO_ELEVATE -eq '1') {
+            $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $collectorDir -PassThru -ErrorAction Stop
+        } else {
+            $process = Start-Process -FilePath $powershell -Verb RunAs -ArgumentList $arguments -WorkingDirectory $collectorDir -PassThru -ErrorAction Stop
+        }
+    } catch {
+        Write-LauncherLog "monitor not started: $($_.Exception.Message)"
+        [System.Windows.Forms.MessageBox]::Show('The monitor did not start: Windows did not get permission to run it as administrator.', 'PC Doctor') | Out-Null
+        return
+    }
+    $script:monitorRun = @{ process = $process; session = $id; seen = $seen; started = Get-Date }
+    Write-LauncherLog "monitor started (test: $(if ($Test) { "$Test $Seconds s" } else { 'none' }); temperature driver: $Temps)"
+    # The live page opens from this window, not from the administrator one.
+    Start-Process "$script:url/live/$id"
+    Update-Menu
+}
+
+function Start-LoadTest {
+    # One check, test or upload at a time ($script:checkRun); the monitor
+    # itself is tracked on its own ($script:monitorRun), one at a time.
+    if ($script:checkRun) {
+        [System.Windows.Forms.MessageBox]::Show('A check or test is already running. Its window shows how far it is.', 'PC Doctor') | Out-Null
+        return
+    }
+    if ($script:monitorRun) {
+        [System.Windows.Forms.MessageBox]::Show('The monitor is already running. Press L in its window for a CPU load test, or P for a power test.', 'PC Doctor') | Out-Null
+        return
+    }
+    $choice = Show-LoadTestDialog
+    if ($choice) { Start-Monitor -Test $choice.Kind -Seconds $choice.Seconds }
+}
+
+function Watch-Monitor {
+    # A load test the monitor saved: hand its zip to the check upload
+    # (Watch-Check), which sends it and opens the diagnosis. The monitor is
+    # forgotten once its window has closed and nothing is left to send.
+    $run = $script:monitorRun
+    if (-not $run) { return }
+    $ended = $true
+    try { $ended = $run.process.HasExited } catch { }
+    if (-not $script:checkRun -and (Test-Path -LiteralPath $collectorRuns)) {
+        $new = Get-ChildItem -LiteralPath $collectorRuns -Filter 'PCDoctor-stress-*.zip' |
+            Where-Object { $run.seen -notcontains $_.FullName -and $_.LastWriteTime -ge $run.started.AddSeconds(-5) } |
+            Sort-Object LastWriteTime | Select-Object -First 1
+        if ($new) {
+            $run.seen += $new.FullName
+            Write-LauncherLog 'monitor: a load test result appeared'
+            $script:checkRun = @{ before = @(); started = Get-Date; limit = 10; zip = $new.FullName; size = -1; upload = $null; kind = 'stress' }
+            Update-Menu
+            return
+        }
+    }
+    if ($ended -and -not $script:checkRun) {
+        Write-LauncherLog 'monitor ended'
+        $script:monitorRun = $null
+        Update-Menu
+    }
+}
+
 function Remove-Data([bool]$Backup, [string]$ShortcutRoot, [string]$BackupDir) {
     # Deletes everything PC Doctor keeps on this PC: the data folder (account,
     # runs, photos, work log, settings, logs) and its shortcuts. The server
@@ -727,8 +922,15 @@ function Update-Menu {
         $script:ui.quick.Enabled = $running -and -not $checking
         $script:ui.capture.Enabled = $running -and -not $checking
         $script:ui.memory.Enabled = $running -and -not $checking
+        $monitoring = [bool]$script:monitorRun
+        $script:ui.monitor.Enabled = $running
+        $script:ui.monitor.Text = if ($monitoring) { 'Show the live page' } else { 'Monitor this PC' }
+        $script:ui.loadTest.Enabled = $running -and -not $checking
+        $script:ui.monitorNote.Text = if ($monitoring) { 'The monitor runs in its own window: press L there for a CPU load test, P for a power test, Q to stop. Its readings are on the Monitor page in your browser.' }
+            else { 'Monitor this PC: live temperatures, loads, clocks and power in your browser, every second. CPU load test: every CPU thread at full load, every result checked for errors, then a diagnosis.' }
         $script:ui.checkNote.Text = if ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
             elseif ($checking -and $script:checkRun.kind -eq 'memory') { Get-MemoryTestNote }
+            elseif ($checking -and $script:checkRun.kind -eq 'stress') { 'The load test is done. Sending its result to PC Doctor ...' }
             elseif ($checking) { 'Checking this PC. Its window shows how far it is (Windows asks to allow it first). The diagnosis opens here when it is done.' }
             elseif ($script:lastCheck) { "Last check: $script:lastCheck" }
             else { 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' }
@@ -872,12 +1074,25 @@ function New-Window {
     $ui.checkRow.Controls.Add($ui.capture)
     $ui.memory = New-Button 'Memory test' $false
     $ui.memory.add_Click({ Invoke-Safely { Start-MemoryTest } })
+    $ui.monitorRow = New-Object System.Windows.Forms.FlowLayoutPanel
+    $ui.monitorRow.AutoSize = $true
+    $ui.monitorRow.Margin = (New-Pad 0 0 0 0)
+    $ui.monitor = New-Button 'Monitor this PC' $false
+    $ui.monitor.Width = Px 186
+    $ui.monitor.add_Click({ Invoke-Safely { Start-Monitor } })
+    $ui.loadTest = New-Button 'CPU load test' $false
+    $ui.loadTest.Width = Px 186
+    $ui.loadTest.Margin = (New-Pad 8 0 0 8)
+    $ui.loadTest.add_Click({ Invoke-Safely { Start-LoadTest } })
+    $ui.monitorRow.Controls.Add($ui.monitor)
+    $ui.monitorRow.Controls.Add($ui.loadTest)
+    $ui.monitorNote = New-Text 'Monitor this PC: live temperatures, loads, clocks and power in your browser, every second. CPU load test: every CPU thread at full load, every result checked for errors, then a diagnosis.' 9 $true
     $ui.checkNote = New-Text 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' 9 $true
     $ui.folderWarn = New-Text '' 9 $false
     $ui.folderWarn.ForeColor = New-Colour 255 196 92
     $ui.folderWarn.Visible = [bool]$script:openFolder
     if ($script:openFolder) {
-        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC and Game capture will not run."
+        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC, Game capture, the memory test and the monitor will not run."
     }
     $ui.restart = New-Button 'Start it again' $false
     $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
@@ -916,7 +1131,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.memory, $ui.checkNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.memory, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -987,7 +1202,7 @@ function New-Tray {
 
 function Watch-Server {
     $script:ticks++
-    if ($script:state -eq 'running') { Watch-Check }
+    if ($script:state -eq 'running') { Watch-Monitor; Watch-Check }
     if ($script:showEvent -and $script:showEvent.WaitOne(0)) {
         # PC Doctor was started again: bring the window back and open it.
         Show-Window
@@ -1052,6 +1267,15 @@ if ($Check) {
             if (-not (Get-SetupCode)) { $failures.Add('no setup code on a first start') }
             # From this PC the first account needs no code (PCDOCTOR_LOCAL_SETUP).
             if ((Invoke-RestMethod -Uri "$script:direct/api/auth/status" -UseBasicParsing).setup_code_needed -ne $false) { $failures.Add('this PC is still asked for the setup code') }
+            # The monitor's live session: with this window's key, and never without it.
+            try {
+                $session = New-LiveSession 'launcher check'
+                if ([string]$session.samples_path -cnotmatch '^/api/live/[A-Za-z0-9_-]{16,128}/samples\z') { $failures.Add('the live session the launcher opened has no samples address') }
+            } catch { $failures.Add("the launcher could not open a live session: $($_.Exception.Message)") }
+            $refused = $false
+            try { Invoke-RestMethod -Method Post -Uri "$script:direct/api/live/launcher" -Body '{}' -ContentType 'application/json' -UseBasicParsing | Out-Null } catch { $refused = $true }
+            if (-not $refused) { $failures.Add('a live session opened without the launcher key') }
+            if ($env:PCDOCTOR_LAUNCHER_KEY) { $failures.Add('the launcher key leaked into the launcher''s own environment') }
             if (-not $env:PCDOCTOR_DATA_DIR.StartsWith($homeDir)) { $failures.Add('data is not in the PC Doctor folder') }
             if (Test-Path -LiteralPath (Join-Path $tesseractDir 'tesseract.exe')) {
                 $found = Get-Command tesseract.exe -ErrorAction SilentlyContinue
@@ -1093,6 +1317,25 @@ if ($Check) {
         if (-not $script:lastCheck -or $script:lastCheck -like 'The check*') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
         Write-Host "check this PC: $script:lastCheck"
         Write-LauncherLog "check: Check this PC done: $script:lastCheck"
+        # "CPU load test", end to end: the monitor runs (not elevated in CI)
+        # with a live session, a 30-second test is saved, picked up, uploaded
+        # and diagnosed.
+        Write-Host 'CPU load test: starting the monitor'
+        $script:lastCheck = $null
+        Start-Monitor -Test 'Cpu' -Seconds 30 -Temps $false -Extra '-NonInteractive -ExitAfterTest'
+        if (-not $script:monitorRun) { $failures.Add('the monitor did not start') }
+        $monitorDeadline = (Get-Date).AddMinutes(6)
+        while (($script:monitorRun -or $script:checkRun) -and (Get-Date) -lt $monitorDeadline) {
+            Watch-Monitor
+            Watch-Check
+            Start-Sleep -Seconds 1
+        }
+        if ($script:monitorRun) {
+            try { Stop-Process -Id $script:monitorRun.process.Id -Force -ErrorAction SilentlyContinue } catch { }
+            $script:monitorRun = $null
+        }
+        if (-not $script:lastCheck -or $script:lastCheck -like 'The check*') { $failures.Add("the CPU load test did not give a diagnosis: '$script:lastCheck'") }
+        Write-Host "CPU load test: $script:lastCheck"
         $linkRoot = Join-Path $homeDir 'shortcut-check'
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null
         Update-Shortcuts $linkRoot

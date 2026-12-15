@@ -74,3 +74,27 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
 - Not in the collector zip, the PC Doctor window of the portable dashboard
   has a "Save event logs" button that runs the collector with
   `-EventLogsOnly` (asks for the last 30 days or the whole logs first).
+
+## New: a live monitor and a CPU load test
+
+- A live monitor, `Watch-PCDoctor.ps1`: this PC's temperatures, loads,
+  clocks and power once a second in its window and, with `-LiveUrl`, on the
+  dashboard's live page (the named readings every second, the full sensor
+  list every 2 seconds). The portable dashboard's PC Doctor window starts it
+  with **Monitor this PC**. The temperature driver is handled as in a
+  capture, and also removed when the window is closed.
+- A CPU load test in the monitor (**CPU load test** in the PC Doctor window,
+  or L in the monitor): every CPU thread at full load for 1 to 30 minutes,
+  every result checked against a known answer. It is saved as a run (mode
+  `stress`) with the score and the error count (`stress_test` in
+  `manifest.json`), uploaded by the PC Doctor window and diagnosed: heat and
+  throttling as for a capture, and calculation errors as critical
+  (`cpu.stress_errors`, rules 2026.12.17). A power test (P) is the same
+  while the browser runs its graphics load test, with the CPU and GPU power
+  peaks recorded.
+- The temperature reader also writes each sensor's part name and type (for
+  the monitor's sensor list); captures ignore them.
+- Not proven on real hardware yet: the monitor, the load test and the
+  driver removal on a closed window were written without a Windows PC to
+  hand; CI runs the unit tests, a 30-second load test and the PC Doctor
+  window's own check on GitHub's Windows runner.

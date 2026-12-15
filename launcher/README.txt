@@ -46,6 +46,20 @@ THE PC DOCTOR WINDOW
                                      they stay on this PC: never in a
                                      run, never uploaded. Delete them
                                      when the job is done.
+    - Monitor this PC                live temperatures, loads, clocks and
+                                     power in your browser every second,
+                                     with the full sensor list. Windows
+                                     asks to allow it. It runs in its own
+                                     window: press Q there to stop it.
+    - CPU load test                  every CPU thread at full load for the
+                                     time you choose (5 minutes by default),
+                                     every result checked for calculation
+                                     errors; then the diagnosis (heat,
+                                     throttling, errors, score) opens by
+                                     itself. The power test is the same
+                                     while you start the graphics load test
+                                     on the live page in the browser. In a
+                                     running monitor: L or P in its window.
     - Let other PCs and phones in    so other PCs on your network can
                                      download the collector and phones can
                                      send photos. Trusted networks only.

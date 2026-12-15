@@ -229,6 +229,9 @@ def test_every_api_route_is_either_master_only_or_deliberately_public(client):
         ("GET", "/api/auth/oauth/{name}/start"),
         ("GET", "/api/auth/oauth/{name}/callback"),
         ("POST", "/api/live/{token}/samples"),  # token: can add samples, reads nothing
+        # Off unless the portable PC Doctor window set its key; then only from
+        # this PC with that key (test_live.py).
+        ("POST", "/api/live/launcher"),
     }
     import re
 

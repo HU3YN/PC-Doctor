@@ -257,6 +257,35 @@ and `sensors.csv`, without program names. They are held in memory (or in
 Redis) for at most 6 hours, never written to the database, and visible only
 to the master. The session's address can only add samples; it reads nothing.
 
+## The monitor and the CPU load test (from collector 1.0.9)
+
+**Monitor this PC** in the portable dashboard's PC Doctor window runs the
+collector's monitor (`collector/Watch-PCDoctor.ps1`). It reads the same
+sensors as a capture: temperatures, loads, clock speeds, power, fan speeds,
+voltages, memory and drive use, as LibreHardwareMonitor or Windows report
+them. It sends them only to this PC's own dashboard (`127.0.0.1`), to a live
+session the PC Doctor window opened: every second the named readings of
+`sensors.csv` (CPU and GPU temperature, load, clock, power, fan, VRAM and
+RAM use) and, every 2 seconds, the full sensor list: each part's name (for
+example the CPU or graphics card model, a drive model, a network adapter
+name) and its sensors' names, values and units. The names pass through the
+same scrubber as event text, so a path, the computer name or the user name
+in one is removed. No program names, no file names, nothing about the
+person. Like any live session it is held in memory for at most 6 hours, never
+written to the database, and only the signed-in master can watch it.
+
+The **CPU load test** (and the **power test**, the same CPU load while the
+browser runs its graphics load test) runs arithmetic on every CPU thread and
+counts wrong answers. When it ends, the monitor saves a normal run
+(`PCDoctor-stress-<date>.zip`: `manifest.json` with the score and the error
+count, `specs.json`, `events.json`, `disks.json`, `sensors.csv`, the same
+fields as a capture, no frame times) and the PC Doctor window uploads it to
+the same dashboard and opens the diagnosis.
+
+The temperature driver works as for a capture: only after a yes, removed
+when the monitor stops. If the monitor's window is closed instead, a hidden
+helper started with it removes the driver once the window is gone.
+
 ## Photos
 
 Photos sent through a QR link are **stored** on the master (they are the

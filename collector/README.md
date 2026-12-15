@@ -243,6 +243,41 @@ on a real PC yet. `-MaxMegabytes 2048` tests less, for a quick look.
 .\Test-PCDoctorMemory.ps1 -BootTest                    # Windows Memory Diagnostic
 ```
 
+## The live monitor and the CPU load test
+
+`Watch-PCDoctor.ps1` (from 1.0.9) shows this PC's temperatures, loads,
+clocks and power once a second, like NZXT CAM, until you press Q, press
+Ctrl+C or close the window. It reads the sensors the same way as a capture
+(LibreHardwareMonitor, the temporary driver after a yes, or Windows' own
+counters) and removes the driver when it stops. Closing the window also
+removes it: a hidden helper started with the monitor waits for it to end.
+
+The portable dashboard's PC Doctor window starts it with **Monitor this PC**
+(as administrator, like Check this PC) and opens the live page in the
+browser; the monitor sends the readings there (`-LiveUrl`): the named
+readings every second, the full sensor list every 2 seconds.
+
+Keys in its window: **L** starts a CPU load test, **P** a power test, **S**
+stops a test early, **Q** quits. The load test puts every CPU thread at full
+load with arithmetic whose answer is known and checks every result: a wrong
+answer means the CPU (or its overclock, undervolt, memory or power) is not
+stable. The power test is the same while you run the graphics load test on
+the live page, and records the CPU and GPU power peaks. When the test ends
+(5 minutes by default, `-LoadSeconds`), it is saved as a run,
+`runs\PCDoctor-stress-<date>.zip` (mode `stress`, no frame times), with the
+score (work units per second, in all and per thread) and the error count in
+`manifest.json` (`stress_test`, see docs/run-format.md). The PC Doctor window
+uploads it and opens the diagnosis: the heat and throttling checks judge the
+readings, and `cpu.stress_errors` the errors. The score is only comparable
+between runs of the same collector version.
+
+```powershell
+.\Watch-PCDoctor.ps1                                         # readings in this window only
+.\Watch-PCDoctor.ps1 -LoadTest Cpu -LoadSeconds 600 -UploadUrl http://192.168.1.20:8080
+```
+
+The monitor never opens a browser (it may run as administrator).
+
 ## Sending the result back
 
 A collector downloaded from a PC Doctor dashboard on another PC has a
@@ -262,6 +297,7 @@ is sent, and the zip stays in the `runs` folder.
 .\Collect-PCDoctor.ps1 -Mode Capture -NoDownload                         # never fetch PresentMon, even if it is missing
 .\Collect-PCDoctor.ps1 -Mode Capture -InstallTemperatureDriver           # install the temperature driver without asking
 .\Collect-PCDoctor.ps1 -Mode Capture -NoTemperatureDriver                # never offer it
+.\Watch-PCDoctor.ps1 -InstallTemperatureDriver                            # live readings, with CPU temperature
 Get-Help .\Collect-PCDoctor.ps1 -Full
 ```
 

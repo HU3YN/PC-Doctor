@@ -24,7 +24,7 @@ the sensor node have only run in CI - [what is verified](docs/results.md) and
 |  collector           | --------> |  dashboard (React + TypeScript)       |
 |  read-only PowerShell|  USB or   |     |                                 |
 |  (or the Rust        |  upload   |  API (FastAPI) -> rules engine        |
-|  capture collector)  |           |     |              (40 fault types)   |
+|  capture collector)  |           |     |              (41 fault types)   |
 |  specs, events,      |  live     |  PostgreSQL: runs, findings, work log |
 |  disks, frame times, | --------> |  optional: Go upload service, Redis   |
 |  sensors             |  NDJSON   |  queue + worker, Prometheus, Grafana  |
@@ -190,6 +190,14 @@ of this same test version, keeps the last results in the browser and with
 the live session, and the tiles keep updating while it runs. The finished
 capture run is uploaded as usual.
 
+From the portable dashboard, **Monitor this PC** in the PC Doctor window
+streams this PC's temperatures, loads, clocks and power to the Live page
+every second (the full sensor list every 2 seconds), like NZXT CAM or HWiNFO.
+**CPU load test** loads every CPU thread for a chosen time (5 minutes by
+default), checks every result for calculation errors, and uploads the run
+so the heat, throttling and stability checks judge it. A **power test** is
+the same with the browser's graphics load test running at once.
+
 ### By hand
 
 ```bash
@@ -214,13 +222,14 @@ with `docker volume rm <project>_pgdata` (`docker volume ls` shows the name).
 
 ## What it can find
 
-40 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
+41 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
 
 - **Performance:** stutter and hitches, long freezes (alt-tabs told apart),
   GPU-limited and CPU-limited games, frames going through the desktop compositor
 - **Heat:** hot CPU or GPU, thermal throttling, thermal shutdowns, hot drives
 - **Stability:** blue screens (with the stop code explained), hardware errors
-  (WHEA), unexpected shutdowns, graphics driver resets
+  (WHEA), unexpected shutdowns, graphics driver resets, calculation errors in
+  the CPU load test (an unstable overclock, undervolt, RAM or power)
 - **Storage:** failing disks, worn SSDs, disk and file-system errors, full drives,
   Windows running from a slow hard disk
 - **Memory:** failed memory tests, single-channel RAM, XMP off, mixed kits,

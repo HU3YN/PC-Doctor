@@ -1562,3 +1562,72 @@ def test_restart_pending():
     found = one(system.restart_pending(make_run(specs={"restart_pending": True}), T))
     assert found.severity is Severity.INFO
     assert "Restart, not Shut down" in found.next_checks[0]
+
+
+def _stress_run(**fields):
+    run = make_run()
+    run.manifest["mode"] = "stress"
+    base = {
+        "kind": "cpu",
+        "seconds": 300.4,
+        "threads": 16,
+        "units_per_second": 812.5,
+        "errors": 0,
+        "errors_per_thread": [0] * 16,
+        "first_error_seconds": None,
+    }
+    run.manifest["stress_test"] = {**base, **fields}
+    return run
+
+
+def test_stress_errors():
+    from pcdoctor_analysis.rules import stress
+
+    assert stress.stress_errors(make_run(), T) is None
+    for junk in (
+        "x",
+        [],
+        {"errors": "3", "seconds": 300},
+        {"errors": 1, "seconds": 0},
+        {"errors": -1, "seconds": 5},
+        {"errors": 1.5, "seconds": 5},
+        {"errors": float("nan"), "seconds": 5},
+        {"errors": True, "seconds": 5},
+    ):
+        run = make_run()
+        run.manifest["stress_test"] = junk
+        assert stress.stress_errors(run, T) is None, junk
+
+    clean = one(stress.stress_errors(_stress_run(), T))
+    assert clean.severity is Severity.INFO and clean.code == "cpu.stress_errors"
+    assert "no calculation errors in 5 minutes" in clean.title
+    assert "812 work units" in clean.summary
+    assert "stopped early" not in clean.summary
+    assert "stopped early" in one(stress.stress_errors(_stress_run(stopped_early=True), T)).summary
+
+    per_thread = [0] * 16
+    per_thread[3], per_thread[9] = 2, 1
+    bad = one(
+        stress.stress_errors(
+            _stress_run(errors=3, errors_per_thread=per_thread, first_error_seconds=41.2), T
+        )
+    )
+    assert bad.severity is Severity.CRITICAL and bad.category == "cpu"
+    assert bad.title == "CPU load test found 3 calculation error(s)"
+    assert "on 2 of 16 threads" in bad.summary and "after 41 seconds" in bad.summary
+    assert any("XMP" in step for step in bad.next_checks)
+    assert bad.evidence["errors"] == 3 and bad.evidence["threads_with_errors"] == 2
+
+    power = one(
+        stress.stress_errors(_stress_run(kind="power", errors=1, peak_cpu_power_w=142.0), T)
+    )
+    assert power.title.startswith("Power test found 1 calculation error")
+    assert power.evidence["peak_cpu_power_w"] == 142.0
+    # Through run_rules the plural is tidied.
+    findings, _, _ = run_rules(_stress_run(errors=1), T)
+    assert any(f.title == "CPU load test found 1 calculation error" for f in findings)
+    # A hostile per-thread list is ignored, not trusted.
+    odd = one(
+        stress.stress_errors(_stress_run(errors=2, errors_per_thread=["a", None, -3, 1e99]), T)
+    )
+    assert odd.severity is Severity.CRITICAL and odd.evidence["threads_with_errors"] == 0

@@ -263,3 +263,60 @@ def test_the_idle_note_is_reworded_when_the_game_was_captured_after_all(tmp_path
     # Without frames the collector's note stays as it was.
     (tmp_path / "presentmon.csv").unlink()
     assert any("nothing to judge" in n for n in analyze_run_dir(tmp_path).notes)
+
+
+def test_a_stress_run_from_the_monitor_is_analyzed_without_frames(tmp_path):
+    """What Watch-PCDoctor.ps1 writes after a CPU load test: mode "stress",
+    sensors.csv, no presentmon.csv, the score and errors in stress_test."""
+    columns = (
+        "cpu_temp_c,cpu_load_pct,cpu_core_max_load_pct,cpu_clock_mhz,cpu_perf_pct,cpu_power_w,"
+        "gpu_temp_c,gpu_hotspot_c,gpu_load_pct,gpu_clock_mhz,gpu_power_w,gpu_fan_rpm,"
+        "gpu_vram_used_pct,ram_used_pct"
+    )
+    rows = [f"elapsed_s,{columns},game_foreground"]
+    for second in range(120):
+        temp = 70 + min(second, 30) * 0.9  # climbs to 97 C and stays
+        clock = 4700 if temp < 85 else 3600
+        rows.append(f"{second}.00,{temp:.1f},100,100,{clock},95,142,,,3,,,,,,41,")
+    (tmp_path / "sensors.csv").write_text("\n".join(rows) + "\n")
+    manifest = {
+        "schema_version": 1,
+        "started_at": "2026-12-16T10:00:00Z",
+        "finished_at": "2026-12-16T10:02:00Z",
+        "mode": "stress",
+        "label": "CPU load test, 2 min",
+        "capture": {
+            "requested_seconds": 120,
+            "actual_seconds": 120.0,
+            "target_process": None,
+            "presentmon": {"used": False, "frames": 0},
+            "sensors": {
+                "source": "librehardwaremonitorlib",
+                "interval_seconds": 1.0,
+                "file": "sensors.csv",
+                "samples": 120,
+            },
+        },
+        "stress_test": {
+            "kind": "cpu",
+            "requested_seconds": 120,
+            "seconds": 120.0,
+            "threads": 16,
+            "work_units": 96000,
+            "units_per_second": 800.0,
+            "units_per_second_per_thread": [50.0] * 16,
+            "errors": 2,
+            "errors_per_thread": [0] * 15 + [2],
+            "first_error_seconds": 95.0,
+            "stopped_early": False,
+            "peak_cpu_power_w": 142.0,
+            "peak_gpu_power_w": None,
+        },
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    result = analyze_run_dir(tmp_path).to_dict()
+    codes = {f["code"]: f for f in result["findings"]}
+    assert codes["cpu.stress_errors"]["severity"] == "critical"
+    assert "thermal.cpu_hot" in codes  # the heat rules judge the same readings
+    statuses = {c["code"]: c["status"] for c in result["checks"]}
+    assert statuses["performance.stutter"] == "no_data"

@@ -54,6 +54,7 @@ from pathlib import Path
 COLLECTOR_FILES = (
     "PCDoctor.cmd",
     "Collect-PCDoctor.ps1",
+    "Watch-PCDoctor.ps1",  # the live monitor and CPU load test (from 1.0.9)
     "PCDoctorCollector.psm1",
     "Get-Tools.ps1",
     "Get-TemperatureTools.ps1",

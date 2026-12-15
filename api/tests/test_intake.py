@@ -44,6 +44,7 @@ def test_collector_download_is_a_ready_to_use_zip(client):
         assert {
             "PCDoctor-collector/PCDoctor.cmd",
             "PCDoctor-collector/Collect-PCDoctor.ps1",
+            "PCDoctor-collector/Watch-PCDoctor.ps1",
             "PCDoctor-collector/PCDoctorCollector.psm1",
             "PCDoctor-collector/MemoryTest.cmd",
             "PCDoctor-collector/Test-PCDoctorMemory.ps1",

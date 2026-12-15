@@ -160,3 +160,34 @@ def test_scripts_are_ascii(path):
 def test_readme_names_what_the_window_has(label):
     assert label in README
     assert label in TRAY
+
+
+def _function(name: str) -> str:
+    start = TRAY.index(f"function {name}")
+    end = TRAY.find("\nfunction ", start + 1)
+    return TRAY[start:end]
+
+
+def test_the_launcher_key_goes_only_to_the_server():
+    """The key that lets this window open a live session is given to the
+    server process alone, never to the window's own environment (which the
+    elevated monitor and the collector would inherit)."""
+    assert (
+        "$info.EnvironmentVariables['PCDOCTOR_LAUNCHER_KEY'] = $script:launcherKey"
+        in TRAY
+    )
+    assert "$env:PCDOCTOR_LAUNCHER_KEY =" not in TRAY
+    assert "X-PCDoctor-Launcher-Key" in _function("New-LiveSession")
+
+
+def test_the_monitor_runs_elevated_only_from_a_safe_folder_and_opens_the_page_here():
+    monitor = _function("Start-Monitor")
+    assert "$script:openFolder" in monitor  # the same guard as Check this PC
+    assert "-Verb RunAs" in monitor
+    assert "Watch-PCDoctor.ps1" in monitor
+    # The live page is opened by this window (not elevated), never by the monitor.
+    assert 'Start-Process "$script:url/live/$id"' in monitor
+    # A check never picks up a load test's zip, and the monitor's zips are uploaded.
+    assert "-notlike 'PCDoctor-stress-*'" in _function("Watch-Check")
+    assert "PCDoctor-stress-*.zip" in _function("Watch-Monitor")
+    assert "Monitor this PC" in README and "CPU load test" in README

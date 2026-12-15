@@ -6,7 +6,7 @@ says what it could not check.
 
 | File | Contents |
 |---|---|
-| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, or `memory_test` for a memory test run), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
+| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
 | `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
 | `events_all.json` | Optional, only with `-AllEvents` (from collector 1.0.9). `window_days`, `collected_at`, `logs`, `levels`, `max_events`, `truncated`, `events[]` (`time`, `log`, `provider`, `id`, `level`, `message`), `errors[]` |
@@ -155,6 +155,30 @@ means the same as `null`.
   `avg_core_pct` (average % of one core), `avg_total_pct` (average % of the
   whole CPU) and `peak_working_set_mb` (`null` if unreadable); and
   `total_avg_total_pct`, the three `avg_total_pct` added up.
+
+- `manifest.json` `stress_test` (added 2026-12-16, collector 1.0.9): the
+  CPU load test or power test run from the monitor (`collector/Watch-PCDoctor.ps1`;
+  `mode` is then `stress`, there is no `presentmon.csv`, and `sensors.csv`
+  covers the test from its start). `kind` (`cpu` or `power`; a power test is
+  the same CPU load with the browser's graphics load test running at the
+  same time), `requested_seconds`, `seconds` (how long it really ran),
+  `stopped_early` (`true` when the technician stopped it before the end),
+  `threads` (one per logical processor), `work_units` (units finished, all
+  threads), `units_per_second` (the score: work units per second, all
+  threads) and `units_per_second_per_thread` (a list, one per thread),
+  `errors` (results that differed from the known answer, all threads),
+  `errors_per_thread` (a list), `first_error_seconds` (seconds into the test,
+  or `null`), `check` (what each unit computes, in words), and
+  `peak_cpu_power_w` / `peak_gpu_power_w` (the highest `cpu_power_w` and
+  `gpu_power_w` in `sensors.csv` during the test, or `null` without a
+  reading). A work unit is a fixed floating-point and integer sequence whose
+  answer is worked out once when the test starts and compared bit for bit
+  after every unit. The score depends on the collector version and the
+  PowerShell it ran in, so compare scores only between runs of the same
+  version. The `cpu.stress_errors` rule reads it; every other rule ignores
+  it, and a field of the wrong shape counts as missing. In a stress run
+  `capture.temperature_driver.removed` is `null`: the driver is still in use
+  when the run is saved, and the monitor removes it when it stops.
 
 ## sensors.csv columns
 

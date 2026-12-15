@@ -2343,7 +2343,9 @@ try {
                 try {
                     $value = $null
                     if ($null -ne $sensor.Value) { $value = [math]::Round([double]$sensor.Value, 2) }
-                    $sensors.Add([pscustomobject]@{ SensorId = $sensor.Identifier.ToString(); Type = [string]$sensor.SensorType; Text = [string]$sensor.Name; Value = $value })
+                    # Hardware and Kind (from 1.0.9): the part's name and type, for the
+                    # monitor's full sensor list. Captures ignore them.
+                    $sensors.Add([pscustomobject]@{ SensorId = $sensor.Identifier.ToString(); Type = [string]$sensor.SensorType; Text = [string]$sensor.Name; Value = $value; Hardware = [string]$hardware.Name; Kind = [string]$hardware.HardwareType })
                 } catch { }
             }
         }
@@ -2881,6 +2883,745 @@ function Start-PCDoctorElevated {
         Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
     }
     return 0
+}
+
+# ---------------------------------------------------------------- monitor
+# The live monitor (Watch-PCDoctor.ps1, "Monitor this PC" in the portable PC
+# Doctor window): the same sensor readings as a capture, once a second, sent
+# to this PC's own dashboard as live samples, plus a CPU load test. Nothing
+# here reads anything a capture does not; only sensor numbers and the names of
+# the parts they belong to leave the PC.
+
+function Test-PCDoctorLiveUrl {
+    # The only address the monitor sends samples to: a PC Doctor server's
+    # live samples path, http(s), no user name or password, no query. Plain
+    # http only to this PC or a private network address; anything further
+    # needs https. Case-sensitive, so look-alike letters do not pass.
+    param([string]$Url)
+    if (-not $Url -or $Url.Length -gt 300) { return $false }
+    $match = [regex]::Match($Url, '^(?<scheme>https?)://(?<host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::(?<port>\d{1,5}))?/api/live/[A-Za-z0-9_-]{16,128}/samples\z')
+    if (-not $match.Success) { return $false }
+    if ($match.Groups['port'].Success -and ([int]$match.Groups['port'].Value -lt 1 -or [int]$match.Groups['port'].Value -gt 65535)) { return $false }
+    if ($match.Groups['scheme'].Value -eq 'https') { return $true }
+    $name = $match.Groups['host'].Value.Trim('[', ']').ToLowerInvariant()
+    if ($name -eq 'localhost') { return $true }
+    $address = $null
+    if (-not [System.Net.IPAddress]::TryParse($name, [ref]$address)) { return $false }
+    if ([System.Net.IPAddress]::IsLoopback($address)) { return $true }
+    if ($address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6) {
+        return ($address.IsIPv6LinkLocal -or $address.IsIPv6SiteLocal -or ($address.GetAddressBytes()[0] -band 0xFE) -eq 0xFC)
+    }
+    $bytes = $address.GetAddressBytes()
+    return ($bytes[0] -eq 10 -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or
+        ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254))
+}
+
+function ConvertTo-PCDoctorLiveNumber {
+    # A finite number rounded to $Digits decimals, or $null.
+    param($Value, [int]$Digits = 2)
+    if ($null -eq $Value -or $Value -is [bool]) { return $null }
+    try { $number = [double]$Value } catch { return $null }
+    if ([double]::IsNaN($number) -or [double]::IsInfinity($number) -or [math]::Abs($number) -gt 1e6) { return $null }
+    return [math]::Round($number, $Digits)
+}
+
+function ConvertTo-PCDoctorLiveSensorLine {
+    # One live "sensor" line (NDJSON, api/pcdoctor_api/services/live.py):
+    # {"type":"sensor","t":<seconds>,"values":{<column>: number}}. The
+    # columns are the sensors.csv columns, in their order, then $Extra (the
+    # load test's own figures). Empty readings are left out. $null when no
+    # column has a reading.
+    param([double]$Seconds, [hashtable]$Sample, $Extra)
+    $values = [ordered]@{}
+    foreach ($column in $script:SensorColumns) {
+        if ($Sample -and $Sample.ContainsKey($column)) {
+            $number = ConvertTo-PCDoctorLiveNumber $Sample[$column]
+            if ($null -ne $number) { $values[$column] = $number }
+        }
+    }
+    if ($Extra) {
+        foreach ($name in @($Extra.Keys)) {
+            if ([string]$name -cnotmatch '^[a-z][a-z0-9_]{0,39}\z') { continue }
+            $number = ConvertTo-PCDoctorLiveNumber $Extra[$name]
+            if ($null -ne $number) { $values[[string]$name] = $number }
+        }
+    }
+    if ($values.Count -eq 0) { return $null }
+    $time = ConvertTo-PCDoctorLiveNumber ([math]::Max(0.0, $Seconds))
+    return (ConvertTo-Json -InputObject ([ordered]@{ type = 'sensor'; t = $time; values = $values }) -Compress -Depth 4)
+}
+
+# Units of LibreHardwareMonitor's sensor types, as the live sensor list shows
+# them. Throughput comes in bytes per second and is sent in MB/s. A type not
+# listed here is left out of the list.
+$script:SensorUnits = [ordered]@{
+    Temperature = 'C'; Load = '%'; Clock = 'MHz'; Power = 'W'; Voltage = 'V'; Current = 'A'
+    Fan = 'RPM'; Control = '%'; Data = 'GB'; SmallData = 'MB'; Throughput = 'MB/s'; Level = '%'
+    Factor = 'x'; Frequency = 'Hz'; Energy = 'mWh'; Noise = 'dBA'
+}
+$script:HardwareKinds = @('Cpu', 'GpuNvidia', 'GpuAmd', 'GpuIntel', 'Memory', 'Motherboard', 'SuperIO', 'Storage', 'Network', 'Battery')
+$script:HardwareGenericNames = @{
+    Cpu = 'CPU'; GpuNvidia = 'NVIDIA graphics card'; GpuAmd = 'AMD graphics card'; GpuIntel = 'Intel graphics'
+    Memory = 'Memory'; Motherboard = 'Motherboard'; SuperIO = 'Motherboard sensors'; Storage = 'Drive'
+    Network = 'Network adapter'; Battery = 'Battery'; Other = 'Other'
+}
+
+function Get-PCDoctorSensorUnit {
+    # The unit shown for a LibreHardwareMonitor sensor type, or $null.
+    param([string]$Type)
+    if ($Type -and $script:SensorUnits.Contains($Type)) { return $script:SensorUnits[$Type] }
+    return $null
+}
+
+function Get-PCDoctorHardwareKind {
+    # The live list's kind of a part: LibreHardwareMonitorLib's HardwareType
+    # when the reader gave one, else guessed from the sensor id's first part
+    # (/amdcpu/0/..., /gpu-nvidia/0/..., /nvme/1/...). Anything else: Other.
+    param([string]$Kind, [string]$SensorId)
+    foreach ($known in $script:HardwareKinds) { if ($Kind -eq $known) { return $known } }
+    if ($SensorId -match '^/([a-z0-9-]+)/') {
+        switch ($Matches[1]) {
+            { $_ -in @('intelcpu', 'amdcpu', 'genericcpu') } { return 'Cpu' }
+            'gpu-nvidia' { return 'GpuNvidia' }
+            'gpu-amd' { return 'GpuAmd' }
+            'gpu-intel' { return 'GpuIntel' }
+            { $_ -in @('ram', 'memory', 'vram') } { return 'Memory' }
+            { $_ -in @('motherboard', 'mainboard') } { return 'Motherboard' }
+            'lpc' { return 'SuperIO' }
+            { $_ -in @('hdd', 'ssd', 'nvme', 'storage', 'ata') } { return 'Storage' }
+            { $_ -in @('nic', 'network') } { return 'Network' }
+            'battery' { return 'Battery' }
+        }
+    }
+    return 'Other'
+}
+
+function ConvertTo-PCDoctorSensorTree {
+    # Every sensor, grouped by the part it belongs to, for the live sensor
+    # list (like HWiNFO's): a list of @{ name; kind; sensors = @(@{ name;
+    # type; value; unit }) }. Readings without a number and types without a
+    # unit are left out; at most $MaxSensors sensors in all. Names are cut to
+    # 80 characters and scrubbed like event text (a drive's or a network
+    # adapter's name can hold more than a model). A part's name is the one
+    # the reader gave (Hardware); without one (LibreHardwareMonitor's web
+    # server) a plain name for its kind, numbered when there are several.
+    param([object[]]$Sensors, [int]$MaxSensors = 600)
+    $groups = New-Object System.Collections.Generic.List[object]
+    $byKey = @{}
+    $kindCount = @{}
+    $total = 0
+    foreach ($sensor in @($Sensors)) {
+        if ($null -eq $sensor -or $total -ge $MaxSensors) { continue }
+        $unit = Get-PCDoctorSensorUnit ([string]$sensor.Type)
+        if (-not $unit) { continue }
+        $value = $sensor.Value
+        if ($sensor.Type -eq 'Throughput' -and $null -ne $value) {
+            try { $value = [double]$value / 1MB } catch { $value = $null }
+        }
+        $value = ConvertTo-PCDoctorLiveNumber $value
+        if ($null -eq $value) { continue }
+        $id = [string]$sensor.SensorId
+        $hardware = ''
+        try { $hardware = [string]$sensor.Hardware } catch { }
+        $kindText = ''
+        try { $kindText = [string]$sensor.Kind } catch { }
+        $kind = Get-PCDoctorHardwareKind -Kind $kindText -SensorId $id
+        # The part: the sensor id without its last two parts (type, index).
+        $part = $id
+        if ($id -match '^(.+)/[^/]+/\d+$') { $part = $Matches[1] }
+        $key = $kind + '|' + $part + '|' + $hardware
+        if (-not $byKey.ContainsKey($key)) {
+            $kindCount[$kind] = 1 + [int]$kindCount[$kind]
+            $name = Protect-PCDoctorText -Text $hardware -MaxLength 80
+            if (-not $name) {
+                $name = $script:HardwareGenericNames[$kind]
+                if ($kindCount[$kind] -gt 1) { $name = '{0} {1}' -f $name, $kindCount[$kind] }
+            }
+            $group = [ordered]@{ name = $name; kind = $kind; sensors = (New-Object System.Collections.Generic.List[object]) }
+            $byKey[$key] = $group
+            $groups.Add($group)
+        }
+        $sensorName = Protect-PCDoctorText -Text ([string]$sensor.Text) -MaxLength 80
+        if (-not $sensorName) { $sensorName = [string]$sensor.Type }
+        $byKey[$key].sensors.Add([ordered]@{ name = $sensorName; type = [string]$sensor.Type; value = $value; unit = $unit })
+        $total++
+    }
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($group in $groups) {
+        $out.Add([ordered]@{ name = $group.name; kind = $group.kind; sensors = $group.sensors.ToArray() })
+    }
+    return , $out.ToArray()
+}
+
+function ConvertTo-PCDoctorLiveTreeLine {
+    # One live "tree" line: {"type":"tree","t":<seconds>,"hardware":[...]}
+    # from ConvertTo-PCDoctorSensorTree. $null when there is nothing in it.
+    param([double]$Seconds, [object[]]$Hardware)
+    if (-not $Hardware -or @($Hardware).Count -eq 0) { return $null }
+    $time = ConvertTo-PCDoctorLiveNumber ([math]::Max(0.0, $Seconds))
+    return (ConvertTo-Json -InputObject ([ordered]@{ type = 'tree'; t = $time; hardware = @($Hardware) }) -Compress -Depth 6)
+}
+
+function Get-PCDoctorLhmHardwareSensors {
+    # LibreHardwareMonitor's web server, like Get-PCDoctorLhmSensors, but
+    # each sensor also carries the name of the part it belongs to (Hardware),
+    # from the nodes that have a HardwareId (newer versions). The computer's
+    # own node (named after the PC) is never used as a name. $null when it is
+    # not running.
+    param([string]$Url = 'http://localhost:8085', [int]$TimeoutSec = 2)
+    try {
+        $tree = Invoke-RestMethod -Uri ($Url.TrimEnd('/') + '/data.json') -TimeoutSec $TimeoutSec -ErrorAction Stop
+    } catch { return $null }
+    $names = @{}
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($tree)
+    while ($stack.Count -gt 0) {
+        $node = $stack.Pop()
+        if ($null -eq $node) { continue }
+        $hardwareId = $null
+        try { $hardwareId = [string]$node.HardwareId } catch { }
+        if ($hardwareId) { try { $names[$hardwareId] = [string]$node.Text } catch { } }
+        $children = $null
+        try { $children = $node.Children } catch { }
+        foreach ($child in @($children)) { if ($null -ne $child) { $stack.Push($child) } }
+    }
+    $sensors = ConvertFrom-PCDoctorLhmTree $tree
+    if ($sensors.Count -eq 0) { return $null }
+    foreach ($sensor in $sensors) {
+        $best = ''
+        foreach ($id in $names.Keys) {
+            if ($sensor.SensorId.StartsWith($id + '/') -and $id.Length -gt $best.Length) { $best = $id }
+        }
+        $sensor | Add-Member -NotePropertyName Hardware -NotePropertyValue $(if ($best) { $names[$best] } else { '' })
+    }
+    return $sensors
+}
+
+function Get-PCDoctorSamplePeak {
+    # The highest reading of one column over a list of samples, or $null.
+    param([object[]]$Samples, [string]$Column)
+    $peak = $null
+    foreach ($sample in @($Samples)) {
+        if ($null -eq $sample -or -not ($sample -is [System.Collections.IDictionary]) -or -not $sample.Contains($Column)) { continue }
+        $value = ConvertTo-PCDoctorLiveNumber $sample[$Column]
+        if ($null -ne $value -and ($null -eq $peak -or $value -gt $peak)) { $peak = $value }
+    }
+    return $peak
+}
+
+function ConvertTo-PCDoctorStressResult {
+    # manifest.json's stress_test (docs/run-format.md) from the load test's
+    # counters: work units and errors per thread, how long it ran, when the
+    # first error came (-1 or $null: none), and the power peaks.
+    param(
+        [ValidateSet('cpu', 'power')][string]$Kind = 'cpu',
+        [int]$RequestedSeconds,
+        [double]$Seconds,
+        [long[]]$Units,
+        [long[]]$Errors,
+        $FirstErrorSeconds,
+        [bool]$StoppedEarly,
+        $PeakCpuPowerW,
+        $PeakGpuPowerW
+    )
+    if ($null -eq $Units) { $Units = [long[]]@() }
+    if ($null -eq $Errors) { $Errors = [long[]]@() }
+    $time = [math]::Max(0.001, $Seconds)
+    $totalUnits = [long]0
+    $perThread = New-Object System.Collections.Generic.List[double]
+    foreach ($count in $Units) {
+        $totalUnits += [long]$count
+        $perThread.Add([math]::Round([double]$count / $time, 2))
+    }
+    $totalErrors = [long]0
+    foreach ($count in $Errors) { $totalErrors += [long]$count }
+    $first = $null
+    if ($null -ne $FirstErrorSeconds -and [double]$FirstErrorSeconds -ge 0 -and $totalErrors -gt 0) { $first = [math]::Round([double]$FirstErrorSeconds, 1) }
+    return [ordered]@{
+        kind                        = $Kind
+        requested_seconds           = $RequestedSeconds
+        seconds                     = [math]::Round([math]::Max(0.0, $Seconds), 1)
+        stopped_early               = $StoppedEarly
+        threads                     = $Units.Count
+        work_units                  = $totalUnits
+        units_per_second            = [math]::Round([double]$totalUnits / $time, 1)
+        units_per_second_per_thread = $perThread.ToArray()
+        errors                      = $totalErrors
+        errors_per_thread           = [long[]]$Errors
+        first_error_seconds         = $first
+        check                       = 'Each work unit runs a fixed sequence of floating-point and integer steps and compares its result bit for bit with the answer worked out once when the test started.'
+        peak_cpu_power_w            = ConvertTo-PCDoctorLiveNumber $PeakCpuPowerW 1
+        peak_gpu_power_w            = ConvertTo-PCDoctorLiveNumber $PeakGpuPowerW 1
+    }
+}
+
+function Format-PCDoctorMonitorLine {
+    # One console line with the main readings, e.g.
+    # "CPU 71.5 C 98% 4650 MHz 120 W | GPU 62 C 35% 180 W | RAM 41%".
+    param([hashtable]$Sample)
+    $groups = @(
+        @('CPU', @(@('cpu_temp_c', '{0:0.0} C'), @('cpu_load_pct', '{0:0}%'), @('cpu_clock_mhz', '{0:0} MHz'), @('cpu_power_w', '{0:0} W'))),
+        @('GPU', @(@('gpu_temp_c', '{0:0} C'), @('gpu_load_pct', '{0:0}%'), @('gpu_power_w', '{0:0} W'))),
+        @('RAM', @(, @('ram_used_pct', '{0:0}%')))
+    )
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($group in $groups) {
+        $cells = New-Object System.Collections.Generic.List[string]
+        foreach ($pair in $group[1]) {
+            $column = $pair[0]
+            if ($Sample -and $Sample.ContainsKey($column) -and $null -ne $Sample[$column]) { $cells.Add(($pair[1] -f [double]$Sample[$column])) }
+        }
+        if ($cells.Count -gt 0) { $parts.Add($group[0] + ' ' + ($cells -join ' ')) }
+        elseif ($group[0] -ne 'RAM') { $parts.Add($group[0] + ' -') }
+    }
+    return ($parts -join ' | ')
+}
+
+# The CPU load test: one thread per logical processor, each running work
+# units that compute a fixed floating-point and integer sequence and compare
+# the result bit for bit with the answer worked out once at the start. A
+# stable CPU gets the same answer every time; a wrong one is counted as an
+# error (an unstable overclock or undervolt, memory, power or heat). Below
+# normal priority, so the monitor keeps reading and sending sensors.
+$script:LoadTestSource = @'
+using System;
+using System.Diagnostics;
+using System.Threading;
+
+public static class PCDoctorLoadTest {
+    const int Steps = 40000;
+    static Thread[] threads = new Thread[0];
+    static long[] units = new long[0];
+    static long[] errors = new long[0];
+    static volatile bool stopping = true;
+    static long firstErrorTicks;
+    static long expectedBits;
+    static ulong expectedInteger;
+    static readonly Stopwatch watch = new Stopwatch();
+
+    public static void Unit(out long floatBits, out ulong integer) {
+        double a = 1.0, b = 0.5, c = 0.25;
+        ulong h = 14695981039346656037UL;
+        for (int i = 1; i <= Steps; i++) {
+            a = a * 1.0000001 + 1.0 / i;
+            b = Math.Sqrt(b * b + a) - 0.5 * b;
+            c = c * 0.999999 + a * 1e-7 - b * 1e-8;
+            h ^= (ulong)i * 0x9E3779B97F4A7C15UL;
+            h = ((h << 13) | (h >> 51)) * 1099511628211UL;
+        }
+        floatBits = BitConverter.DoubleToInt64Bits(a + b + c);
+        integer = h;
+    }
+
+    static void Work(object state) {
+        int index = (int)state;
+        while (!stopping) {
+            long bits;
+            ulong integer;
+            Unit(out bits, out integer);
+            if (bits != expectedBits || integer != expectedInteger) {
+                Interlocked.Increment(ref errors[index]);
+                Interlocked.CompareExchange(ref firstErrorTicks, watch.Elapsed.Ticks + 1, 0);
+            }
+            Interlocked.Increment(ref units[index]);
+        }
+    }
+
+    public static bool Running { get { return !stopping; } }
+
+    public static int Start(int count) {
+        if (!stopping) { return threads.Length; }
+        if (count < 1) { count = 1; }
+        if (count > 1024) { count = 1024; }
+        long bits; ulong integer; long again; ulong againInteger;
+        Unit(out bits, out integer);
+        Unit(out again, out againInteger);
+        expectedBits = bits;
+        expectedInteger = integer;
+        units = new long[count];
+        errors = new long[count];
+        firstErrorTicks = 0;
+        watch.Reset();
+        watch.Start();
+        if (again != bits || againInteger != integer) {
+            // The reference itself came out two ways: already an error.
+            errors[0] = 1;
+            firstErrorTicks = 1;
+        }
+        stopping = false;
+        threads = new Thread[count];
+        for (int i = 0; i < count; i++) {
+            Thread thread = new Thread(Work);
+            thread.IsBackground = true;
+            thread.Priority = ThreadPriority.BelowNormal;
+            threads[i] = thread;
+            thread.Start(i);
+        }
+        return count;
+    }
+
+    public static void Stop() {
+        stopping = true;
+        foreach (Thread thread in threads) { thread.Join(5000); }
+        watch.Stop();
+    }
+
+    public static long[] Units() {
+        long[] copy = new long[units.Length];
+        for (int i = 0; i < copy.Length; i++) { copy[i] = Interlocked.Read(ref units[i]); }
+        return copy;
+    }
+
+    public static long[] Errors() {
+        long[] copy = new long[errors.Length];
+        for (int i = 0; i < copy.Length; i++) { copy[i] = Interlocked.Read(ref errors[i]); }
+        return copy;
+    }
+
+    public static double Seconds { get { return watch.Elapsed.TotalSeconds; } }
+
+    public static double FirstErrorSeconds {
+        get {
+            long ticks = Interlocked.Read(ref firstErrorTicks);
+            return ticks == 0 ? -1.0 : (ticks - 1) / (double)TimeSpan.TicksPerSecond;
+        }
+    }
+}
+'@
+
+function Start-PCDoctorLoadTest {
+    # Starts the load test on $Threads threads (default: every logical
+    # processor). Returns the number of threads.
+    param([int]$Threads = [Environment]::ProcessorCount)
+    if (-not ('PCDoctorLoadTest' -as [type])) { Add-PCDoctorType -Source $script:LoadTestSource }
+    return [PCDoctorLoadTest]::Start($Threads)
+}
+
+function Get-PCDoctorLoadTestStatus {
+    # Where the load test is now: seconds, units and errors per thread, and
+    # the first error's time (-1: none yet).
+    if (-not ('PCDoctorLoadTest' -as [type])) { return $null }
+    return [pscustomobject]@{
+        Running           = [PCDoctorLoadTest]::Running
+        Seconds           = [PCDoctorLoadTest]::Seconds
+        Units             = [long[]][PCDoctorLoadTest]::Units()
+        Errors            = [long[]][PCDoctorLoadTest]::Errors()
+        FirstErrorSeconds = [PCDoctorLoadTest]::FirstErrorSeconds
+    }
+}
+
+function Stop-PCDoctorLoadTest {
+    # Stops every thread (waits up to 5 s each) and returns the final status.
+    if (-not ('PCDoctorLoadTest' -as [type])) { return $null }
+    [PCDoctorLoadTest]::Stop()
+    return (Get-PCDoctorLoadTestStatus)
+}
+
+# Removes the temperature driver if the monitor's window is closed instead
+# of stopped with Q or Ctrl+C (closing a console window does not run the
+# script's cleanup). It waits, hidden and as administrator, for the monitor
+# to end; then, only if PawnIO is still there and the marker says PC Doctor
+# installed it, removes it as the collector does. It runs from its own
+# folder that only administrators can open, with its own checked copy of
+# this module, and deletes that folder at the end.
+$script:DriverGuardScript = @'
+param([int]$ParentId, [string]$ModulePath, [string]$Installer, [string]$DriverFolder)
+$ErrorActionPreference = 'Continue'
+try { (Get-Process -Id $ParentId -ErrorAction Stop).WaitForExit() } catch { }
+# The temperature reader ends by itself once the monitor is gone.
+Start-Sleep -Seconds 3
+try {
+    Import-Module $ModulePath -DisableNameChecking -ErrorAction Stop
+    if (Test-PCDoctorPawnIOLeftBehind) {
+        $copy = $null
+        if ($Installer -and (Test-Path -LiteralPath $Installer)) { $copy = $Installer }
+        $null = Uninstall-PCDoctorPawnIO -Installer $copy
+    }
+} catch { }
+Set-Location -LiteralPath ([Environment]::SystemDirectory)
+foreach ($folder in @($DriverFolder, (Split-Path -Parent $PSCommandPath))) {
+    if (-not $folder) { continue }
+    foreach ($try in 1..10) {
+        try { if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction Stop }; break } catch { Start-Sleep -Seconds 1 }
+    }
+}
+'@
+
+function Start-PCDoctorDriverGuard {
+    # Starts the guard above for this process. Returns its process, or $null.
+    param([string]$Installer, [string]$DriverFolder)
+    $module = $ExecutionContext.SessionState.Module.Path
+    if (-not $module -or -not (Test-Path -LiteralPath $module)) { return $null }
+    $folder = $null
+    try {
+        $folder = New-PCDoctorSecureFolder -Prefix 'pcdoctor-guard'
+        $moduleCopy = Join-Path $folder 'PCDoctorCollector.psm1'
+        Copy-Item -LiteralPath $module -Destination $moduleCopy -Force
+        $guard = Join-Path $folder 'guard.ps1'
+        [System.IO.File]::WriteAllText($guard, $script:DriverGuardScript, (New-Object System.Text.UTF8Encoding($false)))
+        $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"{0}"' -f $guard),
+            '-ParentId', [string]$PID, '-ModulePath', ('"{0}"' -f $moduleCopy))
+        if ($Installer) { $arguments += @('-Installer', ('"{0}"' -f $Installer)) }
+        if ($DriverFolder) { $arguments += @('-DriverFolder', ('"{0}"' -f $DriverFolder)) }
+        $windowsPowerShell = Join-Path (Get-PCDoctorSystemFolder) 'WindowsPowerShell\v1.0\powershell.exe'
+        return (Start-Process -FilePath $windowsPowerShell -ArgumentList $arguments -WorkingDirectory $folder -WindowStyle Hidden -PassThru -ErrorAction Stop)
+    } catch {
+        if ($folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        return $null
+    }
+}
+
+function Open-PCDoctorSensorSource {
+    # Decides where the monitor's readings come from, as a capture does:
+    # LibreHardwareMonitor's web server if it runs, else LibreHardwareMonitorLib
+    # through PawnIO (already installed, or installed now when allowed), else
+    # Windows' own counters and nvidia-smi. $Ask is called with 'install' or
+    # 'download' when a question is needed and returns $true for a yes; give
+    # none to ask nothing. Messages go to $Log. Returns the state the other
+    # sensor functions take; Close-PCDoctorSensorSource undoes it.
+    param(
+        [string]$CollectorDir,
+        [string]$LhmUrl = 'http://localhost:8085',
+        [switch]$InstallDriver,
+        [switch]$NoDriver,
+        [switch]$NoDownload,
+        [switch]$Elevated,
+        [switch]$OnArm,
+        [scriptblock]$Ask,
+        [System.Collections.Generic.List[string]]$Log = (New-Object System.Collections.Generic.List[string])
+    )
+    $state = [ordered]@{
+        Source = $null; GpuPrefix = $null; Reader = $null; Driver = $null; Secure = $null; Guard = $null
+        NvidiaSmi = $null; Reason = $null; LhmUrl = $LhmUrl; Log = $Log; ReaderRestarted = $null
+    }
+    $first = Get-PCDoctorLhmSensors -Url $LhmUrl
+    if ($first) {
+        $state.Source = 'librehardwaremonitor'
+        $state.GpuPrefix = Select-PCDoctorGpuPrefix $first
+        $Log.Add('Sensors: LibreHardwareMonitor')
+        return $state
+    }
+    $tools = $null
+    $canFetch = $false
+    if (-not $NoDriver) {
+        $tools = Get-PCDoctorTemperatureTools -CollectorDir $CollectorDir
+        $canFetch = (-not $tools) -and (-not $NoDownload) -and
+            (Test-Path -LiteralPath (Join-Path $CollectorDir 'temperature-tools.json')) -and
+            (Test-Path -LiteralPath (Join-Path $CollectorDir 'Get-TemperatureTools.ps1'))
+    }
+    if ($tools -and $tools.Problem) { $Log.Add('WARNING: ' + $tools.Problem); $tools = $null; $canFetch = $false }
+    if ($NoDriver) { $state.Reason = 'the temperature driver was switched off' }
+    elseif (-not ($tools -or $canFetch)) { $state.Reason = 'the temperature driver files are not in this folder' }
+    elseif ($OnArm) { $state.Reason = 'the temperature driver is for x64 PCs; this PC has an ARM processor' }
+    elseif (-not $Elevated) { $state.Reason = 'reading it needs administrator rights' }
+    if (($tools -or $canFetch) -and $Elevated -and -not $OnArm) {
+        $already = Test-PCDoctorPawnIOInstalled
+        $driver = [ordered]@{
+            name = 'PawnIO'; version = $(if ($tools) { $tools.Version }); already_installed = $already
+            asked = $false; installed_by_collector = $false; removed = $null; package = $null
+            installer_path = $null; files_fetched = $false; install_started = $false; secure_folder = $null
+        }
+        $state.Driver = $driver
+        $use = $already
+        if (-not $already) {
+            if ($InstallDriver) { $use = $true }
+            elseif ($Ask) {
+                $driver.asked = $true
+                $use = [bool](& $Ask 'install')
+                if (-not $use) { $state.Reason = 'the temperature driver was not allowed' }
+            } else { $state.Reason = 'the temperature driver is only installed when you allow it' }
+        }
+        if ($use -and $already -and -not $tools) {
+            if ($InstallDriver) { $use = $true }
+            elseif ($Ask) {
+                $driver.asked = $true
+                $use = [bool](& $Ask 'download')
+                if (-not $use) { $state.Reason = 'the reader files were not downloaded' }
+            } else { $use = $false; $state.Reason = 'the reader files are not in this folder' }
+        }
+        if ($use -and -not $tools) {
+            $Log.Add('Fetching the temperature driver files (every file is checked) ...')
+            try { & (Join-Path $CollectorDir 'Get-TemperatureTools.ps1') *>&1 | ForEach-Object { $Log.Add("Get-TemperatureTools: $_") } } catch { $Log.Add("Get-TemperatureTools: $($_.Exception.Message)") }
+            $tools = Get-PCDoctorTemperatureTools -CollectorDir $CollectorDir
+            if ($tools -and $tools.Problem) { $Log.Add('WARNING: ' + $tools.Problem); $tools = $null }
+            if ($tools) { $driver.version = $tools.Version; $driver.files_fetched = $true }
+            else { $state.Reason = 'the temperature driver files could not be fetched'; $use = $false }
+        }
+        if ($use) {
+            try {
+                $state.Secure = Copy-PCDoctorTemperatureTools -Tools $tools
+                $driver.secure_folder = $state.Secure.Folder
+                $driver.installer_path = $state.Secure.Installer
+            } catch {
+                $state.Reason = "the temperature files did not pass their checks ($($_.Exception.Message))"
+                $use = $false
+            }
+        }
+        if ($use -and -not $already) {
+            # The guard first: closing the window during the install or
+            # later must not leave the driver behind.
+            $state.Guard = Start-PCDoctorDriverGuard -Installer $state.Secure.Installer -DriverFolder $state.Secure.Folder
+            if (-not $state.Guard) { $Log.Add('WARNING: the guard that removes the driver if this window is closed could not be started. Stop the monitor with Q or Ctrl+C, not by closing the window.') }
+            $Log.Add("Installing the temperature driver (PawnIO $($tools.Version)) ...")
+            $driver.install_started = $true
+            $package = Install-PCDoctorPawnIO -Installer $state.Secure.Installer
+            if ($package) { $driver.installed_by_collector = $true; $driver.package = $package }
+            else { $state.Reason = 'the temperature driver (PawnIO) could not be installed'; $use = $false }
+        }
+        if ($use) {
+            $state.Reader = Start-PCDoctorLhmReader -LibraryDir $state.Secure.LibraryDir -Folder $state.Secure.Folder
+            $wait = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($state.Reader -and -not $first -and $wait.Elapsed.TotalSeconds -lt 45) {
+                Start-Sleep -Milliseconds 500
+                $first = Get-PCDoctorLhmReaderSensors -Reader $state.Reader
+                if (-not $first -and $state.Reader.Process.HasExited) { break }
+            }
+            if ($first) {
+                $state.Source = 'librehardwaremonitorlib'
+                $state.GpuPrefix = Select-PCDoctorGpuPrefix $first
+                $Log.Add('Sensors: LibreHardwareMonitorLib through PawnIO')
+            } else {
+                $state.Reason = 'the temperature reader gave no sensors ({0})' -f (Get-PCDoctorLhmReaderProblem -Reader $state.Reader)
+                $null = Close-PCDoctorSensorSource -State $state
+            }
+        } elseif ($state.Secure -and -not $driver.install_started) {
+            Remove-Item -LiteralPath $state.Secure.Folder -Recurse -Force -ErrorAction SilentlyContinue
+            $driver.secure_folder = $null
+        }
+    }
+    if ($state.Source -ne 'librehardwaremonitorlib') {
+        $state.NvidiaSmi = Find-PCDoctorNvidiaSmi -Elevated:$Elevated
+        $state.Source = $(if ($state.NvidiaSmi) { 'windows+nvidia-smi' } else { 'windows' })
+        if (-not $state.Reason) { $state.Reason = 'no temperature source answered' }
+        $Log.Add("WARNING: There is no CPU temperature: $($state.Reason). LibreHardwareMonitor with Options > Remote Web Server > Run also works.")
+    }
+    return $state
+}
+
+function Read-PCDoctorSensorSample {
+    # One reading: @{ Sample = <the sensors.csv columns>; Sensors = <every
+    # sensor, for the live sensor list, or $null with Windows' counters> }.
+    # Columns LibreHardwareMonitor leaves empty are filled from Windows' CPU
+    # counter, as in a capture. A temperature reader that ended (it stops
+    # after 3 hours) is started again, at most once a minute.
+    param($State)
+    $sensors = $null
+    if ($State.Source -eq 'librehardwaremonitor') {
+        $sensors = Get-PCDoctorLhmHardwareSensors -Url $State.LhmUrl
+    } elseif ($State.Source -eq 'librehardwaremonitorlib') {
+        $sensors = Get-PCDoctorLhmReaderSensors -Reader $State.Reader
+        if (-not $sensors -and $State.Reader -and $State.Reader.Process.HasExited -and $State.Secure -and
+            ($null -eq $State.ReaderRestarted -or ((Get-Date) - $State.ReaderRestarted).TotalSeconds -gt 60)) {
+            $State.ReaderRestarted = Get-Date
+            Stop-PCDoctorLhmReader -Reader $State.Reader
+            $State.Reader = Start-PCDoctorLhmReader -LibraryDir $State.Secure.LibraryDir -Folder $State.Secure.Folder
+            $State.Log.Add('The temperature reader had ended and was started again.')
+        }
+    } else {
+        return @{ Sample = (Get-PCDoctorWindowsSample -NvidiaSmi $State.NvidiaSmi); Sensors = $null }
+    }
+    $sample = ConvertTo-PCDoctorSample -Sensors $sensors -GpuPrefix $State.GpuPrefix
+    if (Test-PCDoctorSampleNeeds -Sample $sample -Columns (Get-PCDoctorWindowsCpuColumns)) {
+        $sample = (Merge-PCDoctorSample -Sample $sample -Fallback (Get-PCDoctorWindowsCpuReading)).Sample
+    }
+    return @{ Sample = $sample; Sensors = $sensors }
+}
+
+function Close-PCDoctorSensorSource {
+    # Ends the temperature reader and removes the driver if the monitor
+    # installed it, then deletes the secure folder. Safe to call twice.
+    # Returns $false only when the driver could not be removed completely.
+    param($State)
+    if (-not $State) { return $true }
+    if ($State.Reader) { Stop-PCDoctorLhmReader -Reader $State.Reader; $State.Reader = $null }
+    $clean = $true
+    $driver = $State.Driver
+    if ($driver -and ($driver.installed_by_collector -or $driver.install_started) -and -not $driver.already_installed -and $null -eq $driver.removed) {
+        $State.Log.Add('Removing the temperature driver (PawnIO) ...')
+        $left = Uninstall-PCDoctorPawnIO -Installer $driver.installer_path -Inf $driver.package
+        $driver.removed = [bool]$left.clean
+        $clean = [bool]$left.clean
+        if ($left.clean) { $State.Log.Add('The temperature driver is removed: nothing of it is left on this PC.') }
+        else { $State.Log.Add('WARNING: The temperature driver (PawnIO) could not be removed completely. PC Doctor tries again on its next run as administrator; or remove it in Settings > Apps > Installed apps > PawnIO.') }
+    }
+    if ($driver -and $driver.secure_folder) {
+        Remove-Item -LiteralPath $driver.secure_folder -Recurse -Force -ErrorAction SilentlyContinue
+        $driver.secure_folder = $null
+    }
+    return $clean
+}
+
+function New-PCDoctorLiveClient {
+    # Sends live lines to a PC Doctor server in the background, so the
+    # monitor never waits on the network: Send-PCDoctorLiveBatch queues
+    # lines and starts a POST when none is running. $null for an address
+    # Test-PCDoctorLiveUrl refuses.
+    param([string]$Url)
+    if (-not (Test-PCDoctorLiveUrl -Url $Url)) { return $null }
+    Enable-PCDoctorModernTls
+    Add-Type -AssemblyName System.Net.Http
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $false
+    # This PC and the local network: never through a proxy.
+    if ($Url -cmatch '^http://') { $handler.UseProxy = $false }
+    $client = New-Object System.Net.Http.HttpClient($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(10)
+    return [pscustomobject]@{
+        Url = $Url; Client = $client; Queue = (New-Object System.Collections.Generic.List[string])
+        Task = $null; InFlight = 0; Sent = 0; Problem = $null; Gone = $false
+    }
+}
+
+function Send-PCDoctorLiveBatch {
+    # Queues $Lines (at most 600 wait; the oldest go first) and, when no
+    # request is running, sends what waits (at most about 400 KB, under the
+    # server's 512 KB). Reads the answer of the last request: a 404 means
+    # the session has ended or expired (Gone).
+    param($Live, [string[]]$Lines = @())
+    if (-not $Live) { return }
+    foreach ($line in @($Lines)) { if ($line) { $Live.Queue.Add($line) } }
+    while ($Live.Queue.Count -gt 600) { $Live.Queue.RemoveAt(0) }
+    if ($Live.Task) {
+        if (-not $Live.Task.IsCompleted) { return }
+        $task = $Live.Task
+        $Live.Task = $null
+        if ($task.Status -eq 'RanToCompletion') {
+            $code = [int]$task.Result.StatusCode
+            if ($code -eq 404) { $Live.Gone = $true; $Live.Problem = 'the live session has ended or expired' }
+            elseif ($task.Result.IsSuccessStatusCode) { $Live.Sent += $Live.InFlight; $Live.Problem = $null }
+            else { $Live.Problem = "the dashboard answered $code" }
+            $task.Result.Dispose()
+        } else {
+            $message = 'it could not be reached'
+            try { if ($task.Exception) { $message = $task.Exception.GetBaseException().Message } } catch { }
+            $Live.Problem = ConvertTo-PCDoctorPrintable -Text $message -MaxLength 200
+        }
+    }
+    if ($Live.Gone -or $Live.Queue.Count -eq 0) { return }
+    $body = New-Object System.Text.StringBuilder
+    $taken = 0
+    foreach ($line in $Live.Queue) {
+        if ($taken -gt 0 -and ($body.Length + $line.Length) -gt 400000) { break }
+        [void]$body.Append($line).Append("`n")
+        $taken++
+    }
+    $Live.Queue.RemoveRange(0, $taken)
+    $content = New-Object System.Net.Http.StringContent($body.ToString(), (New-Object System.Text.UTF8Encoding($false)), 'application/x-ndjson')
+    $Live.InFlight = $taken
+    try { $Live.Task = $Live.Client.PostAsync($Live.Url, $content) } catch { $Live.Problem = 'it could not be reached' }
+}
+
+function Close-PCDoctorLiveClient {
+    # Waits up to 3 s for the last request, sends {"type":"end"} (waiting up
+    # to 3 s more), and lets the connection go.
+    param($Live)
+    if (-not $Live) { return }
+    try {
+        if ($Live.Task) { $null = $Live.Task.Wait(3000) }
+        Send-PCDoctorLiveBatch -Live $Live -Lines @('{"type":"end"}')
+        if ($Live.Task) { $null = $Live.Task.Wait(3000) }
+    } catch { }
+    try { $Live.Client.Dispose() } catch { }
 }
 
 function Get-PCDoctorProcessUsage {
