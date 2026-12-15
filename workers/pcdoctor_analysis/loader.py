@@ -87,6 +87,29 @@ def parse_time(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+IDLE_NOTE = "Collector: The PC looked idle when the capture started"
+# Enough of the game's frames that the performance checks did run on them
+# (Thresholds.min_frames_for_stats is 300).
+_FRAMES_FOR_A_REAL_CAPTURE = 300
+
+
+def _reword_idle_note(notes: list[str], frames: FrameData) -> None:
+    """The collector warns when the PC looked idle at the start, saying the
+    performance checks have nothing to judge. When the game's frames were
+    captured after all, that is no longer true (review 2026-12-15: the note
+    sat on a page that judged 47,286 frames), so say what happened instead."""
+    if len(frames.frame_times_ms) < _FRAMES_FOR_A_REAL_CAPTURE:
+        return
+    for i, note in enumerate(notes):
+        if note.startswith(IDLE_NOTE):
+            name = frames.application.strip() or "the game"
+            notes[i] = (
+                "Collector: the game was not drawing yet when the capture started, so the "
+                f"first seconds may be from before it was played. Frames from {name} were "
+                "captured after that, and the performance checks ran on them."
+            )
+
+
 def _finite_float(text: str) -> float | None:
     value = float(text)
     return value if math.isfinite(value) else None
@@ -204,6 +227,7 @@ def load_run_dir(path: str | Path) -> RunData:
                 run.frames = None
             else:
                 notes.extend(run.frames.notes)
+                _reword_idle_note(notes, run.frames)
         except PresentMonError as error:
             notes.append(f"Frame times: {error}")
 

@@ -500,13 +500,23 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
         ]
     if any(g.where == "unknown" for g in gaps):
         checks.append(_FREEZE_CHECKS[0])
+    if apart is not None and not _stutters(stats, t):
+        # The hitches are the reason, not the 1% low (which can look fine):
+        # the title says so (review 2026-12-15: the page called the quoted
+        # 1% low OK while the title gave it as the problem).
+        when = _join([_clock(s) for s in apart[:3]]) + (" and later" if len(apart) > 3 else "")
+        title = f"Stutter: {len(apart)} hitches of {t.hitch_ms:.0f} ms or more, at {when}"
+    else:
+        title = (
+            f"Stutter: 1% low is {stats.fps_1pct_low:.0f} FPS against "
+            f"{stats.avg_fps:.0f} FPS average"
+        )
     return [
         Finding(
             code="performance.stutter",
             category="performance",
             severity=Severity.WARNING,
-            title=f"Stutter: 1% low is {stats.fps_1pct_low:.0f} FPS against "
-            f"{stats.avg_fps:.0f} FPS average",
+            title=title,
             summary=" ".join(parts),
             next_checks=checks,
             evidence={

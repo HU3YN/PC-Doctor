@@ -95,7 +95,7 @@ export function StartHere({ findings }: { findings: Finding[] }) {
       <p className="muted small">
         {SEVERITY_MEANING[first.severity]}{" "}
         {others > 0
-          ? `${others} more ${others === 1 ? "finding is" : "findings are"} listed below; deal with this one first, as some of them may be caused by it.`
+          ? `${others} more ${others === 1 ? "finding is" : "findings are"} listed below; deal with this one first, as ${others === 1 ? "the other one" : "some of them"} may be caused by it.`
           : "The details are below."}
       </p>
     </section>

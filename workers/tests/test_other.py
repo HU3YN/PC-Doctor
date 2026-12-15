@@ -241,3 +241,25 @@ def test_hostile_json_is_skipped_not_fatal(tmp_path):
     result = analyze_run_dir(tmp_path)
     assert any("manifest.json could not be read" in note for note in result.notes)
     assert any("specs.json could not be read" in note for note in result.notes)
+
+
+def test_the_idle_note_is_reworded_when_the_game_was_captured_after_all(tmp_path):
+    # Review 2026-12-15: "the performance checks have nothing to judge" sat
+    # on a page that judged the game's frames.
+    import json as _json
+
+    sample = synth.build("healthy")
+    sample.write(tmp_path)
+    manifest = _json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    manifest["warnings"] = [
+        "The PC looked idle when the capture started (GPU 8%, CPU 9%; no game was drawing "
+        "and the loads were low). Without a game or stress test running, the performance "
+        "checks have nothing to judge."
+    ]
+    (tmp_path / "manifest.json").write_text(_json.dumps(manifest), encoding="utf-8")
+    notes = analyze_run_dir(tmp_path).notes
+    assert not any("nothing to judge" in n for n in notes)
+    assert any("the performance checks ran on them" in n for n in notes)
+    # Without frames the collector's note stays as it was.
+    (tmp_path / "presentmon.csv").unlink()
+    assert any("nothing to judge" in n for n in analyze_run_dir(tmp_path).notes)

@@ -735,7 +735,11 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             "still at risk."
         )
         checks = list(_USB_DISK_CHECKS)
+        names = sorted({str(removable[n][1]).strip() for n in numbers if removable[n][1]})
+        if len(names) == 1:
+            checks[0] = f"Back up anything important on {names[0]} before testing further."
     else:
+        names = []
         usb_note = ""
         checks = [
             "Back up anything important before testing further.",
@@ -761,7 +765,13 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             code="storage.io_errors",
             category="storage",
             severity=Severity.CRITICAL if serious and not removable_only else Severity.WARNING,
-            title=f"{len(matched)} disk error event(s) in the event log",
+            title=(
+                f"{len(matched)} disk error event(s) on the USB drive {names[0]}"
+                if removable_only and len(names) == 1
+                else f"{len(matched)} disk error event(s) on a USB drive or memory card"
+                if removable_only
+                else f"{len(matched)} disk error event(s) in the event log"
+            ),
             summary=(
                 f"Windows logged storage errors in {_window(run)}: {detail}. "
                 + (
@@ -783,6 +793,7 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "first": first,
                 "last": last,
                 "disk_numbers": numbers,
+                "removable_only": removable_only,
                 "minutes_before_a_blue_screen": gap,
             },
             error_codes=codes,

@@ -132,6 +132,27 @@ def test_a_usb_drive_is_named_as_one_with_gentler_advice(tmp_path):
     assert not any("SATA cable" in c for c in finding.next_checks)
     card = run_with(tmp_path / "b", [DISK_RETRY], [with_bus("Card", 3, "sd")])
     assert "a memory card" in card["storage.io_errors"].summary
+    # Review 2026-12-15: name the drive in the title and the first step, and
+    # list it after what was measured (the evidence flag sets the order).
+    assert finding.title == "1 disk error event on the USB drive Backup Drive"
+    assert finding.next_checks[0] == (
+        "Back up anything important on Backup Drive before testing further."
+    )
+    assert finding.evidence["removable_only"] is True
+
+
+def test_errors_only_on_a_usb_drive_come_after_the_performance_findings():
+    from pcdoctor_analysis.model import Finding, Severity
+    from pcdoctor_analysis.rules import _order
+
+    def made(code, category, **evidence):
+        return Finding(code, category, Severity.WARNING, "t", "s", evidence=evidence)
+
+    usb = made("storage.io_errors", "storage", removable_only=True)
+    internal = made("storage.io_errors", "storage", removable_only=False)
+    stutter = made("performance.stutter", "performance")
+    assert sorted([usb, stutter], key=_order) == [stutter, usb]
+    assert sorted([stutter, internal], key=_order) == [internal, stutter]
 
 
 def test_internal_drives_keep_the_old_wording(tmp_path):
