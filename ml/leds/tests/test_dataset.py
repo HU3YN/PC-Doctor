@@ -13,6 +13,7 @@ from dataset import (
     class_counts,
     is_synthetic,
     list_samples,
+    load_image,
     split_by_board,
 )
 
@@ -100,3 +101,20 @@ def test_photos_load_as_fixed_size_tensors(tmp_path):
     assert float(image.min()) >= 0.0 and float(image.max()) <= 1.0
     assert label == CLASSES.index("boot")  # folders sort: boot, cpu, dram, none, vga
     assert not is_synthetic(tmp_path)
+
+
+def test_a_phone_photo_saved_sideways_is_turned_upright(tmp_path):
+    # Left half bright, saved turned 90 degrees with EXIF Orientation 6
+    # ("turn 90 clockwise to view"), as phones do: once turned upright, the
+    # bright half is the top.
+    from PIL import Image
+
+    stored = Image.new("RGB", (40, 40), (0, 0, 0))
+    stored.paste((255, 255, 255), (0, 0, 20, 40))  # left half white as stored
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    path = tmp_path / "sideways.jpg"
+    stored.save(path, exif=exif.tobytes(), quality=95)
+    image = load_image(path, size=40)
+    top, bottom = image[:, :20].mean(), image[:, 20:].mean()
+    assert top > 0.8 and bottom < 0.2

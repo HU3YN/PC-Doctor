@@ -20,7 +20,7 @@ intake keeps working as it does today.
 
 | File | What it does |
 |---|---|
-| `dataset.py` | Finds photos in `data/<board_id>/<class>/`, splits **by board**, loads them as tensors |
+| `dataset.py` | Finds photos in `data/<board_id>/<class>/`, splits **by board**, loads them as tensors (turned upright by their EXIF orientation first) |
 | `synth.py` | Draws fake LED photos - for testing the plumbing only |
 | `model.py` | `LedNet`, a small CNN trained from scratch (about 17 thousand weights, no pretrained weights) |
 | `train.py` | Seeded training; writes `out/leds.pt` and `out/model_card.json` |
@@ -92,8 +92,12 @@ ruff check ml/leds && ruff format --check ml/leds
 0.8, stored in the model card) it answers `not sure` and reports the best
 guess separately. `evaluate.py` counts a wrong answer and a "not sure"
 separately: "not sure" sends the user to the manual checklist, a wrong answer
-sends them to the wrong part. The threshold should be tuned on real
-held-out boards - higher means fewer wrong answers and more "not sure".
+sends them to the wrong part. The threshold should be tuned on real boards
+kept apart for it, neither training nor test boards (`evaluate.py --data
+tuning-boards/ --threshold 0.9`, which refuses training boards), and the
+chosen value then scored once on the test boards. Choosing it by trying
+values on the test boards would make their score too kind. Higher means
+fewer wrong answers and more "not sure".
 
 ## Plumbing check (synthetic - not a result)
 

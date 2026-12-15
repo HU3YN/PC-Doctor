@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 from torch.utils.data import Dataset
 
 # Order matters: the model's outputs follow it. "none" = no debug LED lit.
@@ -112,9 +112,15 @@ def class_counts(samples: list[Sample]) -> dict[str, int]:
 
 
 def load_image(path: Path, size: int = IMAGE_SIZE) -> torch.Tensor:
-    """RGB image -> float tensor (3, size, size) in [0, 1]."""
+    """RGB image -> float tensor (3, size, size) in [0, 1].
+
+    Phones often save a photo sideways and record the turn in its EXIF
+    Orientation tag; viewers apply it, PIL does not. Which LED is lit is read
+    partly by its place in the row, so the photo is turned upright first, as
+    the person saw it.
+    """
     with Image.open(path) as img:
-        img = img.convert("RGB").resize((size, size), Image.BILINEAR)
+        img = ImageOps.exif_transpose(img).convert("RGB").resize((size, size), Image.BILINEAR)
         array = np.asarray(img, dtype=np.float32) / 255.0
     return torch.from_numpy(array).permute(2, 0, 1).contiguous()
 
