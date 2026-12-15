@@ -63,8 +63,11 @@ export function UploadZone() {
       setOver(true);
     };
     const onDragLeave = (event: DragEvent) => {
-      // Leaving the window (not just moving between elements).
-      if (event.relatedTarget === null) setOver(false);
+      // Leaving the window, not just moving between elements: Safari gives
+      // no relatedTarget for those either, so check the pointer left the page.
+      const outside =
+        event.clientX <= 0 || event.clientY <= 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight;
+      if (event.relatedTarget === null && outside) setOver(false);
     };
     const onDrop = (event: DragEvent) => {
       if (!carriesFiles(event) || event.defaultPrevented) return;

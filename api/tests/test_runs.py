@@ -385,3 +385,40 @@ def test_reanalyze_all_works_in_batches(client, upload, monkeypatch):
         "remaining": 1,
     }
     assert client.post("/api/runs/reanalysis").json()["remaining"] == 0
+
+
+def test_reanalyze_counts_every_missing_upload_and_skips_failures(client, upload, monkeypatch):
+    from pcdoctor_api.routers import runs as runs_router
+
+    monkeypatch.setattr(runs_router, "REANALYZE_BATCH", 1)
+    broken, good, later, gone = (
+        upload(name)["run"]["id"] for name in ("healthy", "bad_ram", "cpu_overheat", "failing_disk")
+    )
+    _make_outdated(broken, good, later, gone)
+    (get_settings().runs_dir / f"{broken}.zip").write_bytes(b"not a zip")
+    (get_settings().runs_dir / f"{gone}.zip").unlink()
+    # The unreadable run is tried first but does not use up the batch, and the
+    # missing one after the batch is full is still counted.
+    assert client.post("/api/runs/reanalysis").json() == {
+        "done": 1,
+        "failed": 1,
+        "missing": 1,
+        "remaining": 3,
+    }
+    assert client.get(f"/api/runs/{good}").json()["rules_outdated"] is False
+    assert client.post("/api/runs/reanalysis").json()["done"] == 1
+    assert client.get(f"/api/runs/{later}").json()["rules_outdated"] is False
+
+
+def test_reanalyze_stops_at_the_time_limit(client, upload, monkeypatch):
+    from pcdoctor_api.routers import runs as runs_router
+
+    ids = [upload(name)["run"]["id"] for name in ("healthy", "bad_ram")]
+    _make_outdated(*ids)
+    monkeypatch.setattr(runs_router, "REANALYZE_SECONDS", 0.0)
+    assert client.post("/api/runs/reanalysis").json() == {
+        "done": 0,
+        "failed": 0,
+        "missing": 0,
+        "remaining": 2,
+    }

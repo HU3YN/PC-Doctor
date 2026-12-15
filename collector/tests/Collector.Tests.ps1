@@ -103,7 +103,7 @@ Describe 'Sending the result back and opening it' {
             $Verb -eq 'RunAs' -and $ArgumentList -match '^-Mode Quick -ResultLinkFile "'
         }
         Should -Invoke -ModuleName PCDoctorCollector Start-Process -Times 1 -Exactly -ParameterFilter {
-            $FilePath -eq 'http://pc:8080/r/AbCdEfGhIjKlMnOpQrSt_-12'
+            $FilePath -eq 'http://pc:8080/r/AbCdEfGhIjKlMnOpQrSt_-12?sent=1'
         }
         @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'pcdoctor-link-*.txt').Count | Should -Be 0
     }
@@ -116,6 +116,11 @@ Describe 'Sending the result back and opening it' {
             $Verb -eq 'RunAs' -and $ArgumentList -eq '-Mode Quick -NonInteractive'
         }
         Should -Invoke -ModuleName PCDoctorCollector Write-Host -Times 0 -Exactly
+        foreach ($short in @('-noni', '-Non', '-NONINTER', '-NonInteractive:$true')) {
+            Start-PCDoctorElevated -Self 'C:\PCDoctor.cmd' -Arguments "-Mode Quick $short" | Should -Be 0
+        }
+        Should -Invoke -ModuleName PCDoctorCollector Write-Host -Times 0 -Exactly
+        Should -Invoke -ModuleName PCDoctorCollector Start-Process -Times 0 -Exactly -ParameterFilter { $ArgumentList -match 'ResultLinkFile' }
     }
 
     It 'stops waiting when the administrator window closes, and says no when Windows refuses' {

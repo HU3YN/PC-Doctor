@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import time
 import zipfile
 from pathlib import PurePosixPath
 from typing import Annotated, Any
@@ -382,9 +383,11 @@ def list_runs(
     return RunList(items=[RunSummary.model_validate(r) for r in runs], total=db.scalar(count) or 0)
 
 
-# Runs analysed again per request; a bigger backlog takes a few clicks, and
-# no single request runs for minutes.
+# Runs analysed again per request, and the time one request may spend on
+# them: a bigger backlog takes a few clicks, and no request comes near the
+# 120 s proxy timeout in web/nginx.conf (a 5-minute capture takes about 1 s).
 REANALYZE_BATCH = 100
+REANALYZE_SECONDS = 30.0
 
 
 @router.get("/reanalysis")
@@ -399,20 +402,24 @@ def outdated_runs(db: Db, _: Master) -> dict[str, Any]:
 @router.post("/reanalysis")
 def reanalyze_outdated(db: Db, settings: Config, _: Master) -> dict[str, Any]:
     """Run the current rules again over up to REANALYZE_BATCH outdated runs,
-    oldest first. A run whose upload is gone is counted as missing, one that
-    cannot be read as failed; both are left as they were."""
+    oldest first, for at most REANALYZE_SECONDS. A run whose upload is gone is
+    counted as missing, one that cannot be read as failed; both are left as
+    they were. Neither counts toward the batch, so they cannot block the rest."""
     outdated = db.scalars(
         select(Run).where(Run.rules_version != RULES_VERSION).order_by(Run.created_at)
     ).all()
     done = failed = missing = 0
+    started = time.monotonic()
+    stopped = False
     for run in outdated:
-        # A run whose upload is gone can never be analysed again; skipping it
-        # (not counting it in the batch) keeps it from blocking the others.
         if not (settings.runs_dir / run.file_name).is_file():
-            missing += 1
+            missing += 1  # counted even after the batch is full
             continue
-        if done + failed >= REANALYZE_BATCH:
-            break
+        if stopped:
+            continue
+        if done >= REANALYZE_BATCH or time.monotonic() - started >= REANALYZE_SECONDS:
+            stopped = True
+            continue
         try:
             ingest_service.reanalyze(db, settings, run)
             done += 1

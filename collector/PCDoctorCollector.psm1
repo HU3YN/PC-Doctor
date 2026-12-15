@@ -2504,8 +2504,9 @@ function Start-PCDoctorElevated {
     # administrator. 0 = it ran; 1 = Windows refused or the user said no.
     param([string]$Self, [string]$Arguments, [int]$PollMilliseconds = 500)
     # Started by a program (the PC Doctor window's "Check this PC"), not a
-    # person: nothing to open here, so do not wait.
-    if (([string]$Arguments) -match '(^|\s)-NonInteractive(\s|$)') {
+    # person: nothing to open here, so do not wait. PowerShell also takes the
+    # switch shortened, down to -Non (the other -No... switches differ there).
+    if (([string]$Arguments) -match '(^|\s)-non(i(n(t(e(r(a(c(t(i(v(e)?)?)?)?)?)?)?)?)?)?)?(:\$true)?(\s|$)') {
         try {
             Start-Process -FilePath $Self -Verb RunAs -ArgumentList $Arguments -ErrorAction Stop
             return 0
@@ -2523,7 +2524,9 @@ function Start-PCDoctorElevated {
         while ($true) {
             $link = Read-PCDoctorHandedLink -Path $file
             if ($link) {
-                Start-Process $link
+                # ?sent=1 tells the page this browser's PC sent the check, so a
+                # later check can be compared with it (only a private link takes it).
+                Start-Process $(if ($link -cmatch '/r/') { $link + '?sent=1' } else { $link })
                 Write-Host "Opened the diagnosis: $link"
                 break
             }

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
 import { CaseCard, Chips, ErrorNotice, Gone, Icon, Loading, RunSkeleton, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
@@ -13,7 +13,7 @@ import { Swap } from "../components/Motion";
 import { deleteLater } from "../components/Undo";
 import { StartHere } from "../components/StartHere";
 import { stepsPerFinding, type StepsToShow } from "../steps";
-import { earlierCheck, forgetChecks, myChecks } from "../myChecks";
+import { earlierCheck, forgetChecks, myChecks, rememberCheck } from "../myChecks";
 import { samePc } from "../compare";
 import { termsIn } from "../glossary";
 import { UploadZone } from "../components/UploadZone";
@@ -561,6 +561,18 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   });
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState("");
+
+  // The collector (or the PC Doctor window) that uploaded this check opens
+  // it once with ?sent=1: remember it like an upload from the drop box, then
+  // take the marker out of the address so a copied link never carries it.
+  const location = useLocation();
+  const sent = shared && new URLSearchParams(location.search).get("sent") === "1";
+  const loaded = run.data;
+  useEffect(() => {
+    if (!sent || !loaded) return;
+    rememberCheck({ key, at: loaded.captured_at ?? loaded.created_at });
+    navigate(location.pathname, { replace: true });
+  }, [sent, loaded, key, navigate, location.pathname]);
 
   const refresh = (data: RunDetail) => {
     client.setQueryData(["run", id], data);

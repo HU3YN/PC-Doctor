@@ -816,7 +816,8 @@ if ($UploadUrl -and $zipPath) {
                 # Never start a browser from an administrator process: copy the link instead.
                 Write-Host '  Open it in your browser (it is not opened from here, because this window runs as administrator).'
             } elseif ([Environment]::UserInteractive -and -not $NonInteractive) {
-                Start-Process $link
+                # ?sent=1: the page remembers this check for a later before and after.
+                Start-Process ($link + '?sent=1')
             }
         } else {
             Write-Host "  Uploaded. Diagnosis: $link" -ForegroundColor Green

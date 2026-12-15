@@ -47,7 +47,7 @@ function GettingStarted() {
 }
 
 /** Runs analysed with older rules than the server's: one click runs the
- *  current rules over them (100 per click, see REANALYZE_BATCH). */
+ *  current rules over them (up to 100 or 30 seconds per click, see REANALYZE_BATCH). */
 function OutdatedRuns() {
   const client = useQueryClient();
   const outdated = useQuery({ queryKey: ["outdated-runs"], queryFn: api.outdatedRuns });

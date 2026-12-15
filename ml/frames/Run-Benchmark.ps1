@@ -97,6 +97,13 @@ try {
 
     Step "Installing PyTorch from $TorchIndex (the first time downloads a lot; later runs are quick)"
     Invoke-Checked 'pip upgrade' $py @('-m', 'pip', 'install', '--quiet', '--upgrade', 'pip')
+    # pip sees a CUDA build (2.x+cu128) as newer than the CPU one (2.x+cpu),
+    # so -CpuOnly after a CUDA run would keep the CUDA build: remove it first.
+    $installed = [string](& $py -c "import importlib.metadata as m, importlib.util as u; print(m.version('torch') if u.find_spec('torch') else '')")
+    if ($CpuOnly -and $installed.Trim() -and -not $installed.Trim().EndsWith('+cpu')) {
+        Write-Host "Removing PyTorch $($installed.Trim()) to install the CPU build"
+        Invoke-Checked 'Removing the CUDA PyTorch' $py @('-m', 'pip', 'uninstall', '--yes', '--quiet', 'torch')
+    }
     Invoke-Checked 'Installing PyTorch' $py @('-m', 'pip', 'install', '--upgrade', 'torch', '--index-url', $TorchIndex)
 
     Step 'Installing ONNX Runtime and the analysis package'

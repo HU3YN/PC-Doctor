@@ -24,3 +24,11 @@ back" feature (2026-12-14), and one new reading.
   ending in a line break no longer passes), and send-to.txt is checked
   case-sensitively, so a look-alike letter such as the Kelvin sign is not
   read as a "k".
+- The diagnosis link the collector opens in the browser ends in `?sent=1`.
+  The page then remembers that check (only the private link's key and a
+  date, in that browser), so the next check from the same PC offers "Before
+  and after", as an upload from the web page's drop box already did. The
+  page removes the marker from the address at once; the printed link has
+  none.
+- A program that starts PCDoctor.cmd with -NonInteractive shortened (down to
+  -Non, as PowerShell allows) no longer gets a first window that waits.

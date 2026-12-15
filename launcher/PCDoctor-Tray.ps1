@@ -386,7 +386,7 @@ function Watch-Check {
         if ($answer -and $answer.run.id) {
             $script:lastCheck = "$(([string]$answer.run.verdict).ToUpperInvariant()): $($answer.run.headline)"
             Write-LauncherLog "check uploaded: $($answer.run.id)"
-            if ($answer.share_key) { Start-Process "$script:url/r/$($answer.share_key)" } else { Start-Process "$script:url/runs/$($answer.run.id)" }
+            if ($answer.share_key) { Start-Process "$script:url/r/$($answer.share_key)?sent=1" } else { Start-Process "$script:url/runs/$($answer.run.id)" }
         } else {
             $why = if ($task.Status -eq 'RanToCompletion') { "the server answered $([int]$task.Result.StatusCode)" } else { "$($task.Exception.InnerException.Message)" }
             Write-LauncherLog "check upload failed: $why"
