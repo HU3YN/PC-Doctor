@@ -333,6 +333,7 @@ function SessionResults({ benchmarks }: { benchmarks: LiveBenchmark[] }) {
               <th className="num">Average FPS</th>
               <th className="num">1% low FPS</th>
               <th className="num">Score</th>
+              <th className="num">Errors</th>
               <th>Finished</th>
             </tr>
           </thead>
@@ -346,6 +347,10 @@ function SessionResults({ benchmarks }: { benchmarks: LiveBenchmark[] }) {
                 <td className="num">{formatNumber(item.avg_fps)}</td>
                 <td className="num">{formatNumber(item.low_1pct_fps)}</td>
                 <td className="num">{formatNumber(item.score)}</td>
+                <td className="num">
+                  {formatNumber(item.errors)}
+                  {item.errors ? " (unstable)" : ""}
+                </td>
                 <td>{item.completed ? "Yes" : "Stopped early"}</td>
               </tr>
             ))}

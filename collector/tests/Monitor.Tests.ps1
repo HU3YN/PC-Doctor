@@ -169,6 +169,18 @@ Describe 'The load test result' {
         $result.stopped_early | Should -BeTrue
     }
 
+    It 'is sent to the Monitor page as one benchmark line' {
+        $result = ConvertTo-PCDoctorStressResult -Kind 'cpu' -RequestedSeconds 300 -Seconds 300 -Units @(3000) -Errors @(2) -FirstErrorSeconds 5 -StoppedEarly $false
+        $parsed = (ConvertTo-PCDoctorLiveBenchmarkLine -Result $result -StartSeconds 12 -EndSeconds 312.4) | ConvertFrom-Json
+        $parsed.type | Should -Be 'benchmark'
+        $parsed.name | Should -Be 'cpu'
+        $parsed.version | Should -Be 1
+        $parsed.score | Should -Be 10
+        $parsed.errors | Should -Be 2
+        $parsed.t_end | Should -Be 312.4
+        $parsed.completed | Should -BeTrue
+    }
+
     It 'takes the peak of one column, skipping empty readings' {
         $samples = @(@{ cpu_power_w = 80 }, @{ cpu_power_w = $null }, @{ cpu_power_w = 121.5 }, @{ gpu_power_w = 300 })
         Get-PCDoctorSamplePeak -Samples $samples -Column 'cpu_power_w' | Should -Be 121.5

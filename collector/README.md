@@ -268,8 +268,10 @@ the live page, and records the CPU and GPU power peaks. When the test ends
 score (work units per second, in all and per thread) and the error count in
 `manifest.json` (`stress_test`, see docs/run-format.md). The PC Doctor window
 uploads it and opens the diagnosis: the heat and throttling checks judge the
-readings, and `cpu.stress_errors` the errors. The score is only comparable
-between runs of the same collector version.
+readings, and `cpu.stress_errors` the errors. The score and the error count
+also appear on the dashboard's Monitor page, under the session's load test
+results. The score is only comparable between runs of the same collector
+version.
 
 ```powershell
 .\Watch-PCDoctor.ps1                                         # readings in this window only

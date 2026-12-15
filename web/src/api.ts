@@ -490,6 +490,8 @@ export interface LiveBenchmark {
   avg_fps?: number;
   low_1pct_fps?: number;
   score?: number;
+  /** Calculation errors in the monitor's CPU load test (any is a fault). */
+  errors?: number;
   completed: boolean;
   renderer?: string;
   t_start?: number;

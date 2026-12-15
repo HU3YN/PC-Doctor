@@ -36,12 +36,12 @@ const VIEW = {
   benchmarks: [],
 };
 
-function show() {
+function show(view: object = VIEW) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      const body = url.includes("/api/meta") ? { limits: { cpu_temp_warn_c: 90, cpu_temp_crit_c: 100 } } : VIEW;
+      const body = url.includes("/api/meta") ? { limits: { cpu_temp_warn_c: 90, cpu_temp_crit_c: 100 } } : view;
       return new Response(JSON.stringify(body), { status: 200 });
     }),
   );
@@ -70,6 +70,16 @@ describe("LivePage", () => {
     expect(tile("GPU temperature")).toHaveClass("critical"); // the fallback limit, 95
     expect(within(tile("GPU fan")).getByText("Not read on this PC")).toBeInTheDocument();
     expect(within(tile("CPU + GPU power")).getByText("320")).toBeInTheDocument();
+  });
+
+  it("lists the monitor's CPU load test with its errors", async () => {
+    show({
+      ...VIEW,
+      benchmarks: [{ name: "cpu", version: 1, seconds: 300, score: 812, errors: 3, completed: true }],
+    });
+    const row = (await screen.findByText("CPU load test")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("3 (unstable)")).toBeInTheDocument();
+    expect(within(row).getByText("812")).toBeInTheDocument();
   });
 
   it("lists every sensor and filters them", async () => {

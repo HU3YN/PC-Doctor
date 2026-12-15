@@ -152,7 +152,13 @@ def parse_benchmark(item: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(version, bool) or not isinstance(version, int) or not 0 < version < 1000:
         return None
     result: dict[str, Any] = {"name": name, "version": version, "seconds": seconds}
-    for key, high in (("avg_fps", 100_000), ("low_1pct_fps", 100_000), ("score", 1e9)):
+    # errors: calculation errors in the CPU load test (collector/Watch-PCDoctor.ps1).
+    for key, high in (
+        ("avg_fps", 100_000),
+        ("low_1pct_fps", 100_000),
+        ("score", 1e9),
+        ("errors", 1e12),
+    ):
         number = _finite(item.get(key), 0, high)
         if number is not None:
             result[key] = number

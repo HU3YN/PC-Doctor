@@ -276,6 +276,21 @@ def test_the_master_keeps_a_load_test_result_with_the_session(client, guest):
     assert [r["name"] for r in results] == ["gpu_webgl", "cpu"]
     assert results[0]["score"] == 873 and results[0]["renderer"] == "Some GPU"
     assert "avg_fps" not in results[1]  # NaN is not a number
+    # The monitor's CPU load test: its score and calculation errors.
+    cpu = {
+        "type": "benchmark",
+        "name": "cpu",
+        "version": 1,
+        "seconds": 300.0,
+        "score": 812.5,
+        "errors": 3,
+        "t_start": 12,
+        "t_end": 312,
+        "completed": True,
+    }
+    guest.post(session["samples_path"], content=json.dumps(cpu).encode())
+    last = client.get(f"/api/live/{session['id']}").json()["benchmarks"][-1]
+    assert last["errors"] == 3 and last["score"] == 812.5 and last["completed"] is True
     for _ in range(live.MAX_BENCHMARKS + 5):
         client.post(path, json=GPU_RESULT)
     assert len(client.get(f"/api/live/{session['id']}").json()["benchmarks"]) == live.MAX_BENCHMARKS

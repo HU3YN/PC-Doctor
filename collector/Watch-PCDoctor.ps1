@@ -272,6 +272,8 @@ function Save-StressRun {
         -Units $Status.Units -Errors $Status.Errors -FirstErrorSeconds $Status.FirstErrorSeconds -StoppedEarly $Test.StoppedEarly `
         -PeakCpuPowerW (Get-PCDoctorSamplePeak -Samples $samples -Column 'cpu_power_w') `
         -PeakGpuPowerW (Get-PCDoctorSamplePeak -Samples $samples -Column 'gpu_power_w')
+    # The Monitor page lists the result with the session's other load tests.
+    if ($live) { Send-PCDoctorLiveBatch -Live $live -Lines @(ConvertTo-PCDoctorLiveBenchmarkLine -Result $result -StartSeconds $Test.StartElapsed -EndSeconds $EndElapsed) }
     $runWarnings = New-Object System.Collections.Generic.List[string]
     foreach ($warning in $warnings) { $runWarnings.Add($warning) }
     if ($Test.StoppedEarly) { $runWarnings.Add(('The load test was stopped after {0:0} of {1} seconds.' -f $Status.Seconds, $LoadSeconds)) }

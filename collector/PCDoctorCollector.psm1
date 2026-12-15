@@ -3155,6 +3155,29 @@ function ConvertTo-PCDoctorStressResult {
     }
 }
 
+function ConvertTo-PCDoctorLiveBenchmarkLine {
+    # The finished load test as one live "benchmark" line, which the
+    # Monitor page lists under "Load test results in this session":
+    # {"type":"benchmark","name":"cpu","version":1,"seconds":..,"score":..,
+    # "errors":..,"t_start":..,"t_end":..,"completed":true}. The score is
+    # work units per second; t_start and t_end are on the live readings'
+    # clock. $Result is ConvertTo-PCDoctorStressResult's output.
+    param($Result, [double]$StartSeconds, [double]$EndSeconds)
+    if (-not $Result) { return $null }
+    $line = [ordered]@{
+        type      = 'benchmark'
+        name      = 'cpu'
+        version   = 1
+        seconds   = ConvertTo-PCDoctorLiveNumber $Result.seconds 1
+        score     = ConvertTo-PCDoctorLiveNumber $Result.units_per_second 1
+        errors    = [long]$Result.errors
+        t_start   = ConvertTo-PCDoctorLiveNumber ([math]::Max(0.0, $StartSeconds))
+        t_end     = ConvertTo-PCDoctorLiveNumber ([math]::Max(0.0, $EndSeconds))
+        completed = (-not $Result.stopped_early)
+    }
+    return (ConvertTo-Json -InputObject $line -Compress)
+}
+
 function Format-PCDoctorMonitorLine {
     # One console line with the main readings, e.g.
     # "CPU 71.5 C 98% 4650 MHz 120 W | GPU 62 C 35% 180 W | RAM 41%".
