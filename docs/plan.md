@@ -51,6 +51,25 @@ session', starting at Step 0."
   (`GET`/`POST /api/runs/reanalysis`, up to 100 runs or 30 s per click,
   missing and unreadable uploads skipped); rules 2026.12.13
   (`os.restart_pending`, 39 fault types).
+- **Done 2026-12-15, third part (shop bench tools, owner's request "make it
+  useful at work"):** in the PC Doctor window, all merged with Windows CI green:
+  **Monitor this PC** (Watch-PCDoctor.ps1 streams sensors every second to a live
+  session, created through the launcher-only route `POST /api/live/launcher`
+  with a per-start key; the Monitor page shows tiles, history and an "All
+  sensors" table with min/max/average like a hardware monitor, plus "Copy as
+  text"); **CPU load test** and **Power test** (every thread, each result
+  checked for calculation errors; the run is uploaded and diagnosed, rule
+  `cpu.stress_errors`); a **graphics load test** in the browser (an original
+  WebGL2 scene, FPS and a score; only run on a software renderer so far);
+  **Memory test** (patterns over most of the free RAM from Windows, rule
+  `memory.test_errors`; or Windows Memory Diagnostic at the next restart);
+  **Save event logs** (.evtx kept on the PC, never uploaded) and the opt-in
+  `-AllEvents` event list with an "Event log" section on the run page. Rules
+  2026.12.17, 41 fault types. Round 3 of reviews also merged: CI hardening,
+  portable dashboard fixes, sign-in fixes, ML fixes, plain wording, docs audit.
+  Next for the owner: tag collector 1.0.9 (all of the above is in it); try
+  Monitor this PC, the CPU and graphics load tests and the memory test on the
+  9800X3D + RTX 5080 and send the result links.
 - **Done 2026-12-15, second part (seven review agents, then fixer agents):**
   every part was reviewed and about 50 findings fixed, each with tests, all
   merged with CI green. API: 4 MB body limit before sign-in (`bodylimit.py`,
