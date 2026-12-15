@@ -12,8 +12,9 @@ name: release dashboard
 #   gh attestation verify PCDoctor-dashboard-windows.zip --repo HU3YN/PC-Doctor
 #
 # "Run workflow" (manual) only builds and checks the zip and keeps it as an
-# artifact: it is neither attested nor published. Every action is pinned to a
-# commit, as in release-collector.yml.
+# artifact: it is neither attested nor published, even when it is pointed at a
+# tag (the attest and publish steps check the event as well as the ref). Every
+# action is pinned to a commit, as in release-collector.yml.
 
 on:
   push:
@@ -25,6 +26,7 @@ permissions: {}
 jobs:
   release:
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: write      # create the release
       id-token: write      # a short-lived Sigstore certificate for the attestation
@@ -62,13 +64,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Attest where it came from (this repository, this workflow, this commit)
-        if: startsWith(github.ref, 'refs/tags/dashboard-v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/dashboard-v')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/PCDoctor-dashboard-windows.zip
 
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/dashboard-v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/dashboard-v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,7 +110,7 @@ jobs:
             --verify-tag --title "Dashboard $($env:TAG)" --notes-file notes.md
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !startsWith(github.ref, 'refs/tags/dashboard-v') }}
+        if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/dashboard-v')) }}
         with:
           name: PCDoctor-dashboard-windows
           path: |
