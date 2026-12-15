@@ -418,7 +418,7 @@ jobs:
           curl -fsS -c cookies.txt -X POST http://localhost:8080/api/auth/setup -H 'Content-Type: application/json' \
             -d "{\"username\": \"ci\", \"password\": \"a long ci password\", \"setup_code\": \"$CODE\"}"
           curl -fsS -b cookies.txt -X POST http://localhost:8080/api/demo
-          test "$(curl -fsS -b cookies.txt http://localhost:8080/api/runs | python3 -c 'import json,sys; print(json.load(sys.stdin)["total"])')" = "8"
+          test "$(curl -fsS -b cookies.txt http://localhost:8080/api/runs | python3 -c 'import json,sys; print(json.load(sys.stdin)["total"])')" = "9"
           curl -fsS -b cookies.txt -X POST http://localhost:8080/api/worklog -H 'Content-Type: application/json' \
             -d '{"title": "Compose smoke test", "error_codes": ["0x124"]}' | grep -q '"id"'
           curl -fsS -b cookies.txt -X POST http://localhost:8080/api/worklog/similar -H 'Content-Type: application/json' \
