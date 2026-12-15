@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
 
-from ..loader import RunData
+from ..loader import RunData, parse_time
 from ..model import Finding, Severity, Thresholds
 from ..stopcodes import STOP_CODES, format_code, parse_code
 from . import rule
@@ -651,6 +651,24 @@ def _which_disks(run: RunData, events: list[dict[str, Any]]) -> tuple[str, list[
     return " " + ". ".join(parts) + ".", numbers
 
 
+def _during_capture(run: RunData, events: list[dict[str, Any]]) -> bool:
+    """Any of the events falls between the capture's start and finish."""
+    start = run.captured_at
+    end = parse_time(run.manifest.get("finished_at"))
+    if start is None or end is None or run.manifest.get("mode") == "quick":
+        return False
+    return any(start <= when <= end for e in events if (when := _when(e)) is not None)
+
+
+def _age_days(run: RunData, events: list[dict[str, Any]]) -> int | None:
+    """Whole days from the newest event to the start of the run."""
+    start = run.captured_at
+    stamps = [w for e in events if (w := _when(e)) is not None]
+    if start is None or not stamps:
+        return None
+    return max(0, (start - max(stamps)).days)
+
+
 def _absent_disks(run: RunData, numbers: list[int]) -> bool:
     """Every disk the errors name is missing from the disks this run lists
     (and the run does list disk numbers)."""
@@ -728,6 +746,20 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
     # for the PC than an internal drive, so a critical finding drops to a warning
     # (a warning stays one - the errors are still real).
     removable_only = bool(numbers) and all(n in removable for n in numbers)
+    absent_only = not removable_only and _absent_disks(run, numbers)
+    in_capture = _during_capture(run, matched)
+    age = _age_days(run, matched)
+    if in_capture:
+        when_note = (
+            " At least one was logged during this capture, so the game may have frozen "
+            "while the drive was not answering."
+        )
+    elif age is not None and age >= 1:
+        when_note = f" The newest of them is {age} day(s) old."
+    elif age is not None:
+        when_note = " The newest of them was logged less than a day before this run started."
+    else:
+        when_note = ""
     if removable_only:
         usb_note = (
             " Errors on a USB drive usually come from the cable, the port or hub, the drive "
@@ -758,7 +790,7 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             )
         if any(n in removable for n in numbers):
             checks[1:1] = _USB_DISK_CHECKS[1:]
-        elif _absent_disks(run, numbers):
+        elif absent_only:
             # No drive here to check, re-cable or update: say what it means.
             checks = list(_ABSENT_DISK_CHECKS)
     return [
@@ -780,9 +812,9 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
                     "at risk now."
                     if serious
                     else "Resets and retries mean a drive stopped answering for a moment - a "
-                    "failing drive, a bad cable or port, or a power problem. They also cause "
-                    "long freezes in games."
+                    "failing drive, a bad cable or port, or a power problem."
                 )
+                + when_note
                 + which
                 + usb_note
                 + incident
@@ -795,6 +827,11 @@ def storage_io_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "last": last,
                 "disk_numbers": numbers,
                 "removable_only": removable_only,
+                # Every disk named is missing from the list now (usually an
+                # unplugged USB drive): listed after what was measured.
+                "absent_only": absent_only,
+                "during_capture": in_capture,
+                "newest_age_days": age,
                 "minutes_before_a_blue_screen": gap,
             },
             error_codes=codes,

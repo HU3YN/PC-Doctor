@@ -19,7 +19,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | `power.unexpected_shutdown` | Power / PSU | The PC lost power or froze and was forced off, without a blue screen. | the Windows event log |
 | `stability.bluescreen` | Windows / software | Windows crashed with a stop code (blue screen); links a disk error just before it, and for 0x9F on a USB drive hints at the drive failing to power down. | the Windows event log |
 | `gpu.driver_timeout` | Graphics card | The graphics driver stopped responding and Windows restarted it. | the Windows event log |
-| `storage.io_errors` | Storage (SSD / HDD) | Windows logged bad blocks, drive resets, I/O retries or file-system corruption; names the drive, and for a USB drive or card says so and softens the advice. | the Windows event log |
+| `storage.io_errors` | Storage (SSD / HDD) | Windows logged bad blocks, drive resets, I/O retries or file-system corruption; names the drive, for a USB drive or card says so and softens the advice, and says how old the errors are unless one was logged during the capture. | the Windows event log |
 | `memory.diagnostic_failed` | Memory (RAM) | Windows Memory Diagnostic found bad memory. | a Windows Memory Diagnostic result in the event log |
 | `cpu.firmware_speed_limit` | Processor | The firmware is holding the processor below full speed. | the Windows event log |
 | `cpu.raptor_lake_bios` | Motherboard / BIOS | An Intel 13th or 14th Gen desktop CPU runs on a BIOS older than Intel's stability fix. | CPU name and BIOS date from the collector |
@@ -134,7 +134,12 @@ dashboard against the owner's uploaded runs.
   (a GPU-limited game is normal).
 
 Within a severity, causes are listed before symptoms: an overheating CPU is
-the headline, the stutter it causes comes after it.
+the headline, the stutter it causes comes after it. Disk errors only on a USB
+drive or memory card, or only on a drive that is not connected now, come
+after what the capture measured: they do not explain how the PC itself runs.
+The disk error finding says a game may have frozen only when an error was
+logged during the capture; otherwise it says how many days old the newest
+error is.
 
 ## Thresholds
 

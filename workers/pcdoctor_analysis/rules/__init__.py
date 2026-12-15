@@ -92,10 +92,15 @@ def _order(finding: Finding) -> tuple[int, int]:
     """
     if finding.category == "performance":
         position = 200
-    elif finding.evidence.get("removable_only") is True:
-        # Errors only on a USB drive or memory card: real, but they do not
-        # explain how the PC itself runs, so they come after what was
-        # measured (review 2026-12-15: a USB drive led a stutter capture).
+    elif (
+        finding.evidence.get("removable_only") is True
+        or finding.evidence.get("absent_only") is True
+    ):
+        # Errors only on a USB drive or memory card, or only on a drive that
+        # is not connected now: real, but they do not explain how the PC
+        # itself runs, so they come after what was measured (review
+        # 2026-12-15: a USB drive led a stutter capture; in run 12, 5-day-old
+        # errors from an unplugged drive led the stutter finding).
         position = 250
     elif finding.code in _SETUP_CODES:
         position = 100

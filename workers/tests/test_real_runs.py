@@ -155,6 +155,38 @@ def test_errors_only_on_a_usb_drive_come_after_the_performance_findings():
     assert sorted([stutter, internal], key=_order) == [internal, stutter]
 
 
+def test_errors_only_on_a_drive_not_connected_now_come_after_the_performance_findings():
+    # Run 12 (2026-12-13): 5-day-old errors from a USB drive that was not
+    # plugged in led the report, above the stutter that was measured.
+    from pcdoctor_analysis.model import Finding, Severity
+    from pcdoctor_analysis.rules import _order
+
+    def made(code, category, **evidence):
+        return Finding(code, category, Severity.WARNING, "t", "s", evidence=evidence)
+
+    absent = made("storage.io_errors", "storage", removable_only=False, absent_only=True)
+    stutter = made("performance.stutter", "performance")
+    assert sorted([absent, stutter], key=_order) == [stutter, absent]
+
+
+def test_old_disk_errors_say_how_old_not_that_games_freeze(tmp_path):
+    # Shaped like run 12: Disk 3 is not listed, the errors are 6 days older
+    # than the capture (the sample run starts 2026-11-01 18:00).
+    three = [disk("Drive A", 0), disk("Drive B", 1), disk("Drive C", 2)]
+    old = {**DISK_RETRY, "time": "2026-10-26T06:18:24Z"}
+    finding = run_with(tmp_path / "a", [old], three)["storage.io_errors"]
+    assert finding.evidence["absent_only"] is True
+    assert finding.evidence["during_capture"] is False
+    assert "6 days old" in finding.summary
+    assert "freez" not in finding.summary
+    # The same error during the capture may explain a freeze in the game.
+    now = {**DISK_RETRY, "time": "2026-11-01T18:00:30Z"}
+    during = run_with(tmp_path / "b", [now], [*three, disk("Drive D", 3)])["storage.io_errors"]
+    assert during.evidence["during_capture"] is True
+    assert during.evidence["absent_only"] is False
+    assert "game may have frozen" in during.summary
+
+
 def test_internal_drives_keep_the_old_wording(tmp_path):
     for bus in ("SATA", "NVMe", "RAID", ""):
         finding = run_with(tmp_path / (bus or "none"), [DISK_RETRY], [with_bus("Drive D", 3, bus)])[
