@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,18 +32,29 @@ func testServer(t *testing.T, change func(*Config)) (*Server, *redis.Client, str
 	return NewServer(config, &redisQueue{client: client}), client, config.SpoolDir
 }
 
-func post(t *testing.T, s *Server, field string, data []byte, label string) *httptest.ResponseRecorder {
-	t.Helper()
+func formBody(field string, data []byte, label string) ([]byte, string) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	part, _ := form.CreateFormFile(field, "../../evil name.zip")
 	part.Write(data)
 	form.WriteField("label", label)
 	form.Close()
-	request := httptest.NewRequest(http.MethodPost, "/upload", &body)
-	request.Header.Set("Content-Type", form.FormDataContentType())
+	return body.Bytes(), form.FormDataContentType()
+}
+
+func post(t *testing.T, s *Server, field string, data []byte, label string) *httptest.ResponseRecorder {
+	t.Helper()
+	return postWith(t, s.Handler(), httptest.NewRequest(http.MethodPost, "/upload", nil), field, data, label)
+}
+
+func postWith(t *testing.T, handler http.Handler, request *http.Request, field string, data []byte, label string) *httptest.ResponseRecorder {
+	t.Helper()
+	body, contentType := formBody(field, data, label)
+	request.Body = io.NopCloser(bytes.NewReader(body))
+	request.ContentLength = int64(len(body))
+	request.Header.Set("Content-Type", contentType)
 	recorder := httptest.NewRecorder()
-	s.Handler().ServeHTTP(recorder, request)
+	handler.ServeHTTP(recorder, request)
 	return recorder
 }
 
@@ -142,7 +155,17 @@ func TestHealthAndMetrics(t *testing.T) {
 			t.Errorf("metrics lack %q", want)
 		}
 	}
+	if !strings.Contains(metrics.Body.String(), "pcdoctor_redis_up 1") {
+		t.Error("metrics lack pcdoctor_redis_up 1")
+	}
 	client.Close() // Redis gone: say so instead of pretending
+	// No depth at all rather than -1, which kept the backlog alert quiet,
+	// and pcdoctor_redis_up 0 for the alert that says Redis is gone.
+	metrics = httptest.NewRecorder()
+	s.Handler().ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if body := metrics.Body.String(); strings.Contains(body, "pcdoctor_queue_depth ") || !strings.Contains(body, "pcdoctor_redis_up 0") {
+		t.Errorf("metrics with Redis gone:\n%s", body)
+	}
 	health := httptest.NewRecorder()
 	s.Handler().ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if health.Code != http.StatusServiceUnavailable {
@@ -184,5 +207,127 @@ func TestRateLimitCountsAnIPv6CallerByIts64(t *testing.T) {
 		if got := rateLimitAddress(address); got != expected {
 			t.Errorf("%s: got %s, want %s", address, got, expected)
 		}
+	}
+}
+
+// The server has no WriteTimeout: it ran from the end of the headers, so an
+// upload that took longer to arrive than the timeout was stored and queued
+// and then its reply, with the only copy of the share_key, was dropped (the
+// client saw EOF). Here the reply timeout is short and the body slow.
+func TestSlowUploadStillGetsItsReply(t *testing.T) {
+	defer func(old time.Duration) { responseWriteTimeout = old }(responseWriteTimeout)
+	responseWriteTimeout = 200 * time.Millisecond
+	s, client, _ := testServer(t, nil)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := newHTTPServer("", s.Handler())
+	go server.Serve(listener)
+	t.Cleanup(func() { server.Close() })
+
+	body, contentType := formBody("file", makeZip(t, map[string]string{"manifest.json": "{}"}), "slow")
+	reader, writer := io.Pipe()
+	go func() {
+		writer.Write(body[:len(body)/2])
+		time.Sleep(5 * responseWriteTimeout)
+		writer.Write(body[len(body)/2:])
+		writer.Close()
+	}()
+	request, _ := http.NewRequest(http.MethodPost, "http://"+listener.Addr().String()+"/upload", reader)
+	request.ContentLength = int64(len(body))
+	request.Header.Set("Content-Type", contentType)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal("no reply to a slow upload: ", err)
+	}
+	defer response.Body.Close()
+	var reply map[string]string
+	json.NewDecoder(response.Body).Decode(&reply)
+	if response.StatusCode != http.StatusAccepted || reply["share_key"] == "" {
+		t.Fatalf("status %d, reply %v", response.StatusCode, reply)
+	}
+	if depth, _ := client.LLen(context.Background(), jobsKey).Result(); depth != 1 {
+		t.Fatalf("%d job(s) queued", depth)
+	}
+}
+
+// Uploads in flight are counted before the body is read (each is spooled
+// to /tmp while it arrives); past the cap the answer is 503 with
+// Retry-After, and the refused upload does not use up the hourly limit.
+func TestTooManyUploadsInFlightAreTurnedAway(t *testing.T) {
+	s, _, spool := testServer(t, func(c *Config) { c.MaxInFlight = 2 })
+	s.inFlight <- struct{}{}
+	s.inFlight <- struct{}{}
+	run := makeZip(t, map[string]string{"manifest.json": "{}"})
+	response := post(t, s, "file", run, "")
+	if response.Code != http.StatusServiceUnavailable || response.Header().Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q", response.Code, response.Header().Get("Retry-After"))
+	}
+	if left, _ := os.ReadDir(spool); len(left) != 0 {
+		t.Fatalf("%d file(s) stored for a refused upload", len(left))
+	}
+	<-s.inFlight
+	<-s.inFlight
+	for i := 0; i < 3; i++ { // UploadsPerHour is 3
+		if code := post(t, s, "file", run, "").Code; code != http.StatusAccepted {
+			t.Fatalf("upload %d after the burst answered %d", i+1, code)
+		}
+	}
+	metrics := httptest.NewRecorder()
+	s.Handler().ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(metrics.Body.String(), `pcdoctor_upload_requests_total{outcome="busy"} 1`) {
+		t.Error("the refused upload is not counted as busy")
+	}
+}
+
+// An upload that arrived but finds no free slot in time gets a 503 too,
+// not a reply that never comes.
+func TestWaitingForASlotIsBounded(t *testing.T) {
+	defer func(old time.Duration) { slotWaitTimeout = old }(slotWaitTimeout)
+	slotWaitTimeout = 50 * time.Millisecond
+	s, _, spool := testServer(t, func(c *Config) { c.MaxParallel = 1 })
+	s.slots <- struct{}{}
+	defer func() { <-s.slots }()
+	response := post(t, s, "file", makeZip(t, map[string]string{"manifest.json": "{}"}), "")
+	if response.Code != http.StatusServiceUnavailable || response.Header().Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q", response.Code, response.Header().Get("Retry-After"))
+	}
+	if left, _ := os.ReadDir(spool); len(left) != 0 {
+		t.Fatalf("%d file(s) stored", len(left))
+	}
+}
+
+// leavingQueue is the uploader disconnecting while the job is being queued.
+type leavingQueue struct {
+	Queue
+	leave context.CancelFunc
+}
+
+func (q leavingQueue) Enqueue(ctx context.Context, job Job) error {
+	q.leave()
+	return q.Queue.Enqueue(ctx, job)
+}
+
+// A disconnect while the job is queued must not fail it: with the request's
+// own context Redis could run the transaction and the handler still saw an
+// error and deleted the file of a queued job.
+func TestAnUploaderLeavingWhileQueuingDoesNotLoseTheFile(t *testing.T) {
+	mini := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mini.Addr()})
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	config := Config{SpoolDir: t.TempDir(), MaxUploadMB: 1, MaxUnpackedMB: 2, UploadsPerHour: 3}
+	s := NewServer(config, leavingQueue{Queue: &redisQueue{client: client}, leave: leave})
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/upload", nil)
+	postWith(t, s.Handler(), request, "file", makeZip(t, map[string]string{"manifest.json": "{}"}), "")
+	raw, err := client.LPop(context.Background(), jobsKey).Bytes()
+	if err != nil {
+		t.Fatal("the job was not queued: ", err)
+	}
+	var job Job
+	json.Unmarshal(raw, &job)
+	if _, err := os.Stat(filepath.Join(config.SpoolDir, job.File)); err != nil {
+		t.Fatal("the queued job's file is gone: ", err)
 	}
 }

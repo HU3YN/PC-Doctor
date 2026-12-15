@@ -31,16 +31,38 @@ type Config struct {
 	MaxUnpackedMB  int64
 	UploadsPerHour int64
 	TrustProxy     bool
-	// How many uploads are checked at once. Each holds its compressed bytes
-	// in memory (up to MaxUploadMB), so this bounds the service's memory.
+	// How many uploads are checked at once (each writes a new zip and uses a
+	// CPU).
 	MaxParallel int64
+	// How many uploads may be in flight at all, counted before the body is
+	// read: each one being received is spooled to /tmp (up to MaxUploadMB),
+	// so this bounds the disk they use. Further uploads get a 503.
+	MaxInFlight int64
 }
 
+// Timeouts inside the upload handler. The http.Server has no WriteTimeout:
+// for HTTP/1.x Go starts it when the headers have been read, so an upload
+// that took longer than that to arrive (or to get a slot) was stored and
+// queued, and then the reply with its share_key was cut off.
+var (
+	// For writing one reply, set just before it is written.
+	responseWriteTimeout = 30 * time.Second
+	// For waiting for a free slot once the upload has arrived.
+	slotWaitTimeout = 2 * time.Minute
+	// For storing the job in Redis, which is not cut short when the caller
+	// leaves: Redis may have run it already.
+	enqueueTimeout = 10 * time.Second
+)
+
+// busyRetryAfter is the Retry-After (seconds) sent with a 503 when full.
+const busyRetryAfter = "30"
+
 type Server struct {
-	config  Config
-	queue   Queue
-	metrics *metrics
-	slots   chan struct{}
+	config   Config
+	queue    Queue
+	metrics  *metrics
+	slots    chan struct{}
+	inFlight chan struct{}
 }
 
 type metrics struct {
@@ -50,12 +72,38 @@ type metrics struct {
 	seconds  prometheus.Histogram
 }
 
-func newMetrics(depth func() float64) *metrics {
+// queueCollector reports the queue depth and whether Redis answers. With
+// Redis unreachable it reports no depth at all (it used to report -1, which
+// kept the backlog alert quiet) and pcdoctor_redis_up 0.
+type queueCollector struct {
+	depth   func(ctx context.Context) (int64, error)
+	depthD  *prometheus.Desc
+	redisUp *prometheus.Desc
+}
+
+func (c *queueCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.depthD
+	ch <- c.redisUp
+}
+
+func (c *queueCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	depth, err := c.depth(ctx)
+	if err != nil {
+		ch <- prometheus.MustNewConstMetric(c.redisUp, prometheus.GaugeValue, 0)
+		return
+	}
+	ch <- prometheus.MustNewConstMetric(c.redisUp, prometheus.GaugeValue, 1)
+	ch <- prometheus.MustNewConstMetric(c.depthD, prometheus.GaugeValue, float64(depth))
+}
+
+func newMetrics(depth func(ctx context.Context) (int64, error)) *metrics {
 	m := &metrics{
 		registry: prometheus.NewRegistry(),
 		uploads: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "pcdoctor_upload_requests_total",
-			Help: "Uploads received, by outcome (accepted, rejected, too_large, rate_limited, error).",
+			Help: "Uploads received, by outcome (accepted, rejected, too_large, rate_limited, busy, error).",
 		}, []string{"outcome"}),
 		bytes: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "pcdoctor_upload_bytes",
@@ -68,11 +116,11 @@ func newMetrics(depth func() float64) *metrics {
 			Buckets: prometheus.DefBuckets,
 		}),
 	}
-	m.registry.MustRegister(m.uploads, m.bytes, m.seconds,
-		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "pcdoctor_queue_depth",
-			Help: "Jobs waiting for a worker.",
-		}, depth))
+	m.registry.MustRegister(m.uploads, m.bytes, m.seconds, &queueCollector{
+		depth:   depth,
+		depthD:  prometheus.NewDesc("pcdoctor_queue_depth", "Jobs waiting for a worker (absent while Redis is unreachable).", nil, nil),
+		redisUp: prometheus.NewDesc("pcdoctor_redis_up", "1 if the upload service could reach Redis at the last scrape, else 0.", nil, nil),
+	})
 	return m
 }
 
@@ -81,16 +129,17 @@ func NewServer(config Config, queue Queue) *Server {
 	if parallel <= 0 {
 		parallel = 2
 	}
-	s := &Server{config: config, queue: queue, slots: make(chan struct{}, parallel)}
-	s.metrics = newMetrics(func() float64 {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		depth, err := queue.Depth(ctx)
-		if err != nil {
-			return -1
-		}
-		return float64(depth)
-	})
+	inFlight := config.MaxInFlight
+	if inFlight <= 0 {
+		inFlight = 8
+	}
+	s := &Server{
+		config:   config,
+		queue:    queue,
+		slots:    make(chan struct{}, parallel),
+		inFlight: make(chan struct{}, inFlight),
+	}
+	s.metrics = newMetrics(queue.Depth)
 	return s
 }
 
@@ -99,11 +148,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /upload", s.upload)
 	mux.HandleFunc("GET /jobs/{id}", s.job)
 	mux.HandleFunc("GET /healthz", s.health)
-	mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.registry, promhttp.HandlerOpts{}))
+	metricsHandler := promhttp.HandlerFor(s.metrics.registry, promhttp.HandlerOpts{})
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		setWriteDeadline(w)
+		metricsHandler.ServeHTTP(w, r)
+	})
 	return mux
 }
 
+// setWriteDeadline bounds the writing of one reply, from now (the server
+// itself has no WriteTimeout; see responseWriteTimeout).
+func setWriteDeadline(w http.ResponseWriter) {
+	// Fails only where the writer cannot do it, such as in tests.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(responseWriteTimeout))
+}
+
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	setWriteDeadline(w)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(body)
@@ -180,6 +241,20 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		s.metrics.seconds.Observe(time.Since(started).Seconds())
 	}()
 
+	// Counted before the body is read: every upload being received is
+	// spooled to /tmp, so without this a burst of uploads filled the disk
+	// before any other limit looked at them.
+	select {
+	case s.inFlight <- struct{}{}:
+		defer func() { <-s.inFlight }()
+	default:
+		outcome = "busy"
+		w.Header().Set("Retry-After", busyRetryAfter)
+		w.Header().Set("Connection", "close") // the body is not read
+		fail(w, http.StatusServiceUnavailable, "Too many uploads at once. Try again shortly.")
+		return
+	}
+
 	allowed, err := s.queue.Allow(r.Context(), "pcdoctor:uploads:"+s.clientKey(r), s.config.UploadsPerHour, time.Hour)
 	if err != nil {
 		fail(w, http.StatusServiceUnavailable, "The queue cannot be reached. Try again shortly.")
@@ -223,11 +298,19 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Wait for a free slot: each upload being checked writes a new zip and
-	// uses CPU, so a burst of large uploads queues here.
+	// uses CPU, so a burst of large uploads queues here, for a while.
+	wait, cancelWait := context.WithTimeout(r.Context(), slotWaitTimeout)
+	defer cancelWait()
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
-	case <-r.Context().Done():
+	case <-wait.Done():
+		if r.Context().Err() != nil {
+			return // the uploader left
+		}
+		outcome = "busy"
+		w.Header().Set("Retry-After", busyRetryAfter)
+		fail(w, http.StatusServiceUnavailable, "Too many uploads at once. Try again shortly.")
 		return
 	}
 	// The name is ours, never the uploader's. The cleaned zip goes straight to
@@ -244,7 +327,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(temp.Name()) // a no-op once renamed
 	hasher := sha256.New()
 	counter := &countingWriter{}
-	// The form file is read where it lies: parts over 32 MB are already on
+	// The form file is read where it lies: parts over 1 MB are already on
 	// disk (in /tmp), smaller ones in memory; it is never copied whole.
 	_, err = CleanRunTo(io.MultiWriter(temp, hasher, counter), file, header.Size, s.config.MaxUnpackedMB*1024*1024)
 	closeErr := temp.Close()
@@ -284,7 +367,11 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		SHA256:    hex.EncodeToString(fileHash[:]),
 		QueuedAt:  time.Now().UTC().Format(time.RFC3339Nano),
 	}
-	if err := s.queue.Enqueue(r.Context(), job); err != nil {
+	// Not cut short if the uploader leaves now: Redis may have run the
+	// transaction already, and deleting the file would fail a queued job.
+	enqueueCtx, cancelEnqueue := context.WithTimeout(context.WithoutCancel(r.Context()), enqueueTimeout)
+	defer cancelEnqueue()
+	if err := s.queue.Enqueue(enqueueCtx, job); err != nil {
 		os.Remove(filepath.Join(s.config.SpoolDir, name)) // no job, so no orphan file
 		fail(w, http.StatusServiceUnavailable, "The queue cannot be reached. Try again shortly.")
 		return

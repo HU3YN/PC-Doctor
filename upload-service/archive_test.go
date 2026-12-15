@@ -116,6 +116,32 @@ func TestBarePresentMonCSV(t *testing.T) {
 
 // go test -fuzz=FuzzCleanRun  (Phase 9: whatever comes in, never panic and
 // never emit a file name outside the known list).
+// The first line and the spaces around a column follow Python's
+// str.splitlines() and str.strip(), as in _looks_like_presentmon_csv: before,
+// "\vframetime" passed here and was refused by the API. The expected values
+// were checked against the Python function.
+func TestPresentMonHeaderIsReadLikeTheAPI(t *testing.T) {
+	for data, want := range map[string]bool{
+		"\vframetime,x\n1,2\n":                      false, // \v ends the first line in Python
+		"\fframetime,x\n":                           false,
+		"frametime\x1c,x\n":                         true, // \x1c ends the line
+		"frametime\x1f,x\n":                         true, // \x1f is a space to str.strip()
+		"\xef\xbb\xbf\x1dframetime\n":               false,
+		"x,\u2028frametime\n":                       false,
+		"x,\u0085frametime\n":                       false,
+		"x,\x85frametime\n":                         false, // not UTF-8: not a line break either
+		"\xa0frametime,x\n":                         false,
+		"a,\rFrameTime\n":                           false,
+		"FRAMET\u0130ME,x\n":                        false, // Go's ToLower made this "frametime"
+		"Application, MsBetweenPresents\r\n1,2\r\n": true,
+		"x,\u00a0FrameTime\u3000,y\n":               true,
+	} {
+		if got := looksLikePresentMonCSV([]byte(data)); got != want {
+			t.Errorf("%q: got %v, want %v", data, got, want)
+		}
+	}
+}
+
 func FuzzCleanRun(f *testing.F) {
 	f.Add(makeZip(f, map[string]string{"manifest.json": "{}", "x/specs.json": "{}"}))
 	f.Add([]byte("Application,MsBetweenPresents\na,1\n"))

@@ -1,0 +1,22 @@
+# Lets an upload take up to 5 minutes to arrive, as the upload service does.
+# Traefik (the ingress that comes with k3s) gives up reading a
+# request after 60 s by default, so a large run on a slow link was cut off
+# at the ingress.
+#
+# This changes k3s's own Traefik, which lives in kube-system, so it is NOT in
+# kustomization.yaml (that puts everything in the pcdoctor namespace). Apply
+# it on its own; k3s then redeploys Traefik with the extra arguments:
+#
+#   sudo k3s kubectl apply -f deploy/k8s/traefik-config.yaml
+#
+# Never applied to a real cluster (see deploy/README.md).
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    additionalArguments:
+      - "--entryPoints.web.transport.respondingTimeouts.readTimeout=300s"
+      - "--entryPoints.websecure.transport.respondingTimeouts.readTimeout=300s"

@@ -7,12 +7,20 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.job }} is not answering Prometheus"
+      # pcdoctor_queue_depth is absent while Redis is unreachable (it used
+      # to read -1, which kept this quiet); RedisDown covers that case.
       - alert: QueueBacklog
         expr: pcdoctor_queue_depth > 20
         for: 5m
         labels: {severity: warning}
         annotations:
           summary: "{{ $value }} uploads have been waiting for a worker for 5 minutes"
+      - alert: RedisDown
+        expr: pcdoctor_redis_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "The upload service cannot reach Redis: uploads are refused and no job reaches the worker"
       - alert: WorkerStalled
         expr: time() - pcdoctor_worker_last_poll_timestamp > 120
         for: 2m

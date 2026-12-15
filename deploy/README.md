@@ -54,8 +54,11 @@ Install [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/). Start the
 stack with the hourly upload limit lifted (for the test only):
 
 ```bash
-PCDOCTOR_UPLOADS_PER_HOUR=1000000 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
+PCDOCTOR_UPLOADS_PER_HOUR=1000000 PCDOCTOR_UPLOAD_IN_FLIGHT=40 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
 ```
+
+(`PCDOCTOR_UPLOAD_IN_FLIGHT`, 8 by default, is how many uploads the service
+receives at once; more get a 503. Keep it at least the number of VUs.)
 
 ```bash
 python deploy/loadtest/make_run.py
@@ -142,8 +145,16 @@ Put your domain and email into `deploy/k8s/ingress.yaml` (two placeholders), the
 
 ```bash
 sudo k3s kubectl apply -k deploy/k8s
+sudo k3s kubectl apply -f deploy/k8s/traefik-config.yaml
 sudo k3s kubectl -n pcdoctor get pods     # wait for all "Running"
 ```
+
+`traefik-config.yaml` gives Traefik, the ingress that comes with k3s, 5
+minutes to read a request instead of its default 60 seconds, so a large run
+on a slow link is not cut off at the ingress (the upload service reads a
+request for up to 5 minutes). It changes k3s's own Traefik in `kube-system`, so it is
+applied on its own. Check that it took:
+`sudo k3s kubectl -n kube-system get deploy traefik -o yaml | grep readTimeout`.
 
 ### Create the master account straight away
 
@@ -167,6 +178,9 @@ then open http://localhost:3000.
 ### Before you rely on it
 
 - Back up: **Work log > Back up (.json)** in the dashboard, and `pg_dump` from the `db` pod.
+- The upload pod's `/tmp` (where uploads are spooled while they arrive) is
+  limited to 2Gi, which fits `PCDOCTOR_UPLOAD_IN_FLIGHT` (8) uploads of 201 MB.
+  Raise both together, or the pod is evicted when `/tmp` fills.
 - PostgreSQL 16 to 19 (December 2026): the `db` pod's `upgrade-from-16`
   container copies an existing PostgreSQL 16 database (the `pgdata` folder
   on the same volume) into PostgreSQL 19 once, and the database reports

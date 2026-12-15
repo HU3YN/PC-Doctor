@@ -192,6 +192,11 @@ spec:
                 secretKeyRef: {name: pcdoctor-secrets, key: redis-password}
             - name: PCDOCTOR_REDIS_URL
               value: redis://:$(REDIS_PASSWORD)@redis:6379/0
+            # Uploads received at once, each spooled to /tmp while it arrives
+            # (up to PCDOCTOR_MAX_UPLOAD_MB + 1 MB): 8 x 201 MB fits the 2Gi
+            # sizeLimit of the tmp volume below. Change both together.
+            - name: PCDOCTOR_UPLOAD_IN_FLIGHT
+              value: "8"
           ports:
             - containerPort: 8090
           readinessProbe:
@@ -211,7 +216,10 @@ spec:
         - name: rundata
           persistentVolumeClaim: {claimName: rundata}
         - name: tmp
-          emptyDir: {}
+          # Bounded so a burst of uploads cannot fill the node's disk: the
+          # service takes at most PCDOCTOR_UPLOAD_IN_FLIGHT (8) uploads of
+          # at most 201 MB at once. Over the limit the kubelet evicts the pod.
+          emptyDir: {sizeLimit: 2Gi}
 ---
 apiVersion: v1
 kind: Service

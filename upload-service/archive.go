@@ -14,6 +14,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // The only files a run may contain. Anything else in the archive is ignored.
@@ -97,20 +98,55 @@ func isZip(data []byte) bool {
 	return len(data) >= 4 && (bytes.Equal(data[:4], []byte("PK\x03\x04")) || bytes.Equal(data[:4], []byte("PK\x05\x06")))
 }
 
+// looksLikePresentMonCSV is _looks_like_presentmon_csv in ingest.py, which
+// decodes the first 4 KB as UTF-8 and takes the first line of splitlines():
+// the line, the spaces around each column and the lower-casing all follow
+// Python's rules, so both services accept exactly the same files.
 func looksLikePresentMonCSV(data []byte) bool {
 	head := data
 	if len(head) > 4096 {
 		head = head[:4096]
 	}
 	head = bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
-	line, _, _ := bytes.Cut(head, []byte("\n"))
-	for _, column := range strings.Split(string(line), ",") {
-		switch strings.ToLower(strings.TrimSpace(column)) {
+	line := string(head)
+	if end := strings.IndexFunc(line, isPythonLineBreak); end >= 0 {
+		line = line[:end]
+	}
+	for _, column := range strings.Split(line, ",") {
+		switch asciiLower(strings.TrimFunc(column, isPythonSpace)) {
 		case "msbetweenpresents", "frametime":
 			return true
 		}
 	}
 	return false
+}
+
+// isPythonLineBreak is true for the characters str.splitlines() breaks at.
+// Go's own line handling stops only at \n.
+func isPythonLineBreak(r rune) bool {
+	switch r {
+	case '\n', '\r', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029:
+		return true
+	}
+	return false
+}
+
+// isPythonSpace is true for what str.strip() removes (str.isspace): Go's
+// unicode.IsSpace plus the separators \x1c to \x1f.
+func isPythonSpace(r rune) bool {
+	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
+}
+
+// asciiLower lower-cases A to Z only. The names compared are plain ASCII,
+// and in Python no other character lowers to one of their letters, while
+// Go's strings.ToLower turns U+0130 into "i" ("FRAMET\u0130ME" would pass).
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // depth is the number of path parts, with either kind of slash.

@@ -32,6 +32,22 @@ func envInt(name string, fallback int64) int64 {
 	return value
 }
 
+// newHTTPServer sets the connection timeouts. There is deliberately no
+// WriteTimeout: for HTTP/1.x it runs from the end of the headers, so it also
+// counted the time to receive the upload and wait for a slot, and an upload
+// that took longer was stored and queued but its reply (with the only copy
+// of the share_key) was cut off. Each reply gets its own write deadline
+// instead (setWriteDeadline), and the handler bounds its own waits.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute, // the request, body included: a large run over a slow link
+		IdleTimeout:       2 * time.Minute,
+	}
+}
+
 func main() {
 	config := Config{
 		Addr:           env("PCDOCTOR_UPLOAD_ADDR", ":8090"),
@@ -41,6 +57,7 @@ func main() {
 		UploadsPerHour: envInt("PCDOCTOR_UPLOADS_PER_HOUR", 30),
 		TrustProxy:     os.Getenv("PCDOCTOR_TRUST_PROXY") == "true",
 		MaxParallel:    envInt("PCDOCTOR_UPLOAD_PARALLEL", 2),
+		MaxInFlight:    envInt("PCDOCTOR_UPLOAD_IN_FLIGHT", 8),
 	}
 	if err := os.MkdirAll(config.SpoolDir, 0o750); err != nil {
 		slog.Error("spool folder", "error", err)
@@ -51,13 +68,7 @@ func main() {
 		slog.Error("PCDOCTOR_REDIS_URL", "error", err)
 		os.Exit(1)
 	}
-	server := &http.Server{
-		Addr:              config.Addr,
-		Handler:           NewServer(config, &redisQueue{client: redis.NewClient(options)}).Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       5 * time.Minute, // a large run over a slow link
-		WriteTimeout:      30 * time.Second,
-	}
+	server := newHTTPServer(config.Addr, NewServer(config, &redisQueue{client: redis.NewClient(options)}).Handler())
 	go func() {
 		slog.Info("upload service listening", "addr", config.Addr)
 		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
