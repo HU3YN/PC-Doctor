@@ -830,11 +830,20 @@ jobs:
             if (-not (& $window).Count) { throw 'the PC Doctor window did not appear' }
             'window shown'
             Add-Type -Namespace Win -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);'
-            [void][Win.User]::PostMessage((& $window)[0].MainWindowHandle, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero)   # WM_SYSCOMMAND SC_CLOSE, the X button
-            # Polled, with the time printed: a fixed 3-second wait failed once on
-            # a busy runner (2026-12-13) with nothing else wrong.
+            # WM_SYSCOMMAND SC_CLOSE, the X button. Polled, with the time
+            # printed, and sent again every 3 s while the window is still
+            # there: a click that arrives while the window is still being
+            # laid out can be lost (failed once 2026-12-13 and once 2026-12-15
+            # on a busy runner, passing on a re-run both times).
             $closed = [Diagnostics.Stopwatch]::StartNew()
-            foreach ($i in 1..30) { if (-not (& $window).Count) { break }; Start-Sleep -Milliseconds 500 }
+            $sent = 0
+            foreach ($i in 1..30) {
+              $open = @(& $window)
+              if (-not $open.Count) { break }
+              if ($i % 6 -eq 1) { [void][Win.User]::PostMessage($open[0].MainWindowHandle, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero); $sent++ }
+              Start-Sleep -Milliseconds 500
+            }
+            "close sent $sent time(s)"
             if ((& $window).Count) { throw 'the X button did not hide the window within 15 seconds' }
             "the window hid $([int]$closed.Elapsed.TotalMilliseconds) ms after the X button"
             if ((Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -ne 'ok') { throw 'closing the window stopped the server' }
