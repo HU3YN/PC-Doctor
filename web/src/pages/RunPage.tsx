@@ -516,8 +516,9 @@ function CheckAgain({ shareKey, run }: { shareKey: string; run: RunDetail }) {
         </div>
       )}
       <p className="muted small prose">
-        Run the same collector again on that PC (PCDoctor.cmd), then drop its new zip here. This browser keeps the
-        links to the checks uploaded from it, so the new result can be compared with this one.
+        Run the same collector again on that PC (PCDoctor.cmd). If you let it send the result, it opens in your
+        browser by itself; if not, drop its new zip here. This browser keeps the links to the checks sent from it, so
+        the new result can be compared with this one.
       </p>
       <UploadZone />
       {kept && (
