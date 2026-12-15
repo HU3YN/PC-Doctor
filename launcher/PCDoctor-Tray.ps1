@@ -71,12 +71,16 @@ function Read-Settings {
     if (Test-Path -LiteralPath $settingsFile) {
         try {
             $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
-            foreach ($name in @('lan', 'port', 'shortcutsMade')) {
-                if ($null -ne $saved.$name) { $defaults[$name] = $saved.$name }
+            # Only a real true lets other PCs in: a hand-edited "false" (a
+            # string) would otherwise count as true and open the server to
+            # the network.
+            foreach ($name in @('lan', 'shortcutsMade')) {
+                if ($saved.$name -is [bool]) { $defaults[$name] = $saved.$name }
             }
+            $port = 0
+            if ([int]::TryParse([string]$saved.port, [ref]$port)) { $defaults.port = $port }
         } catch { }
     }
-    $defaults.port = [int]$defaults.port
     if ($defaults.port -lt 1024 -or $defaults.port -gt 65535) { $defaults.port = 8080 }
     return $defaults
 }
@@ -141,10 +145,13 @@ function Start-Server {
         if (Test-PortFree -Port ($script:settings.port + $try) -Address $bind) { $port = $script:settings.port + $try; break }
     }
     $script:port = $port
-    $script:url = "http://localhost:$port"   # what the browser opens
-    # What the launcher itself asks. Not "localhost": Windows tries ::1 first,
-    # where the server does not listen, and gives up only after ~2 s.
-    $script:direct = "http://127.0.0.1:$port"
+    # What the browser opens and the launcher asks. Not "localhost": Windows
+    # tries ::1 first, where the server does not listen, so another program
+    # (or another account on this PC) listening on [::1] at this port would
+    # get the browser, and the password typed into it, instead of PC Doctor.
+    # The launcher's own requests also waited ~2 s for ::1 to fail.
+    $script:url = "http://127.0.0.1:$port"
+    $script:direct = $script:url
     Set-Content -LiteralPath $urlFile -Value $script:url -Encoding ASCII
 
     if ((Test-Path -LiteralPath $logFile) -and (Get-Item -LiteralPath $logFile).Length -gt 5MB) {
@@ -160,9 +167,12 @@ function Start-Server {
         $env:PATH = "$tesseractDir;$env:PATH"   # photo reading finds tesseract.exe on PATH
     }
     $info = New-Object System.Diagnostics.ProcessStartInfo
-    $info.FileName = $env:ComSpec
+    $info.FileName = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
     # cmd only to send the server's output to the log; /d skips AutoRun.
-    $info.Arguments = '/d /c ""' + $python + '" -m pcdoctor_api --host ' + $bind + ' --port ' + $port + ' >> "' + $logFile + '" 2>&1"'
+    # python -I: PYTHONPATH and PYTHONHOME (set by another Python on this PC)
+    # are ignored, and the working folder below is not searched for modules,
+    # so only the bundle's own packages are imported.
+    $info.Arguments = '/d /c ""' + $python + '" -I -m pcdoctor_api --host ' + $bind + ' --port ' + $port + ' >> "' + $logFile + '" 2>&1"'
     $info.WorkingDirectory = $homeDir   # so a .env in the PC Doctor folder is read
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
@@ -235,13 +245,45 @@ function Get-PublicNetworks {
     } catch { return @() }
 }
 
+function Get-FolderOpenToOthers {
+    # Whether another account on this PC could change the files PC Doctor runs
+    # from. Unzipped into C:\ itself (C:\PCDoctor) or onto a second drive,
+    # the folder inherits "Authenticated Users: Modify", so any other user
+    # could swap the collector that "Check this PC" runs as administrator, or
+    # the Python that holds this user's data. Under the user's own folders
+    # (Documents, Desktop, Downloads) only they, SYSTEM and the
+    # administrators can. Returns the first such folder, or $null. A drive
+    # without permissions (FAT, exFAT: most USB sticks) counts as open.
+    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    # SYSTEM, Administrators, TrustedInstaller, CREATOR OWNER (applies to
+    # whoever made the file, so only to files someone could already create)
+    # and this user.
+    $trusted = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464', 'S-1-3-0', $me)
+    $write = [System.Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    foreach ($folder in @($bundle, (Join-Path $bundle 'python'), (Join-Path $bundle 'app\collector'), $PSScriptRoot)) {
+        if (-not (Test-Path -LiteralPath $folder)) { continue }
+        try {
+            $acl = Get-Acl -LiteralPath $folder
+            if ($trusted -notcontains $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { return $folder }
+            foreach ($rule in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+                if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+                if (($rule.FileSystemRights -band $write) -eq 0) { continue }
+                if ($trusted -notcontains $rule.IdentityReference.Value) { return $folder }
+            }
+        } catch {
+            return $folder
+        }
+    }
+    return $null
+}
+
 # ---------------------------------------------------------------- shortcuts
 
 function Set-Shortcut([string]$Path, [string]$Arguments) {
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($Path)
     $link.TargetPath = $pythonw
-    $link.Arguments = $Arguments
+    $link.Arguments = "-I $Arguments"   # isolated, as in PC Doctor.cmd
     $link.WorkingDirectory = $bundle
     $link.IconLocation = "$iconFile,0"
     $link.Description = 'PC Doctor dashboard'
@@ -318,7 +360,9 @@ function Switch-Startup {
 }
 
 function Copy-LanAddress {
-    $addresses = Get-LanAddresses
+    # @(): with one address the function's array unrolls to a string, and
+    # $addresses[0] was its first letter ("h"), which went to the clipboard.
+    $addresses = @(Get-LanAddresses)
     if (-not $addresses) {
         [System.Windows.Forms.MessageBox]::Show('No network address was found. Is this PC connected to a network?', 'PC Doctor') | Out-Null
         return
@@ -375,6 +419,15 @@ function Start-Check([string]$Mode) {
         $arguments = '-Mode Capture -Seconds 300 -StartDelay 15 -NonInteractive'
         if ($temps -eq [System.Windows.Forms.DialogResult]::Yes) { $arguments += ' -InstallTemperatureDriver' } else { $arguments += ' -NoTemperatureDriver' }
         $limit = 25
+    }
+    # The collector asks for administrator rights; it must not run as
+    # administrator from files another account could have changed.
+    if ($script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1') {
+        Write-LauncherLog "check refused: other accounts can change $script:openFolder"
+        [System.Windows.Forms.MessageBox]::Show(
+            "Other accounts on this PC can change the files in`n$script:openFolder`n`nso PC Doctor will not run its check as administrator from there.`n`nQuit PC Doctor, move the whole PCDoctor folder into your own folders (for example Documents), start it from there and check again. Your data stays where it is.",
+            'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
     }
     $before = @()
     if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
@@ -522,6 +575,7 @@ function Update-Menu {
         }
         $script:ui.open.Enabled = $running
         $checking = [bool]$script:checkRun
+        # Left on even when the folder is open to others: a click says why.
         $script:ui.quick.Enabled = $running -and -not $checking
         $script:ui.capture.Enabled = $running -and -not $checking
         $script:ui.checkNote.Text = if ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
@@ -667,6 +721,12 @@ function New-Window {
     $ui.checkRow.Controls.Add($ui.quick)
     $ui.checkRow.Controls.Add($ui.capture)
     $ui.checkNote = New-Text 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' 9 $true
+    $ui.folderWarn = New-Text '' 9 $false
+    $ui.folderWarn.ForeColor = New-Colour 255 196 92
+    $ui.folderWarn.Visible = [bool]$script:openFolder
+    if ($script:openFolder) {
+        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC and Game capture will not run."
+    }
     $ui.restart = New-Button 'Start it again' $false
     $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
     $ui.lan = New-Check 'Let other PCs and phones on this network in'
@@ -704,7 +764,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.checkNote, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.checkNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -806,7 +866,12 @@ function Watch-Server {
 
 # ---------------------------------------------------------------- check (CI)
 
+$script:openFolder = $null
+try { $script:openFolder = Get-FolderOpenToOthers } catch { }
+if ($script:openFolder) { Write-LauncherLog "folder: other accounts on this PC can change $script:openFolder" }
+
 if ($Check) {
+    Write-Host "folder open to other accounts: $(if ($script:openFolder) { $script:openFolder } else { 'no' })"
     $failures = New-Object System.Collections.Generic.List[string]
     Write-LauncherLog 'check: starting the server'
     Start-Server
@@ -843,7 +908,7 @@ if ($Check) {
         Update-Menu
         if ($script:items.Count -lt 6) { $failures.Add('the tray menu was not built') }
         if (-not $script:window -or $script:ui.Count -lt 7) { $failures.Add('the PC Doctor window was not built') }
-        if (-not $script:ui.open.Enabled -or $script:ui.status.Text -notmatch '^Running at http://localhost:\d+$') { $failures.Add("the window says '$($script:ui.status.Text)'") }
+        if (-not $script:ui.open.Enabled -or $script:ui.status.Text -notmatch '^Running at http://127\.0\.0\.1:\d+$') { $failures.Add("the window says '$($script:ui.status.Text)'") }
         Write-Host "window: $($script:ui.status.Text); LAN addresses: $((Get-LanAddresses) -join ', '); public networks: $((Get-PublicNetworks) -join ', ')"
         # The "let other PCs in" lines, without saving the setting.
         $script:settings.lan = $true
@@ -875,7 +940,7 @@ if ($Check) {
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null
         Update-Shortcuts $linkRoot
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $linkRoot 'Desktop.lnk'))
-        if ($link.TargetPath -ne $pythonw -or -not $link.Arguments.Contains('start.pyw')) { $failures.Add("the desktop shortcut points at '$($link.TargetPath) $($link.Arguments)'") }
+        if ($link.TargetPath -ne $pythonw -or -not $link.Arguments.StartsWith('-I ') -or -not $link.Arguments.Contains('start.pyw')) { $failures.Add("the desktop shortcut points at '$($link.TargetPath) $($link.Arguments)'") }
         $script:timer.Dispose()
         $script:icon.Dispose()
         $script:quitting = $true

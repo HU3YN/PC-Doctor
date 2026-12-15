@@ -8,7 +8,8 @@
     Runs on Windows (GitHub Actions or your own PC) with Node.js 20+ for the
     dashboard build and 7-Zip for unpacking Tesseract. Every third-party file
     is downloaded from its publisher and checked against the SHA-256 pinned in
-    portable.json (Python, Tesseract) or temperature-tools.json and
+    portable.json (Python, Tesseract), api\requirements.lock (every Python
+    package, as in the Docker image) or temperature-tools.json and
     Get-Tools.ps1 (the collector's tools).
 
     The zip holds one folder, PCDoctor:
@@ -98,21 +99,33 @@ $unpacked = Join-Path $work 'python-package'
 [System.IO.Compression.ZipFile]::ExtractToDirectory($nupkg, $unpacked)
 Move-Item -LiteralPath (Join-Path $unpacked 'tools') -Destination (Join-Path $bundle 'python')
 $python = Join-Path $bundle 'python\python.exe'
-& $python --version
+# -I (isolated) on every run of it: PYTHONPATH, PYTHONHOME and the current
+# folder are ignored, so nothing outside the bundle is imported (the
+# launcher starts it the same way).
+& $python -I --version
 Invoke-Checked 'Python'
 
 # 2. The PC Doctor server and the analysis into that Python (not editable: the
-#    bundle must not point back at this checkout).
+#    bundle must not point back at this checkout). Every dependency at the
+#    exact version and SHA-256 in api\requirements.lock, wheels only, as the
+#    Docker image does; then this repository's two packages, built with the
+#    locked setuptools and nothing else downloaded. The lock has the photo,
+#    AI helper and queue extras, so ANTHROPIC_API_KEY in .env works here too.
 Write-Step 'PC Doctor server packages'
-& $python -m ensurepip --default-pip
+& $python -I -m ensurepip --default-pip
 Invoke-Checked 'ensurepip'
-& $python -m pip install --disable-pip-version-check --no-warn-script-location --no-cache-dir `
-    (Join-Path $repo 'workers') ((Join-Path $repo 'api') + '[photo]')
-Invoke-Checked 'pip install'
+& $python -I -m pip install --disable-pip-version-check --no-warn-script-location --no-cache-dir `
+    --require-hashes --only-binary ':all:' -r (Join-Path $repo 'api\requirements.lock')
+Invoke-Checked 'pip install (locked dependencies)'
+& $python -I -m pip install --disable-pip-version-check --no-warn-script-location --no-cache-dir `
+    --no-deps --no-build-isolation (Join-Path $repo 'workers') (Join-Path $repo 'api')
+Invoke-Checked 'pip install (PC Doctor)'
+& $python -I -m pip check --disable-pip-version-check
+Invoke-Checked 'pip check'
 # No quotes inside: Windows PowerShell strips them from native arguments.
 # Importing main builds the app, so give it a throwaway data folder.
 $env:PCDOCTOR_DATA_DIR = Join-Path $work 'import-check'
-& $python -c 'import pcdoctor_api.main, pcdoctor_analysis, pytesseract, PIL'
+& $python -I -c 'import pcdoctor_api.main, pcdoctor_analysis, pytesseract, PIL, anthropic'
 Invoke-Checked 'Importing the server'
 Remove-Item Env:\PCDOCTOR_DATA_DIR
 
@@ -129,13 +142,13 @@ Copy-Item -LiteralPath (Join-Path $web 'dist') -Destination (Join-Path $bundle '
 # 4. The collector, with PresentMon and the temperature tools (pinned).
 Write-Step 'Collector and its tools'
 $collector = Join-Path $repo 'collector'
-& $python (Join-Path $repo 'api\pcdoctor_api\services\collector_build.py') fetch-tools $collector
+& $python -I (Join-Path $repo 'api\pcdoctor_api\services\collector_build.py') fetch-tools $collector
 Invoke-Checked 'Fetching the collector tools'
 $collectorOut = Join-Path $bundle 'app\collector'
 Copy-Item -LiteralPath $collector -Destination $collectorOut -Recurse
 Remove-Item -LiteralPath (Join-Path $collectorOut 'tests') -Recurse -Force -ErrorAction SilentlyContinue
 # The same check the release workflow makes: the download must carry the tools.
-& $python (Join-Path $repo 'api\pcdoctor_api\services\collector_build.py') --require-presentmon `
+& $python -I (Join-Path $repo 'api\pcdoctor_api\services\collector_build.py') --require-presentmon `
     --require-temperature-tools $collectorOut (Join-Path $work 'collector-check.zip')
 Invoke-Checked 'Checking the collector'
 

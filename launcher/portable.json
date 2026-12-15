@@ -1,5 +1,5 @@
 {
-  "_comment": "Third-party files packed into the portable dashboard (Build-Portable.ps1). Each is downloaded from its publisher and must match the SHA-256 here, or the build stops.",
+  "_comment": "Third-party files packed into the portable dashboard (Build-Portable.ps1). Each is downloaded from its publisher and must match the SHA-256 here, or the build stops. Python packages are pinned by hash in api/requirements.lock instead.",
   "python": {
     "version": "3.13.17",
     "url": "https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg",

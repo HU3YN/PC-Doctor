@@ -102,7 +102,8 @@ works unchanged.
 
 1. Download `PCDoctor-dashboard-windows.zip` from the newest
    [dashboard release](https://github.com/HU3YN/PC-Doctor/releases) and unzip it
-   somewhere it can stay.
+   somewhere it can stay, inside your own folders (for example Documents), not
+   straight into `C:\` or onto a USB stick where other accounts could change it.
 2. Double-click **`PC Doctor.cmd`**. Your browser opens PC Doctor; the first
    time, choose a name and a password. That is all the setup there is.
 
@@ -112,7 +113,9 @@ lets other PCs and phones in (and shows the address to use), starts it with
 Windows, or quits. Closing the window keeps it running; starting PC Doctor
 again brings the window back. The first start puts a PC Doctor shortcut on the desktop and in the Start
 menu. Your data is kept in `%LOCALAPPDATA%\PC Doctor`, so a newer zip unzipped
-elsewhere picks up where the old one left off. `README.txt` in the zip has the
+elsewhere picks up where the old one left off. Every file in the zip is pinned:
+Python and Tesseract by the SHA-256 in `launcher/portable.json`, every Python
+package by the hashes in `api/requirements.lock`. `README.txt` in the zip has the
 details; [`launcher/`](launcher/) builds it.
 
 ### On the master computer: from a git copy

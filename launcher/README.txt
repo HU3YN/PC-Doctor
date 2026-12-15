@@ -5,7 +5,10 @@ Nothing to install: Python, the dashboard, the collector and photo reading
 are all in this folder.
 
 START
-  1. Unzip the whole folder somewhere it can stay (for example Documents).
+  1. Unzip the whole folder somewhere it can stay, inside your own folders
+     (for example Documents). Not straight into C:\, onto a second drive
+     or onto a USB stick: there other accounts on this PC could change its
+     files, so PC Doctor warns and Check this PC will not run.
   2. Double-click "PC Doctor.cmd".
      Windows may warn that the file came from the internet. Choose Run
      (or More info > Run anyway). The files are not code-signed.
@@ -27,14 +30,22 @@ THE PC DOCTOR WINDOW
                                      download the collector and phones can
                                      send photos. Trusted networks only.
                                      The address to type on them is shown.
+                                     The first time, Windows Firewall asks
+                                     about Python: allow it on private
+                                     networks only.
     - Start PC Doctor when I sign in to Windows
     - Open the data folder / Open the log
     - Quit PC Doctor
     - Remove PC Doctor from this PC...
   Closing the window keeps PC Doctor running in the background. Start PC
   Doctor again (the desktop shortcut) to bring the window back. There is
-  also a PC Doctor icon by the clock with the same menu, but Windows 11
-  often hides new icons (under the ^ arrow, if it shows one).
+  also a PC Doctor icon by the clock with the main items (open, let other
+  PCs in, start with Windows, quit), but Windows 11 often hides new icons
+  (under the ^ arrow, if it shows one).
+
+  PC Doctor opens at http://127.0.0.1:8080 (or the next free port). Your
+  browser keeps that address; you can bookmark it. An older copy used
+  http://localhost:8080 instead: after updating, sign in once more.
 
 YOUR DATA
   Runs, photos, the work log and settings are kept in
@@ -53,6 +64,13 @@ REMOVE
   first, then stops PC Doctor and deletes your account, runs, photos, work
   log, settings and the shortcuts. Then delete this folder yourself (it
   cannot delete itself while it runs; the window opens it for you).
+
+  If you ever let other PCs in, Windows Firewall keeps an entry for this
+  folder's Python. Removing it needs an administrator: Control Panel >
+  Windows Defender Firewall > Allow an app or feature through Windows
+  Defender Firewall > Change settings, select the Python entry whose
+  details name this folder, Remove. The same list fixes it if you once
+  chose Cancel there and other PCs cannot get in.
 
 INSIDE
   python\      Python (the Python Software Foundation's Windows build)

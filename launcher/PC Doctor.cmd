@@ -6,4 +6,6 @@ if not exist "%~dp0python\pythonw.exe" (
     pause
     exit /b 1
 )
-start "" "%~dp0python\pythonw.exe" "%~dp0app\launcher\start.pyw"
+rem -I: Python ignores PYTHONPATH, PYTHONHOME and the current folder, so
+rem another Python on this PC (or a stray .py file) cannot get in the way.
+start "" "%~dp0python\pythonw.exe" -I "%~dp0app\launcher\start.pyw"
