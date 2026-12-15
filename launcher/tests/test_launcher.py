@@ -33,9 +33,15 @@ def load_start():
 
 def test_start_runs_powershell_from_system32():
     start = load_start()
-    command = start.launcher_command(r"C:\b\app\launcher", [], {"SystemRoot": r"C:\Windows"})
+    command = start.launcher_command(
+        r"C:\b\app\launcher", [], {"SystemRoot": r"C:\Windows"}
+    )
     assert command[0].startswith(r"C:\Windows")
-    assert command[0].replace("\\", "/").endswith("System32/WindowsPowerShell/v1.0/powershell.exe")
+    assert (
+        command[0]
+        .replace("\\", "/")
+        .endswith("System32/WindowsPowerShell/v1.0/powershell.exe")
+    )
     assert command[command.index("-File") + 1].endswith("PCDoctor-Tray.ps1")
     assert "-NoProfile" in command and "-STA" in command
     assert "-Background" not in command
@@ -63,7 +69,9 @@ def test_every_pin_is_complete_and_used():
         assert pin["url"].startswith("https://"), name
         assert pin["version"] in pin["url"], name
         assert re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]), name
-        assert f"Get-Pinned $pins.{name} " in BUILD, f"{name} is pinned but not downloaded"
+        assert f"Get-Pinned $pins.{name} " in BUILD, (
+            f"{name} is pinned but not downloaded"
+        )
     # Every download goes through Get-Pinned (which checks the hash).
     assert BUILD.count("& curl.exe") == 1
     assert "Invoke-WebRequest -Uri" not in BUILD
@@ -103,7 +111,9 @@ def test_server_is_local_unless_lan_is_on():
 
 
 def test_elevated_check_refused_from_a_folder_others_can_change():
-    start_check = TRAY[TRAY.index("function Start-Check") : TRAY.index("function Watch-Check")]
+    start_check = TRAY[
+        TRAY.index("function Start-Check") : TRAY.index("function Watch-Check")
+    ]
     guard = start_check.index("$script:openFolder")
     assert guard < start_check.index("Start-Process -FilePath")
 
