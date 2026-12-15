@@ -222,11 +222,29 @@ def whea_corrected(run: RunData, t: Thresholds) -> list[Finding] | None:
     )
     if types:
         summary += f"Error type: {_counter_text(types)}. "
-    summary += (
-        "Each one was caught and fixed, so nothing crashed - but healthy hardware does not "
-        "produce these. They are often the first sign of an unstable overclock or undervolt, "
-        "marginal RAM, or a bad PCIe connection, and they can turn into crashes."
-    )
+    pcie_only = bool(components) and all("pci" in c.lower() for c in components)
+    if pcie_only:
+        # Corrected PCIe errors are also logged on healthy PCs, often with PCIe
+        # power saving (ASPM) on, so the text is gentler; the severity stays.
+        summary += (
+            "Each one was caught and fixed, so nothing crashed. Corrected errors on the PCIe "
+            "link are fairly common, for example with PCIe power saving turned on, and a few "
+            "now and then are usually harmless. Many of them, or ones that come with crashes, "
+            "graphics driver resets or a device dropping out, point at a loose card, a riser "
+            "cable or the slot."
+        )
+        checks = [
+            *checks,
+            "If they come often, turn off PCIe power saving (Link State Power Management in "
+            "the Windows power plan's advanced settings, or ASPM in the BIOS) and see whether "
+            "they stop.",
+        ]
+    else:
+        summary += (
+            "Each one was caught and fixed, so nothing crashed - but healthy hardware does "
+            "not produce these. They are often the first sign of an unstable overclock or "
+            "undervolt, marginal RAM, or a bad PCIe connection, and they can turn into crashes."
+        )
     return [
         Finding(
             code="hardware.whea_corrected",
@@ -239,6 +257,7 @@ def whea_corrected(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "count": len(events),
                 "components": dict(components),
                 "error_types": dict(types),
+                "pcie_only": pcie_only,
                 "first": first,
                 "last": last,
             },

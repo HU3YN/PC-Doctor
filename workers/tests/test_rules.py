@@ -512,6 +512,23 @@ def test_whea_corrected_is_a_warning_and_follows_the_component():
     assert events.whea_fatal(make_run(events=[event(WHEA, 47, CORRECTED_MEM, "Warning")]), T) == []
 
 
+def test_whea_corrected_on_pcie_only_is_worded_gently():
+    # Corrected PCIe errors also show up on healthy PCs (often with PCIe power
+    # saving on): the text no longer says healthy hardware never makes them,
+    # and suggests turning power saving off. The severity is unchanged.
+    pci = one(
+        events.whea_corrected(make_run(events=[event(WHEA, 17, CORRECTED_PCI, "Warning")] * 3), T)
+    )
+    assert pci.severity is Severity.WARNING and pci.evidence["pcie_only"] is True
+    assert "healthy hardware does not" not in pci.summary
+    assert "usually harmless" in pci.summary
+    assert "Link State Power Management" in pci.next_checks[-1]
+    mixed = [event(WHEA, 17, CORRECTED_PCI, "Warning"), event(WHEA, 47, CORRECTED_MEM, "Warning")]
+    both = one(events.whea_corrected(make_run(events=mixed), T))
+    assert both.evidence["pcie_only"] is False
+    assert "healthy hardware does not" in both.summary
+
+
 def test_whea_event_29_is_fatal_despite_its_warning_level():
     # Windows defines id 29 as "A fatal hardware error" at level Warning.
     run = make_run(events=[event(WHEA, 29, FATAL_CPU, "Warning")])

@@ -15,7 +15,7 @@ A rule answers one of three ways, and the dashboard shows which:
 | Code | Kind | Detects | Needs |
 |---|---|---|---|
 | `hardware.whea_fatal` | Processor | The hardware reported an error it could not recover from. | the Windows event log |
-| `hardware.whea_corrected` | Processor | The hardware keeps making errors that it manages to correct - an early warning. | the Windows event log |
+| `hardware.whea_corrected` | Processor | The hardware keeps making errors that it manages to correct - an early warning. When every error is on the PCIe link, the text says a few are common (often with PCIe power saving on) and suggests turning power saving off; the severity is the same. | the Windows event log |
 | `power.unexpected_shutdown` | Power / PSU | The PC lost power or froze and was forced off, without a blue screen. | the Windows event log |
 | `stability.bluescreen` | Windows / software | Windows crashed with a stop code (blue screen); links a disk error just before it, and for 0x9F on a USB drive hints at the drive failing to power down. | the Windows event log |
 | `gpu.driver_timeout` | Graphics card | The graphics driver stopped responding and Windows restarted it. | the Windows event log |
