@@ -5,7 +5,7 @@ import { TERMS, termsIn } from "./glossary";
 describe("termsIn", () => {
   it("finds only the terms that appear", () => {
     const found = termsIn(["Turn XMP/EXPO off in the BIOS and retest.", "1% low is 48 FPS"]).map((t) => t.term);
-    expect(found).toEqual(["1% low", "BIOS", "XMP / EXPO"]);
+    expect(found).toEqual(["1% low", "BIOS", "XMP / EXPO", "FPS"]);
   });
 
   it("does not match inside other words or the wrong case", () => {

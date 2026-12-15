@@ -111,9 +111,9 @@ export function UploadZone() {
           send(event.dataTransfer.files);
         }}
       >
-        <strong><Swap>{upload.isPending ? "Uploading and analysing..." : "Drop a run here, or choose a file"}</Swap></strong>
+        <strong><Swap>{upload.isPending ? "Uploading and analysing..." : "Drop the result zip here, or click to choose it"}</Swap></strong>
         <span className="muted small">
-          The <code>PCDoctor-run-....zip</code> the collector made, or a PresentMon <code>.csv</code>
+          The <code>PCDoctor-run-....zip</code> file. A PresentMon <code>.csv</code> also works.
         </span>
         <input
           ref={input}

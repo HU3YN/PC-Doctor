@@ -86,7 +86,8 @@ export function GetCollectorPage() {
               </p>
             )}
             {info.data.sha256 && (
-              <>
+              <details>
+                <summary>Checking the download, for a technician</summary>
                 <dl className="kv">
                   <dt>SHA-256 of the zip</dt>
                   <dd>
@@ -114,7 +115,7 @@ export function GetCollectorPage() {
                     </>
                   )}
                 </p>
-              </>
+              </details>
             )}
           </div>
         )}

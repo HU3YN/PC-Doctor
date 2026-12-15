@@ -12,5 +12,5 @@ export function installSentence(info: Pick<CollectorInfo, "available" | "include
   if (!info || !info.available) return null;
   return info.includes_temperature_tools
     ? "The one thing it can install is a temporary temperature driver, and only if you say yes."
-    : "It installs nothing. For CPU temperature, start LibreHardwareMonitor yourself before you run it.";
+    : "It installs nothing. For the CPU temperature, open LibreHardwareMonitor (a free temperature program) before you run it.";
 }

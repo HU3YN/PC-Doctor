@@ -101,10 +101,10 @@ describe("CaptureFacts", () => {
         }}
       />,
     );
-    expect(screen.getByText("GTA5.exe - 49,500 frames, 121 s of GPU time")).toBeInTheDocument();
+    expect(screen.getByText("GTA5.exe - 49,500 frames, graphics card busy for 121 s")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("chrome.exe drew more frames.");
     expect(screen.getByText("Other programs drawing (2), their frames removed")).toBeInTheDocument();
-    expect(screen.getByText("chrome.exe - 107,982 frames, 24.8 s of GPU time")).toBeInTheDocument();
+    expect(screen.getByText("chrome.exe - 107,982 frames, graphics card busy for 24.8 s")).toBeInTheDocument();
     expect(screen.getByText("Discord.exe - 900 frames")).toBeInTheDocument();
   });
 

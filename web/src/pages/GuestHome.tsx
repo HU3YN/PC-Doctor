@@ -59,8 +59,8 @@ export function GuestHome() {
           <li>
             <h2>Run it on the PC</h2>
             <p>
-              Double-click <code>PCDoctor.cmd</code> and choose a quick check (about 20 seconds) or a{" "}
-              <span className="nowrap">5-minute</span> capture while a game runs.
+              Double-click <code>PCDoctor.cmd</code> and choose a quick check (about 20 seconds). For a problem in
+              games, choose the <span className="nowrap">5-minute</span> capture and play while it runs.
             </p>
             {automatic && (
               <p>

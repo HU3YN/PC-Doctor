@@ -147,6 +147,86 @@ export const TERMS: Term[] = [
     pattern: /\bdrivers?\b/i,
     meaning: "The software that lets Windows use a part, such as the graphics card.",
   },
+  {
+    term: "CPU, GPU and RAM",
+    pattern: /\b(CPU|GPU|RAM)s?\b/,
+    meaning:
+      "The processor (CPU), the graphics card or chip (GPU), and the memory that running programs use (RAM).",
+  },
+  {
+    term: "FPS",
+    pattern: /\bFPS\b/,
+    meaning: "Frames per second: how many pictures the game draws each second. Higher and steadier feels smoother.",
+  },
+  {
+    term: "Shader compilation",
+    pattern: /\bshader/i,
+    meaning:
+      "A game preparing its graphics for your card, often the first time a place is seen. It causes short freezes that usually go away on a second run.",
+  },
+  {
+    term: "PresentMon",
+    pattern: /\bPresentMon\b/,
+    meaning: "Intel's free tool that records how long each frame took. The collector uses it during a capture.",
+  },
+  {
+    term: "Debug LED",
+    pattern: /\bdebug LEDs?\b/i,
+    meaning:
+      "Small lights on many motherboards, labelled CPU, DRAM, VGA and BOOT. The one that stays lit shows where starting up stopped.",
+  },
+  {
+    term: "Reseat",
+    pattern: /\breseat/i,
+    meaning: "Take a part or plug out and push it back in firmly until it clicks or sits flat.",
+  },
+  {
+    term: "Memory training",
+    pattern: /\bmemory training\b|\bstill training\b/i,
+    meaning:
+      "The motherboard testing the RAM's settings on first start or after a reset. The screen stays black for up to a few minutes; this is normal.",
+  },
+  {
+    term: "Integrated graphics",
+    pattern: /\bintegrated graphics\b|\bCPU has graphics\b/i,
+    meaning:
+      "Graphics built into the processor. The monitor then plugs into the motherboard's own video port instead of the graphics card.",
+  },
+  {
+    term: "Boot drive and boot order",
+    pattern: /\bboot (drive|order|device)\b|\bbootable device\b/i,
+    meaning:
+      "The drive Windows starts from, and the list in the BIOS that says which drive to try first.",
+  },
+  {
+    term: "Windows install media",
+    pattern: /\binstall(ation)? media\b|\brecovery media\b/i,
+    meaning:
+      "A USB stick with the Windows installer on it, made on another PC with Microsoft's Media Creation Tool. Its repair options work without starting Windows.",
+  },
+  {
+    term: "sfc, DISM and chkdsk",
+    pattern: /\b(sfc|DISM|chkdsk)\b/i,
+    meaning:
+      "Windows' own repair commands: sfc and DISM fix Windows' system files, chkdsk checks a drive. They are typed into a Command Prompt run as administrator.",
+  },
+  {
+    term: "Memory test",
+    pattern: /\bMemTest86\b|\bMemory Diagnostic\b/i,
+    meaning:
+      "A program that checks the RAM for faults. Windows Memory Diagnostic is built in: type its name into the Start menu. MemTest86 is a free, more thorough one that runs from a USB stick.",
+  },
+  {
+    term: "Kernel",
+    pattern: /\bkernel\b/i,
+    meaning: "The core of Windows, which runs the drivers and talks to the hardware.",
+  },
+  {
+    term: "Event code",
+    pattern: /\bevent codes?\b/i,
+    meaning:
+      "The number Windows gives each kind of entry in its event log. A technician uses it to look up exactly what was logged.",
+  },
 ];
 
 /** The terms that appear in any of these texts, in the order of TERMS. */

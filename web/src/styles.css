@@ -2423,3 +2423,20 @@ kbd {
   margin: 0;
   color: var(--ink-2);
 }
+
+/* A stop code folded to its name and meaning: the whole head opens it. */
+.stop-fold > summary {
+  width: 100%;
+  align-items: flex-start;
+  color: var(--ink);
+}
+.stop-fold > summary::before {
+  margin-top: 10px;
+  color: var(--accent);
+}
+.stop-fold .summary-meaning {
+  color: var(--ink-2);
+}
+.stop-fold[open] > summary {
+  margin-bottom: var(--s-3);
+}

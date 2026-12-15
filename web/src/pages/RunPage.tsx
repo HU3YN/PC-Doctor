@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
-import { CaseCard, Chips, ErrorNotice, Gone, Icon, Loading, RunSkeleton, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
+import { CaseCard, ErrorNotice, Gone, Icon, Loading, RunSkeleton, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
 import { CaptureFacts } from "../components/CaptureFacts";
 import { CompareWith } from "../components/CompareWith";
 import { RunCharts } from "../components/Charts";
@@ -15,7 +15,7 @@ import { StartHere } from "../components/StartHere";
 import { stepsPerFinding, type StepsToShow } from "../steps";
 import { compareLink, forgetChecks, myChecks, otherChecks, rememberCheck, type MyCheck } from "../myChecks";
 import { samePc } from "../compare";
-import { termsIn } from "../glossary";
+import { Words } from "../components/Words";
 import { UploadZone } from "../components/UploadZone";
 import { CopyLink } from "../components/CopyLink";
 
@@ -38,7 +38,6 @@ function FindingRow({
         <h3>{finding.title}</h3>
         <div className="meta">
           <span className="chip">{categories[finding.category] ?? finding.category}</span>
-          <Chips items={finding.error_codes} code />
         </div>
         <p className="summary">{finding.summary}</p>
         {finding.next_checks.length > 0 && (
@@ -60,10 +59,16 @@ function FindingRow({
             )}
           </div>
         )}
-        {evidence.length > 0 && (
+        {(evidence.length > 0 || finding.error_codes.length > 0) && (
           <details>
             <summary>The numbers behind this</summary>
             <dl className="evidence">
+              {finding.error_codes.length > 0 && (
+                <div className="contents">
+                  <dt>Event codes</dt>
+                  <dd className="mono">{finding.error_codes.join(", ")}</dd>
+                </div>
+              )}
               {evidence.map(([key, value]) => (
                 <div key={key} className="contents">
                   <dt>{humanizeKey(key)}</dt>
@@ -132,25 +137,28 @@ function Checks({ checks }: { checks: Check[] }) {
           {found.length} found something · {passed.length} passed · {skipped.length} not checked
         </span>
       </div>
-      {skipped.length > 0 && (
-        <p className="muted small prose">
-          &quot;Not checked&quot; means this run does not have the data the check needs. It says nothing bad about
-          the PC. A Game capture (5 minutes while you play), allowed to run as administrator, fills most of them in.
-        </p>
-      )}
-      <ul className="checks">
-        {[...found, ...passed, ...skipped].map((check) => (
-          <li key={check.code} className={`check ${check.status}`}>
-            <Icon name={CHECK_ICON[check.status]} />
-            <span>
-              {check.title}
-              {check.status === "found" && " - found"}
-              {check.status === "no_data" && " - not checked"}
-              {check.status === "error" && " - failed to run"}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <details>
+        <summary>See all {checks.length} checks</summary>
+        {skipped.length > 0 && (
+          <p className="muted small prose">
+            &quot;Not checked&quot; means this run does not have the data the check needs. It says nothing bad about
+            the PC. A Game capture (5 minutes while you play), allowed to run as administrator, fills most of them in.
+          </p>
+        )}
+        <ul className="checks">
+          {[...found, ...passed, ...skipped].map((check) => (
+            <li key={check.code} className={`check ${check.status}`}>
+              <Icon name={CHECK_ICON[check.status]} />
+              <span>
+                {check.title}
+                {check.status === "found" && " - found"}
+                {check.status === "no_data" && " - not checked"}
+                {check.status === "error" && " - failed to run"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }
@@ -159,8 +167,8 @@ function SensorTable({ run }: { run: RunDetail }) {
   const rows = Object.entries(run.sensor_stats);
   if (rows.length === 0) return null;
   return (
-    <div className="stack-8">
-      <h3>Sensor readings over the whole capture</h3>
+    <details>
+      <summary>Every sensor reading, lowest to highest</summary>
       <TableWrap label="Sensor readings over the whole capture">
         <table>
           <thead>
@@ -189,7 +197,7 @@ function SensorTable({ run }: { run: RunDetail }) {
           </tbody>
         </table>
       </TableWrap>
-    </div>
+    </details>
   );
 }
 
@@ -455,33 +463,17 @@ function usePrintOpensDetails() {
 
 /** The technical words this result uses, each with a plain meaning. */
 function WordsOnThisPage({ run }: { run: RunDetail }) {
-  const texts = run.findings.flatMap((finding) => [finding.title, finding.summary, ...finding.next_checks]);
-  // The key readings show these labels without a finding behind them.
-  if (run.frame_stats) texts.push("1% low FPS, frame-time spikes, hitches");
+  const texts = [run.headline];
+  for (const finding of run.findings) {
+    texts.push(finding.title, finding.summary, ...finding.next_checks);
+    if (finding.error_codes.length > 0) texts.push("event codes");
+  }
+  // The key readings and charts show these labels without a finding behind them.
+  if (run.frame_stats) texts.push("FPS, 1% low FPS, frame-time spikes, hitches");
   if (run.sensor_stats.gpu_vram_used_pct) texts.push("video memory");
   if (run.sensor_stats.gpu_hotspot_c) texts.push("hot spot");
-  const terms = termsIn(texts);
-  if (terms.length === 0) return null;
-  return (
-    <section className="section" aria-labelledby="words">
-      <details>
-        <summary>
-          <h2 id="words" className="inline-h2">
-            Words on this page
-          </h2>{" "}
-          <span className="muted">({terms.length})</span>
-        </summary>
-        <dl className="words">
-          {terms.map((entry) => (
-            <div key={entry.term}>
-              <dt>{entry.term}</dt>
-              <dd>{entry.meaning}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
-    </section>
-  );
+  if (Object.keys(run.sensor_stats).length > 0) texts.push("CPU GPU RAM");
+  return <Words texts={texts} id="words" section />;
 }
 
 /** For a guest's private link: run the check again after a fix, and compare

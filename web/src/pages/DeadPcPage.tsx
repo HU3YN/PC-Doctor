@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { api, type NoBootSymptom, type PhotoReading } from "../api";
 import { ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
 import { StopCodeCard } from "./LookupPage";
+import { Words } from "../components/Words";
 import { Swap } from "../components/Motion";
 
 function logLink(fields: Record<string, string>): string {
@@ -139,6 +140,11 @@ function SymptomSection({
           })()}
         </div>
       </div>
+      <Words
+        texts={[symptom.title, symptom.meaning, ...symptom.causes, ...symptom.checks]}
+        id={`words-${symptom.key}`}
+        level={3}
+      />
       <p hidden={guest}>
         <Link className="btn" to={logLink({ title: symptom.title, category: symptom.category })}>
           Log this job
@@ -166,7 +172,7 @@ export function DeadPcPage({ guest = false }: { guest?: boolean }) {
           <h1>Won&apos;t start</h1>
           <p className="sub">
             {guest
-              ? "For a PC that does not start at all, or shows a blue screen (the screen Windows shows when it crashes) before Windows loads. Pick what you see to get the checks, most likely cause first."
+              ? "For a PC that does not start, or does not reach Windows. Pick what you see and get the checks to try, most likely cause first."
               : "For a PC that cannot run the collector: one that blue-screens before Windows loads, or does not start at all."}
           </p>
         </div>
@@ -212,7 +218,16 @@ export function DeadPcPage({ guest = false }: { guest?: boolean }) {
       </section>
 
       <section className="section">
-        <h2>It shows nothing, or stops early: what do you see?</h2>
+        <h2>What do you see when you turn it on?</h2>
+        <p className="muted small prose">
+          Debug LEDs are small lights on many motherboards, labelled CPU, DRAM, VGA and BOOT.
+          {guest && (
+            <>
+              {" "}
+              A blue screen with a code? Type the code into <Link to="/lookup">Look up a stop code</Link>.
+            </>
+          )}
+        </p>
         {guide.isLoading && <Loading what="Loading the checklist" />}
         <ErrorNotice error={guide.error} />
         <div className="row">

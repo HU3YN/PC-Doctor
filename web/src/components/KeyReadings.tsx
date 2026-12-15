@@ -51,7 +51,7 @@ function limitText(limits: Record<string, number>, warn: string, crit: string | 
   if (w === undefined) return "-";
   return c === undefined
     ? `warning from ${formatNumber(w)} ${unit}`
-    : `warning ${formatNumber(w)} ${unit}, critical ${formatNumber(c)} ${unit}`;
+    : `warning at ${formatNumber(w)} ${unit}, critical at ${formatNumber(c)} ${unit}`;
 }
 
 type Verdict = { status: string; word?: string };
@@ -100,7 +100,7 @@ function cpuLimitText(limits: Record<string, number>): string {
   const line = limits.cpu_temp_sustained_c;
   const share = limits.cpu_temp_sustained_share;
   if (warn === undefined || crit === undefined || line === undefined || share === undefined) return "-";
-  return `warning ${formatNumber(warn)} °C or ${formatNumber(share * 100)}% of the run at ${formatNumber(line)} °C+, critical ${formatNumber(crit)} °C`;
+  return `warning at ${formatNumber(warn)} °C, or ${formatNumber(line)} °C for ${formatNumber(share * 100)}% of the run; critical at ${formatNumber(crit)} °C`;
 }
 
 export function keyReadings(run: RunDetail, limits: Record<string, number>): Reading[] {
@@ -153,7 +153,7 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
         ratio === undefined
           ? "-"
           : lowJudged
-            ? `stutter below ${formatNumber(ratio * 100)}% of the average (${formatNumber(ratio * frames.avg_fps)} FPS)`
+            ? `a problem below ${formatNumber(ratio * frames.avg_fps)} FPS (${formatNumber(ratio * 100)}% of the average)`
             : `not judged when the average is under ${STUTTER_LOW_MIN_AVG_FPS} FPS`,
       ...lowVerdict,
       meter:
@@ -169,7 +169,7 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
       label: "Frame-time spikes",
       value: formatNumber(frames.spikes_per_min),
       unit: "per min",
-      against: perMin !== undefined ? `stutter from ${formatNumber(perMin)} per min` : "-",
+      against: perMin !== undefined ? `a problem from ${formatNumber(perMin)} per min` : "-",
       ...spikeVerdict,
       meter:
         perMin !== undefined
@@ -178,10 +178,11 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
     });
     if (frames.hitch_count !== undefined && frames.hitch_count !== null) {
       rows.push({
-        label: "Hitches, 100 ms or more",
+        label: "Hitches of 0.1 s or more",
         value: formatNumber(frames.hitch_count),
         unit: "",
-        against: "stutter from 2 at separate times; one burst is a note",
+        // Two in one burst are only a note (rules/performance.py _stutters).
+        against: "a problem from 2 at separate times",
         ...hitchVerdict,
       });
     }
@@ -227,7 +228,7 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
   }
   if (sensors.ram_used_pct) {
     rows.push({
-      label: "RAM in use (95th pct)",
+      label: "RAM in use, usual peak",
       value: formatNumber(sensors.ram_used_pct.p95),
       unit: "%",
       against: limitText(limits, "ram_used_warn_pct", null, "%"),
@@ -237,7 +238,7 @@ export function keyReadings(run: RunDetail, limits: Record<string, number>): Rea
   }
   if (sensors.gpu_vram_used_pct) {
     rows.push({
-      label: "Video memory (95th pct)",
+      label: "Video memory, usual peak",
       value: formatNumber(sensors.gpu_vram_used_pct.p95),
       unit: "%",
       against: limitText(limits, "vram_used_warn_pct", null, "%"),
@@ -269,9 +270,9 @@ export function KeyReadings({ run, limits }: { run: RunDetail; limits: Record<st
         <h2 id="key-readings" className="panel-label">
           Key readings
         </h2>
-        <span className="muted small">the tick on each bar is the limit the analysis uses</span>
+        <span className="muted small">the mark on each bar is where a reading becomes a problem</span>
       </div>
-      {run.rules_outdated && <p className="muted small">Judged with older rules - the limits shown are today's.</p>}
+      {run.rules_outdated && <p className="muted small">Judged with older rules. The limits shown are today's.</p>}
       <div className="cluster">
         {rows.map((row) => (
           <div key={row.label} className={`readout ${row.status}`}>

@@ -54,7 +54,7 @@ type FramesFrom = NonNullable<Facts["frames_from"]>;
 function programText(name?: string | null, frames?: number | null, gpu?: number | null): string {
   const parts = [
     frames != null ? `${formatNumber(frames)} frames` : null,
-    gpu != null ? `${formatNumber(gpu)} s of GPU time` : null,
+    gpu != null ? `graphics card busy for ${formatNumber(gpu)} s` : null,
   ].filter(Boolean);
   return `${name || "unknown program"}${parts.length ? ` - ${parts.join(", ")}` : ""}`;
 }
@@ -85,21 +85,23 @@ export function moreFramesElsewhere(from: FramesFrom): string | null {
   return best ? best.name || "Another program" : null;
 }
 
+function Louder({ name }: { name: string }) {
+  return (
+    <div className="notice warn" role="note">
+      <Icon name="warning" />
+      <span className="grow">
+        {name} drew more frames. The program kept is the one that used the GPU most; if it is not the game, capture
+        again with <code className="nowrap">-Process</code> and the game&apos;s program name.
+      </span>
+    </div>
+  );
+}
+
 function FramesFromRow({ from }: { from: FramesFrom }) {
   const others = from.other_programs ?? [];
-  const louder = moreFramesElsewhere(from);
   return (
     <div className="stack-4">
       <div>{programText(from.program, from.frames, from.gpu_busy_seconds)}</div>
-      {louder && (
-        <div className="notice warn" role="note">
-          <Icon name="warning" />
-          <span className="grow">
-            {louder} drew more frames. The program kept is the one that used the GPU most; if it is not the
-            game, capture again with <code className="nowrap">-Process</code> and the game&apos;s program name.
-          </span>
-        </div>
-      )}
       {others.length > 0 && (
         <details>
           <summary>Other programs drawing ({others.length}), their frames removed</summary>
@@ -191,8 +193,9 @@ function Overhead({ overhead }: { overhead: NonNullable<Facts["overhead"]> }) {
   );
 }
 
-/** The optional facts the collector records about the capture itself. Renders
- *  nothing when a run has none of them. */
+/** The optional facts the collector records about the capture itself, closed
+ *  under a technician's heading: the tools and drivers it used mean nothing
+ *  to the owner of the PC. Renders nothing when a run has none of them. */
 export function CaptureFacts({ facts }: { facts?: Facts | null }) {
   if (!facts) return null;
   const displays = facts.displays ?? [];
@@ -202,48 +205,57 @@ export function CaptureFacts({ facts }: { facts?: Facts | null }) {
   const overhead = facts.overhead && facts.overhead.total_avg_total_pct != null ? facts.overhead : null;
   const from = facts.frames_from && facts.frames_from.program ? facts.frames_from : null;
   if (displays.length === 0 && !driver && !load && !source && !overhead && !from) return null;
+  const louder = from ? moreFramesElsewhere(from) : null;
   return (
     <section className="section" data-testid="capture-facts" aria-labelledby="capture-facts">
-      <h2 id="capture-facts">About this capture</h2>
-      {(load || source || driver || overhead || from) && (
-        <dl className="kv">
-          {from && (
-            <>
-              <dt>Frame times from</dt>
-              <dd>
-                <FramesFromRow from={from} />
-              </dd>
-            </>
-          )}
-          {load && (
-            <>
-              <dt>Load at start</dt>
-              <dd>{load}</dd>
-            </>
-          )}
-          {source && (
-            <>
-              <dt>Sensors read through</dt>
-              <dd>{source}</dd>
-            </>
-          )}
-          {driver && (
-            <>
-              <dt>CPU temperature driver</dt>
-              <dd>{driver}</dd>
-            </>
-          )}
-          {overhead && (
-            <>
-              <dt>PC Doctor&apos;s own load</dt>
-              <dd>
-                <Overhead overhead={overhead} />
-              </dd>
-            </>
-          )}
-        </dl>
-      )}
-      {displays.length > 0 && <Screens displays={displays} />}
+      <details>
+        <summary>
+          <h2 id="capture-facts" className="inline-h2">
+            How this capture was made
+          </h2>{" "}
+          <span className="muted">for a technician</span>
+        </summary>
+        {(load || source || driver || overhead || from) && (
+          <dl className="kv">
+            {from && (
+              <>
+                <dt>Frame times from</dt>
+                <dd>
+                  <FramesFromRow from={from} />
+                </dd>
+              </>
+            )}
+            {load && (
+              <>
+                <dt>Load at start</dt>
+                <dd>{load}</dd>
+              </>
+            )}
+            {source && (
+              <>
+                <dt>Sensors read with</dt>
+                <dd>{source}</dd>
+              </>
+            )}
+            {driver && (
+              <>
+                <dt>CPU temperature driver</dt>
+                <dd>{driver}</dd>
+              </>
+            )}
+            {overhead && (
+              <>
+                <dt>PC Doctor&apos;s own load</dt>
+                <dd>
+                  <Overhead overhead={overhead} />
+                </dd>
+              </>
+            )}
+          </dl>
+        )}
+        {displays.length > 0 && <Screens displays={displays} />}
+      </details>
+      {louder && <Louder name={louder} />}
     </section>
   );
 }

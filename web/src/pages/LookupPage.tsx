@@ -6,17 +6,52 @@ import { Link } from "react-router-dom";
 
 import { api, type StopCode } from "../api";
 import { ErrorNotice, SimilarCases } from "../components/Bits";
+import { Words } from "../components/Words";
 import { looksLikeStopCode } from "../lookup";
 import { useDebounced } from "../useDebounced";
 
-export function StopCodeCard({ code, categories }: { code: StopCode; categories: Record<string, string> }) {
+/** One stop code. `folded`: closed to its name and one-line meaning until
+ *  opened, for the list shown before anything is typed. */
+export function StopCodeCard({
+  code,
+  categories,
+  folded = false,
+}: {
+  code: StopCode;
+  categories: Record<string, string>;
+  folded?: boolean;
+}) {
+  const head = (
+    <div className="row grow">
+      <span className="chip code">{code.hex}</span>
+      <h3 className="grow mono wrap-anywhere">{code.name}</h3>
+      {code.meaning && <span className="chip">{categories[code.category] ?? code.category}</span>}
+    </div>
+  );
+  if (folded && code.meaning) {
+    return (
+      <details className="card stop-fold">
+        <summary>
+          <span className="stack-4 grow">
+            {head}
+            <span className="prose summary-meaning">{code.meaning}</span>
+          </span>
+        </summary>
+        <StopCodeBody code={code} />
+      </details>
+    );
+  }
   return (
     <div className="card stack-8">
-      <div className="row">
-        <span className="chip code">{code.hex}</span>
-        <h3 className="grow mono wrap-anywhere">{code.name}</h3>
-        {code.meaning && <span className="chip">{categories[code.category] ?? code.category}</span>}
-      </div>
+      {head}
+      <StopCodeBody code={code} />
+    </div>
+  );
+}
+
+function StopCodeBody({ code }: { code: StopCode }) {
+  return (
+    <>
       {code.meaning ? (
         <>
           <p className="prose">{code.meaning}</p>
@@ -43,7 +78,7 @@ export function StopCodeCard({ code, categories }: { code: StopCode; categories:
       ) : (
         <p className="muted small">No written guidance for this code yet - the name is from the Windows SDK.</p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -102,7 +137,7 @@ export function LookupPage() {
     <div className="stack-24">
       <div className="page-head">
         <div>
-          <h1>Look up</h1>
+          <h1>{master ? "Look up" : "Look up a stop code"}</h1>
           <p className="sub">
             {master
               ? "Type a stop code or describe the problem. You get what it means, where to look first, and the times you have fixed it before."
@@ -138,13 +173,19 @@ export function LookupPage() {
 
       <section className="section">
         <h2>{q ? "Blue-screen stop codes" : "Common blue-screen stop codes"}</h2>
+        {!q && found.length > 0 && <p className="muted small">Open one to see the usual causes and what to check.</p>}
         {found.length === 0 && codes.isSuccess && (
           <NoMatch words={!looksLikeStopCode(q)} checkTo={master ? "/get" : "/"} checkLabel={master ? "Get the collector" : member ? "My runs" : "Check a PC"} />
         )}
         {found.map((code) => (
-          <StopCodeCard key={code.code} code={code} categories={categories} />
+          <StopCodeCard key={code.code} code={code} categories={categories} folded={!q} />
         ))}
       </section>
+      <Words
+        texts={found.flatMap((code) => [code.name, code.meaning, ...code.causes, ...code.checks])}
+        id="words"
+        section
+      />
     </div>
   );
 }

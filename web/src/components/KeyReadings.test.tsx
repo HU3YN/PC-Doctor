@@ -60,12 +60,12 @@ describe("keyReadings", () => {
     expect(cpu).toMatchObject({
       value: "101",
       status: "critical",
-      against: "warning 90 °C or 25% of the run at 85 °C+, critical 100 °C",
+      against: "warning at 90 °C, or 85 °C for 25% of the run; critical at 100 °C",
     });
     // The meter runs to the critical limit (or the value, if higher) with a tick at the warning one.
     expect(cpu?.meter).toEqual({ value: 101, scale: 101, tick: 90 });
     expect(rows.find((row) => row.label === "Average FPS")?.against).toBe("screen runs at 144 Hz");
-    expect(rows.find((row) => row.label === "1% low FPS")?.against).toBe("stutter below 45% of the average (45 FPS)");
+    expect(rows.find((row) => row.label === "1% low FPS")?.against).toBe("a problem below 45 FPS (45% of the average)");
     // RAM is judged on the 95th percentile, like the rule, not the peak.
     expect(rows.find((row) => row.label.startsWith("RAM"))?.value).toBe("80");
   });
@@ -85,7 +85,7 @@ describe("keyReadings", () => {
     const { rerender } = render(<KeyReadings run={run} limits={limits} />);
     expect(screen.queryByText(/Judged with older rules/)).toBeNull();
     rerender(<KeyReadings run={{ ...run, rules_outdated: true }} limits={limits} />);
-    expect(screen.getByText("Judged with older rules - the limits shown are today's.")).toBeInTheDocument();
+    expect(screen.getByText("Judged with older rules. The limits shown are today's.")).toBeInTheDocument();
   });
 });
 
@@ -170,8 +170,8 @@ describe("readings that share one rule", () => {
       }),
       limits,
     );
-    expect(pick(rows, "Hitches, 100 ms or more")?.status).toBe("warning");
-    expect(pick(rows, "Hitches, 100 ms or more")?.value).toBe("2");
+    expect(pick(rows, "Hitches of 0.1 s or more")?.status).toBe("warning");
+    expect(pick(rows, "Hitches of 0.1 s or more")?.value).toBe("2");
     expect(pick(rows, "1% low FPS")?.status).toBe("passed");
     expect(pick(rows, "Frame-time spikes")?.status).toBe("passed");
   });

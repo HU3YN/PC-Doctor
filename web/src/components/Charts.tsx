@@ -221,7 +221,7 @@ export function toRows(
 
 // Sensor charts, grouped by unit. Colors follow the part, not the position:
 // CPU is always --series-1 and GPU always --series-2.
-export const SENSOR_CHARTS: { title: string; unit: string; zeroBased?: boolean; series: SeriesSpec[] }[] = [
+export const SENSOR_CHARTS: { title: string; unit: string; zeroBased?: boolean; note?: string; series: SeriesSpec[] }[] = [
   {
     title: "Temperatures",
     unit: "°C",
@@ -250,8 +250,9 @@ export const SENSOR_CHARTS: { title: string; unit: string; zeroBased?: boolean; 
     ],
   },
   {
-    title: "CPU speed against its rated speed",
+    title: "CPU speed compared with normal",
     unit: "%",
+    note: "100 is the CPU's normal speed. Above 100 is its short speed boost. Well under 100 during a game means something holds it back, such as heat or a power setting.",
     series: [{ key: "cpu_perf_pct", label: "CPU", color: "var(--series-1)" }],
   },
   {
@@ -388,6 +389,7 @@ export function RunCharts({
           zeroBased={chart.zeroBased}
           rows={toRows(sensors.t, columns)}
           series={present}
+          note={chart.note}
           limits={chart.unit === "°C" ? temperatureLimits(columns, limits) : undefined}
         />,
       );
