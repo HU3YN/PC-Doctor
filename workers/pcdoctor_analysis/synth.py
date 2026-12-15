@@ -821,6 +821,62 @@ def tired_laptop(seed: int = 8) -> SampleRun:
     )
 
 
+def neglected_office_pc(seed: int = 9) -> SampleRun:
+    specs = _specs(
+        cpu="Intel(R) Core(TM) i5-8500 CPU @ 3.00GHz",
+        cores=6,
+        gpu="Intel(R) UHD Graphics 630",
+        vram_gb=1,
+        stick_gb=8,
+        rated=2666,
+        configured=2666,
+        part_numbers=["HMA81GU6CJR8N-VK"] * 2,
+        board=("Dell Inc.", "0NNNCT"),
+    )
+    specs["os"]["last_boot"] = _iso(BASE_TIME - timedelta(days=23))
+    specs["os"]["uptime_hours"] = 23 * 24.0
+    # Collector 1.0.7 and later: Device Manager, the page file, and 1.0.8's
+    # restart check.
+    specs["device_problems"] = [
+        {"name": "", "class": "", "problem_code": 28},
+        {"name": "Intel(R) Ethernet Connection I219-LM", "class": "Net", "problem_code": 10},
+    ]
+    specs["page_file"] = {"automatic": False, "files": 0, "total_mb": 0}
+    specs["restart_pending"] = True
+    hdd = _disk(
+        "ST1000DM010-2EP102",
+        media="HDD",
+        bus="SATA",
+        size_gb=931,
+        temp=38,
+        wear=None,
+        hours=31200,
+    )
+    hdd["number"] = 0
+    system = _volume("C", 930, 214, True)
+    system["disk_number"] = 0
+    return _assemble(
+        "neglected_office_pc",
+        "Slow office PC: hard disk, no page file, waiting for a restart",
+        "An office desktop that 'takes forever': Windows on a spinning hard disk, the page file "
+        "turned off, a network adapter and an unknown device without drivers, updates waiting "
+        "for a restart, and 23 days since the last one.",
+        [
+            "storage.windows_on_hdd",
+            "os.no_page_file",
+            "driver.device_problem",
+            "os.restart_pending",
+            "os.long_uptime",
+            # Stock 2666 MHz office RAM: the note says to check the sticker.
+            "memory.slow_speed",
+        ],
+        mode="quick",
+        specs=specs,
+        events=_events(),
+        disks=_disks([hdd], [system]),
+    )
+
+
 def gap_capture(
     *,
     seconds: int = 300,
@@ -880,6 +936,7 @@ SCENARIOS: dict[str, Callable[[], SampleRun]] = {
     "power_loss": power_loss,
     "bad_ram": bad_ram,
     "tired_laptop": tired_laptop,
+    "neglected_office_pc": neglected_office_pc,
 }
 
 
