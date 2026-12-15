@@ -2,8 +2,11 @@
 // Three steps, each with its one action; beside them, what the collector
 // reads and never reads (docs/privacy.md), since that is what someone asks
 // before running a script from a stranger.
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
+import { api } from "../api";
+import { installSentence } from "../collectorText";
 import { Icon } from "../components/Bits";
 import { CopyLink } from "../components/CopyLink";
 import { UploadZone } from "../components/UploadZone";
@@ -13,6 +16,7 @@ import { sendsBack } from "../sendsBack";
 export function GuestHome() {
   const automatic = sendsBack(window.location.hostname);
   const windows = onWindows();
+  const collector = useQuery({ queryKey: ["collector"], queryFn: api.collector });
   return (
     <div className="stack-24">
       <div className="page-head">
@@ -44,8 +48,7 @@ export function GuestHome() {
             <h2>Download the collector</h2>
             <p>
               Right-click the zip, choose <b>Extract All...</b> and open the folder it makes (a USB stick
-              is fine). It is a small read-only script: the one thing it can install is a temporary
-              temperature driver, and only if you say yes.
+              is fine). It is a small read-only script. {installSentence(collector.data)}
             </p>
             <p>
               <a className="btn primary big" href="/api/collector.zip" download>

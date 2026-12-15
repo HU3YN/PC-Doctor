@@ -1,9 +1,12 @@
-// One box for "what is this?": a stop code, or a description of a problem.
+// One box for "what is this?": a stop code, or (for the owner, who has a
+// work log to search) a description of a problem.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 import { api, type StopCode } from "../api";
 import { ErrorNotice, SimilarCases } from "../components/Bits";
+import { looksLikeStopCode } from "../lookup";
 import { useDebounced } from "../useDebounced";
 
 export function StopCodeCard({ code, categories }: { code: StopCode; categories: Record<string, string> }) {
@@ -44,6 +47,35 @@ export function StopCodeCard({ code, categories }: { code: StopCode; categories:
   );
 }
 
+/** No stop code matched. A mistyped code gets "check it"; words get the two
+ *  pages that help with a problem described in words, since this box only
+ *  knows stop codes. */
+function NoMatch({ words, checkTo, checkLabel }: { words: boolean; checkTo: string; checkLabel: string }) {
+  if (!words) {
+    return (
+      <p className="muted small prose">
+        No stop code matches. Check the code against the screen: it starts with 0x, or is a name in
+        capitals such as VIDEO_TDR_FAILURE.
+      </p>
+    );
+  }
+  return (
+    <div className="stack-8 prose">
+      <p>No stop code matches those words. This box only finds blue-screen stop codes.</p>
+      <ul className="list">
+        <li>
+          If the PC still runs, the collector checks it and tells you what is wrong:{" "}
+          <Link to={checkTo}>{checkLabel}</Link>.
+        </li>
+        <li>
+          If the PC will not start, <Link to="/wont-start">Won&apos;t start</Link>: pick what you see
+          and get a checklist.
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 export function LookupPage() {
   const [text, setText] = useState("");
   const q = useDebounced(text.trim(), 300);
@@ -54,7 +86,9 @@ export function LookupPage() {
     placeholderData: (previous) => previous,
   });
   const auth = useQuery({ queryKey: ["auth"], queryFn: api.authStatus });
-  const master = Boolean(auth.data?.signed_in);
+  // Only the owner has a work log to search (members get a 403 there).
+  const master = auth.data?.role === "master";
+  const member = auth.data?.role === "member";
   const cases = useQuery({
     queryKey: ["lookup-cases", q],
     enabled: master && q.length >= 3,
@@ -72,7 +106,7 @@ export function LookupPage() {
           <p className="sub">
             {master
               ? "Type a stop code or describe the problem. You get what it means, where to look first, and the times you have fixed it before."
-              : "Type a stop code or describe the problem. You get what it means and where to look first."}
+              : "Type the stop code from a blue screen. You get what it means and where to look first."}
           </p>
         </div>
       </div>
@@ -81,8 +115,8 @@ export function LookupPage() {
           className="search"
           type="search"
           autoFocus
-          placeholder="0x124, VIDEO_TDR, or: restarts under load"
-          aria-label="Stop code or problem"
+          placeholder={master ? "0x124, VIDEO_TDR, or: restarts under load" : "0x124 or VIDEO_TDR_FAILURE"}
+          aria-label={master ? "Stop code or problem" : "Stop code"}
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
@@ -105,9 +139,7 @@ export function LookupPage() {
       <section className="section">
         <h2>{q ? "Blue-screen stop codes" : "Common blue-screen stop codes"}</h2>
         {found.length === 0 && codes.isSuccess && (
-          <p className="muted small">
-            No stop code matches. Check the code against the screen, or describe what the PC does instead.
-          </p>
+          <NoMatch words={!looksLikeStopCode(q)} checkTo={master ? "/get" : "/"} checkLabel={master ? "Get the collector" : member ? "My runs" : "Check a PC"} />
         )}
         {found.map((code) => (
           <StopCodeCard key={code.code} code={code} categories={categories} />

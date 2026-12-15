@@ -803,7 +803,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           </div>
           {series.isLoading && <Loading what="Loading the charts" />}
           <ErrorNotice error={series.error} />
-          {series.data && <RunCharts series={series.data} limits={limits} />}
+          {series.data && <RunCharts series={series.data} limits={limits} frameStats={data.frame_stats} />}
           <SensorTable run={data} />
         </section>
       )}

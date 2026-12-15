@@ -46,3 +46,34 @@ describe("axis ticks", () => {
     expect(new Set([109.5, 110].map(axisNumber)).size).toBe(2);
   });
 });
+
+describe("frameGaps", () => {
+  // Shaped like the smooth golf capture: the series starts 0.031 s into the
+  // capture, and a 2,822 ms alt-tab ends 151.987 s after the first frame.
+  const frames = {
+    t: [0.031, 149.095, 153.0, 178.066, 182.0],
+    avg_ms: [7.1, 72.571, 7.0, 91.232, 7.2],
+    max_ms: [12.0, 2822.433, 15.0, 3611.406, 14.0],
+  };
+  const stats = { long_gap_at_s: [151.987, 181.779], long_gap_ms_list: [2822.433, 3611.406] };
+
+  it("takes the gaps out of the line and shades where they were", async () => {
+    const { frameGaps } = await import("./Charts");
+    const gaps = frameGaps(frames, stats);
+    expect(gaps.max_ms).toEqual([12.0, null, 15.0, null, 14.0]);
+    expect(gaps.avg_ms).toEqual([7.1, null, 7.0, null, 7.2]);
+    expect(gaps.shaded).toHaveLength(2);
+    const [from, to] = gaps.shaded[0] ?? [0, 0];
+    expect(to).toBeCloseTo(152.018, 3);
+    expect(from).toBeCloseTo(152.018 - 2.822433, 3);
+  });
+
+  it("leaves the line alone without gaps or with an older result", async () => {
+    const { frameGaps } = await import("./Charts");
+    for (const none of [null, undefined, {}, { long_gap_at_s: [], long_gap_ms_list: [] }]) {
+      const gaps = frameGaps(frames, none);
+      expect(gaps.max_ms).toBe(frames.max_ms);
+      expect(gaps.shaded).toEqual([]);
+    }
+  });
+});

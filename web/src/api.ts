@@ -128,6 +128,12 @@ export interface FrameStats {
   spikes_per_min: number;
   hitch_count: number;
   enough_frames: boolean;
+  /** Frames over a second apart (alt-tab, loading screen): every number above
+   *  leaves them out. When each one ended, in seconds from the first frame,
+   *  and how long it was. Older results lack them. */
+  long_gap_count?: number;
+  long_gap_at_s?: number[];
+  long_gap_ms_list?: number[];
 }
 
 export interface DisplayInfo {

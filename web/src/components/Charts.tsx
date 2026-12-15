@@ -9,6 +9,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -16,7 +17,7 @@ import {
   YAxis,
 } from "recharts";
 
-import type { Series } from "../api";
+import type { FrameStats, Series } from "../api";
 import { formatNumber } from "../format";
 
 interface SeriesSpec {
@@ -82,6 +83,8 @@ interface TimeChartProps {
   /** Several limit lines, e.g. one per part on the temperatures chart. */
   limits?: LimitLine[];
   wide?: boolean;
+  /** Stretches of the x-axis to shade, [from, to] in seconds. */
+  shaded?: [number, number][];
 }
 
 export interface LimitLine {
@@ -106,7 +109,7 @@ function placeLimitLabels(lines: LimitLine[]): (LimitLine & { position: LabelPos
   return placed;
 }
 
-export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, limits, wide }: TimeChartProps) {
+export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, limits, wide, shaded }: TimeChartProps) {
   const last = rows.length > 0 ? Number(rows[rows.length - 1]?.t ?? 0) : 0;
   const limitLines = placeLimitLabels([...(limit ? [limit] : []), ...(limits ?? [])]);
   return (
@@ -156,6 +159,18 @@ export function TimeChart({ title, unit, rows, series, note, zeroBased, limit, l
               cursor={{ stroke: "var(--axis)", strokeWidth: 1 }}
               isAnimationActive={false}
             />
+            {/* Shaded stretches sit behind the lines, in the axis colour: context, not data. */}
+            {(shaded ?? []).map(([from, to]) => (
+              <ReferenceArea
+                key={`${from}-${to}`}
+                x1={from}
+                x2={to}
+                ifOverflow="hidden"
+                fill="var(--axis)"
+                fillOpacity={0.45}
+                stroke="none"
+              />
+            ))}
             {/* extendDomain: a limit above (or below) the readings still shows. */}
             {limitLines.map((line) => (
               <ReferenceLine
@@ -283,10 +298,62 @@ export function temperatureLimits(
   return lines;
 }
 
-export function RunCharts({ series, limits = {} }: { series: Series; limits?: Record<string, number> }) {
+/** The frame-time chart's line without the long gaps (frames over a second
+ *  apart: an alt-tab, a loading screen), which the frame-time numbers leave
+ *  out, and where those gaps were, to shade.
+ *
+ *  The series keeps each bucket's average and slowest frame, so a bucket with
+ *  a gap in it peaks at the gap (3,600 ms on a smooth run). Those buckets are
+ *  left out of the line, which breaks there. Each gap is shaded from when its
+ *  last frame before it was shown to when the next one was: the analysis
+ *  gives when each gap ended, counted from the first frame, and the series'
+ *  first time is that first frame on the chart's clock. */
+export function frameGaps(
+  frames: NonNullable<Series["frames"]>,
+  stats: Pick<FrameStats, "long_gap_at_s" | "long_gap_ms_list"> | null | undefined,
+): { avg_ms: (number | null)[]; max_ms: (number | null)[]; shaded: [number, number][] } {
+  const ends = stats?.long_gap_at_s ?? [];
+  const lengths = stats?.long_gap_ms_list ?? [];
+  if (ends.length === 0 || ends.length !== lengths.length || frames.t.length === 0) {
+    return { avg_ms: frames.avg_ms, max_ms: frames.max_ms, shaded: [] };
+  }
+  const start = frames.t[0] ?? 0;
+  const shaded = ends.map((end, index): [number, number] => {
+    const to = start + end;
+    return [Math.max(start, to - (lengths[index] ?? 0) / 1000), to];
+  });
+  // Every frame at least as long as the shortest gap is a gap (the series
+  // rounds to 3 decimals, hence the small allowance).
+  const shortest = Math.min(...lengths) - 0.01;
+  const inGap = frames.max_ms.map((worst) => worst >= shortest);
+  return {
+    avg_ms: frames.avg_ms.map((value, index) => (inGap[index] ? null : value)),
+    max_ms: frames.max_ms.map((value, index) => (inGap[index] ? null : value)),
+    shaded,
+  };
+}
+
+export function RunCharts({
+  series,
+  limits = {},
+  frameStats,
+}: {
+  series: Series;
+  limits?: Record<string, number>;
+  frameStats?: FrameStats | null;
+}) {
   const charts = [];
   const frames = series.frames;
   if (frames && frames.t.length > 1) {
+    const gaps = frameGaps(frames, frameStats);
+    const note = [
+      "Lower and flatter is better. Peaks in the slowest-frame line are stutters: single frames that took far longer than the ones around them.",
+      gaps.shaded.length > 0
+        ? "Shaded: times with no new frame for over a second, such as while another window was in front (alt-tab). They are left out of the line and not counted."
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     charts.push(
       <TimeChart
         key="frames"
@@ -294,12 +361,13 @@ export function RunCharts({ series, limits = {} }: { series: Series; limits?: Re
         unit="ms"
         zeroBased
         wide
-        rows={toRows(frames.t, { max_ms: frames.max_ms, avg_ms: frames.avg_ms })}
+        rows={toRows(frames.t, { max_ms: gaps.max_ms, avg_ms: gaps.avg_ms })}
         series={[
           { key: "avg_ms", label: "Average", color: "var(--series-1)" },
           { key: "max_ms", label: "Slowest frame", color: "var(--series-2)" },
         ]}
-        note="Lower and flatter is better. Peaks in the slowest-frame line are stutters: single frames that took far longer than the ones around them."
+        shaded={gaps.shaded}
+        note={note}
       />,
     );
   }

@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api";
+import { installSentence } from "../collectorText";
 import { ErrorNotice, Icon } from "../components/Bits";
 
 export function GetCollectorPage() {
@@ -17,8 +18,7 @@ export function GetCollectorPage() {
           <h1>Get the collector</h1>
           <p className="sub prose">
             The collector is a small read-only script. It runs from a USB stick and saves what it
-            finds back onto the stick. The one thing it can install is a temporary temperature
-            driver, and only if you say yes.
+            finds back onto the stick. {installSentence(info.data)}
           </p>
         </div>
         {info.data?.available && (

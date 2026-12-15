@@ -146,8 +146,8 @@ export function WorkLogPage() {
                 <tr>
                   <th className="status">Status</th>
                   <th>Job</th>
-                  <th>Kind of fault</th>
-                  <th className="num">Date</th>
+                  <th className="desk-only">Kind of fault</th>
+                  <th className="num desk-only">Date</th>
                 </tr>
               </thead>
               <tbody>
@@ -169,6 +169,12 @@ export function WorkLogPage() {
                           {[entry.device, entry.is_demo ? "Demo" : ""].filter(Boolean).join(" · ")}
                         </div>
                       )}
+                      {/* Phones: the kind and date columns fold into one line here. */}
+                      <div className="cell-sub phone-only">
+                        {[meta.data?.categories[entry.category] ?? entry.category, formatDate(entry.occurred_on)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
                       {(entry.fix || entry.root_cause) && (
                         <div className="small prose mt-4">
                           {entry.fix ? `Fix: ${entry.fix}` : `Cause: ${entry.root_cause}`}
@@ -180,8 +186,8 @@ export function WorkLogPage() {
                         </div>
                       )}
                     </td>
-                    <td className="small">{meta.data?.categories[entry.category] ?? entry.category}</td>
-                    <td className="num small">{formatDate(entry.occurred_on)}</td>
+                    <td className="small desk-only">{meta.data?.categories[entry.category] ?? entry.category}</td>
+                    <td className="num small desk-only">{formatDate(entry.occurred_on)}</td>
                   </tr>
                 ))}
               </tbody>

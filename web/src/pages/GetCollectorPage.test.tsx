@@ -52,6 +52,9 @@ describe("GetCollectorPage", () => {
     show({ includes_temperature_tools: false });
     expect(await screen.findByText(/needs LibreHardwareMonitor started by hand/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/works from the same download/);
+    // The opening sentence must not promise the driver this zip lacks.
+    expect(document.body.textContent).toMatch(/It installs nothing/);
+    expect(document.body.textContent).not.toMatch(/can install is a temporary temperature driver/);
   });
 
   it("says the collector fetches PresentMon itself when the server lacks it", async () => {
