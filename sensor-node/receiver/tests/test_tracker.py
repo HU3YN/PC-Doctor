@@ -134,3 +134,84 @@ def test_long_run_keeps_memory_bounded():
     boot = t.boots[0]
     assert len(boot.seen) <= 2 * tracker.WINDOW
     assert boot.lost == 0
+
+
+def test_huge_jump_is_held_back_and_does_not_count_as_loss():
+    """One forged packet with the real node id and a far-ahead seq must not
+    turn everything in between into 'lost'."""
+    t = SequenceTracker()
+    feed(t, [0, 1, 2, 3])
+    result = t.handle(reading(3 + 10_000_000), 5.0)
+    assert result.kind == tracker.SUSPICIOUS
+    assert t.handle(reading(4), 6.0).kind == tracker.NEXT  # the real node carries on
+    boot = t.boots[0]
+    assert boot.suspicious == 1
+    assert (boot.expected, boot.unique, boot.lost) == (5, 5, 0)
+    assert boot.last_arrival_s == 6.0
+
+
+def test_jump_limit_is_a_day_of_samples_at_the_measured_rate():
+    t = SequenceTracker()
+    feed(t, [0, 1])  # 1000 ms apart by the node's clock
+    day = 24 * 60 * 60
+    assert t.boots[0].max_jump() == day
+    assert t.handle(reading(1 + day), 2.0).kind == tracker.GAP
+    t2 = SequenceTracker()
+    feed(t2, [0, 1])
+    assert t2.handle(reading(2 + day), 2.0).kind == tracker.SUSPICIOUS
+
+
+def test_jump_limit_cannot_be_pushed_far_by_a_forged_clock():
+    t = SequenceTracker()
+    t.handle(reading(0, uptime_ms=0), 0.0)
+    t.handle(reading(1, uptime_ms=1), 1.0)  # claims 1 ms per sample
+    assert t.boots[0].max_jump() == 24 * 60 * 60 * 1000 // tracker.MIN_INTERVAL_MS
+    t.handle(reading(2, uptime_ms=4_000_000_000), 2.0)  # claims ages per sample
+    assert t.boots[0].max_jump() == 24 * 60 * 60 * 1000 // tracker.MAX_INTERVAL_MS
+
+
+def test_long_outage_is_accepted_once_the_stream_continues():
+    """A real gap of more than a day: two packets in a row from the far side
+    confirm it. Tracking carries on, and the gap is left out of the loss."""
+    t = SequenceTracker()
+    feed(t, [0, 1, 2])
+    far = 2 + 200_000
+    assert t.handle(reading(far), 3.0).kind == tracker.SUSPICIOUS
+    assert t.handle(reading(far + 2), 4.0).kind == tracker.GAP  # far + 1 lost
+    assert t.handle(reading(far + 3), 5.0).kind == tracker.NEXT
+    boot = t.boots[0]
+    assert boot.skipped == 200_000 - 1
+    assert (boot.unique, boot.lost) == (6, 1)
+
+
+def test_suspicious_packet_not_followed_up_is_forgotten():
+    t = SequenceTracker()
+    feed(t, [0, 1, 2])
+    far = 2 + 200_000
+    assert t.handle(reading(far), 3.0).kind == tracker.SUSPICIOUS
+    assert t.handle(reading(3), 4.0).kind == tracker.NEXT  # real packet in between
+    assert t.handle(reading(far + 1), 5.0).kind == tracker.SUSPICIOUS
+    assert t.boots[0].skipped == 0
+
+
+def test_number_of_boots_is_capped_and_least_recently_used_dropped():
+    t = SequenceTracker(max_boots=4)
+    t.handle(reading(0), 0.0)  # the real node
+    for i in range(1, 100):
+        t.handle(reading(0, node=i), float(i))  # forged ids
+        t.handle(reading(i), float(i))  # the real node keeps sending
+    assert len(t.boots) == 4
+    assert t.boots_dropped == 96
+    real = [b for b in t.boots if b.node_id == NODE]
+    assert len(real) == 1
+    assert (real[0].unique, real[0].lost) == (100, 0)
+
+
+def test_default_boot_cap():
+    t = SequenceTracker()
+    for i in range(1000):
+        t.handle(reading(0, node=i), float(i))
+    assert len(t.boots) == tracker.MAX_BOOTS == 16
+    assert t.boots_dropped == 1000 - 16
+    # A dropped id that comes back starts afresh.
+    assert t.handle(reading(1, node=0), 2000.0).kind == tracker.FIRST

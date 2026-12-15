@@ -89,7 +89,11 @@ the graphics card intake), away from the direct exhaust of any one part.
 
 At start-up the node prints an I2C scan (it should list 0x44 or 0x45), its
 random node id, and then one line per sample with the sequence number,
-temperature, humidity and whether the UDP send worked. To sample at a
+temperature, humidity and whether the UDP send worked. A task watchdog
+restarts the board if the loop ever stops for 8 s (it never blocks for more
+than about 100 ms). If Wi-Fi drops, the ESP32's own reconnect is tried
+first; a new attempt is started 30 s after one has failed, and after 2
+minutes even if the attempt still looks to be in progress. To sample at a
 different rate, add for example `-DPCD_SAMPLE_INTERVAL_MS=500` to
 `build_flags` in `platformio.ini` (do not go below about 50 ms).
 
@@ -118,19 +122,50 @@ It listens on UDP port 9750 on every network interface. On Windows, allow
 Python through the firewall for private networks when asked (or add an
 inbound rule for UDP 9750), or nothing will arrive.
 
-Each packet is checked (length, the `PD` magic bytes, the version, and a
-CRC-16) before it is used; anything else is counted as rejected. The CSV
-has one row per sample:
+Each packet is checked (length, the `PD` magic bytes, the version, a
+CRC-16, and that the values are ones the sensor can report: -45 to 130 degC
+and 0 to 100 %RH) before it is used; anything else is counted as rejected.
+The CSV has one row per sample:
 
 ```
-elapsed_s,case_temp_c,case_humidity_pct
-0.482,32.10,38.05
+elapsed_s,case_temp_c,case_humidity_pct,node_id
+0.482,32.10,38.05,1a2b3c4d
 ```
 
-`elapsed_s` is seconds since the receiver started, by the PC's clock. If the
+`elapsed_s` is seconds since the receiver started, by the PC's clock.
+`node_id` is the id of the node that sent the row (see below), so rows from
+a second node, or from a restart, can be told apart. If the
 sensor read failed on the node, the packet still arrives (so you know the
 node is alive) and that value is left empty in the CSV rather than written
 as 0. Duplicates are not written.
+
+### Run it on a trusted network
+
+The CRC-16 only catches damaged packets. It is not authentication: anyone
+on the same network can send packets the receiver will accept. So run the
+receiver on your own home network, not on a shared or public one. Two
+options narrow what is accepted:
+
+```
+python -m case_sensor --csv case.csv --allow-from 192.168.1.50   # the node's IP
+python -m case_sensor --csv case.csv --node-id 1a2b3c4d          # one boot of one node
+```
+
+`--allow-from` takes the node's IP address (give it a fixed address in the
+router). `--node-id` takes the id the node prints at start-up; the node picks
+a new one every time it powers on, so this only suits a single run.
+
+Even without them, a stray or forged packet can only do limited harm: the
+receiver tracks at most 16 node boots (the one heard from least recently is
+dropped, and the summary says how many were), and a sequence number that
+jumps more than a day of samples ahead is held back as suspicious rather
+than counted as a huge loss. A day of samples is worked out from the node's
+own clock (86,400 at the default 1 Hz). If the next packet carries on from
+the held-back one, the jump was real (the node was out of touch for over a
+day): counting carries on, and the samples in that gap are left out of the
+loss figure. A possible version 2 of the packet could add a keyed checksum
+(HMAC) with a shared secret; that would need a firmware change, so it is not
+done.
 
 ### Measuring loss and sample rate
 
@@ -148,8 +183,10 @@ python -m case_sensor --csv case.csv --duration 600 --quiet
 | lost | expected - received. The node counts samples *taken*, so a sample missed while Wi-Fi was down counts as lost too. |
 | loss | lost / expected, in %. |
 | duplicates, reordered | Packets the network delivered twice or out of order. Reordered ones are not lost. |
-| rejected | Datagrams that failed the length, magic, version or CRC check. |
-| node boots seen | The node picks a new id at each power-on; more than 1 means it restarted (or there is more than one node). |
+| rejected | Datagrams that failed a check, by reason: `length`, `magic`, `version`, `crc`, `range` (impossible value), `sender` (not `--allow-from`), `node_id` (not `--node-id`). |
+| node boots seen | The node picks a new id at each power-on; more than 1 means it restarted (or there is more than one node, or a stray sender). |
+| suspicious jumps | Only shown if any: packets more than a day of samples ahead, held back (see above). |
+| boots dropped | Only shown if any: boots forgotten to stay at 16; their numbers are not in the summary. |
 | sample rate | Samples per second by the **node's** clock (`uptime_ms` and sequence numbers), so Wi-Fi delays do not affect it. Should be close to 1.000 Hz. |
 | receive rate | Packets that arrived per second by the PC's clock, first to last packet - about sample rate x (1 - loss). |
 
@@ -230,6 +267,10 @@ Be clear about what has and has not been checked:
 - **There are no measured numbers yet** - no loss figure, no real sample
   rate, no temperatures. Any numbers in this README are examples of the
   output format, not measurements.
+
+- **The watchdog and the Wi-Fi retry logic** compile, but whether the
+  watchdog restarts the board on a hang, and how the Wi-Fi status reads
+  during a slow connection, have not been seen on a board.
 
 What *has* been checked, on a PC: the packet encoder/decoder and the SHT31
 checksum and conversion (24 host tests in `firmware/test_host`, built with

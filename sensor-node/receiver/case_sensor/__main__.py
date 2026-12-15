@@ -8,6 +8,7 @@ python -m case_sensor --simulate --loss 0.05      pretend to be a node
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import sys
 
 from . import receiver, simulate
@@ -25,6 +26,23 @@ def positive(text: str) -> float:
     value = float(text)
     if value <= 0:
         raise argparse.ArgumentTypeError("must be above 0")
+    return value
+
+
+def ipv4_address(text: str) -> str:
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be an IPv4 address, e.g. 192.168.1.50") from None
+
+
+def node_id(text: str) -> int:
+    try:
+        value = int(text, 16)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be 8 hex digits, e.g. 1a2b3c4d") from None
+    if not 0 <= value <= 0xFFFFFFFF:
+        raise argparse.ArgumentTypeError("must fit in 32 bits (8 hex digits)")
     return value
 
 
@@ -46,9 +64,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     listen = parser.add_argument_group("listening (the default)")
     listen.add_argument(
-        "--csv", metavar="PATH", help="write elapsed_s,case_temp_c,case_humidity_pct here"
+        "--csv",
+        metavar="PATH",
+        help="write elapsed_s,case_temp_c,case_humidity_pct,node_id here",
     )
     listen.add_argument("--duration", type=positive, metavar="SECONDS", help="stop after this long")
+    listen.add_argument(
+        "--allow-from",
+        type=ipv4_address,
+        metavar="IP",
+        help="only accept packets from this address (the node's IP)",
+    )
+    listen.add_argument(
+        "--node-id",
+        type=node_id,
+        metavar="HEX",
+        help="only accept this node id (it changes at every power-on of the node)",
+    )
 
     sim = parser.add_argument_group("simulating a node")
     sim.add_argument(
@@ -94,12 +126,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     host = args.host or "0.0.0.0"
+    filters = {"allow_from": args.allow_from, "node_id": args.node_id}
     if args.csv:
         # newline="" is what the csv module wants: it writes its own line ends.
         with open(args.csv, "w", newline="", encoding="utf-8") as csv_file:
-            summary = receiver.listen(host, args.port, csv_file, args.duration, args.quiet)
+            summary = receiver.listen(
+                host, args.port, csv_file, args.duration, args.quiet, **filters
+            )
     else:
-        summary = receiver.listen(host, args.port, None, args.duration, args.quiet)
+        summary = receiver.listen(host, args.port, None, args.duration, args.quiet, **filters)
     print()
     print(summary.format())
     return 0

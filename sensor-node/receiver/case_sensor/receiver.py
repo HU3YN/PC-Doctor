@@ -11,6 +11,7 @@ The work is split in two so it can be tested without a network:
 from __future__ import annotations
 
 import csv
+import errno
 import socket
 import threading
 import time
@@ -21,7 +22,23 @@ from typing import TextIO
 from . import tracker
 from .packet import PacketError, Reading, decode
 
-CSV_HEADER = ["elapsed_s", "case_temp_c", "case_humidity_pct"]
+# node_id is last so a reader that goes by column position still finds the
+# first three where they always were.
+CSV_HEADER = ["elapsed_s", "case_temp_c", "case_humidity_pct", "node_id"]
+
+# What the firmware can send. Its SHT31 conversion maps the sensor's 16-bit
+# raw values onto exactly -45..130 degC and 0..100 %RH (the datasheet
+# formulas), so anything outside is not from our node and is rejected.
+TEMP_RANGE_CENTI_C = (-4500, 13000)
+HUMIDITY_RANGE_CENTI_PCT = (0, 10000)
+
+# Big enough for any UDP datagram. With a smaller buffer Windows raises an
+# error for a datagram that does not fit (WinError 10040) instead of cutting
+# it short as Linux does.
+RECV_BUFFER = 65535
+
+# WSAEMSGSIZE: the Windows error for "datagram bigger than the buffer".
+_WSAEMSGSIZE = 10040
 
 
 @dataclass(frozen=True)
@@ -38,6 +55,9 @@ class Summary:
     lost: int
     rejected: dict[str, int]  # reason -> count
     boots: int  # distinct node runs (a restart picks a new node id)
+    boots_dropped: int  # boots forgotten to keep the number tracked bounded
+    suspicious: int  # jumps of more than a day ahead, held back
+    skipped: int  # samples in confirmed long jumps, left out of the loss figure
     sample_interval_ms: float | None  # by the node's own clock
     arrival_span_s: float  # first to last packet of each boot, added up
 
@@ -84,14 +104,31 @@ class Summary:
         ]
         if self.too_old:
             lines.append(f"  too late to place  {self.too_old}")
+        if self.suspicious:
+            lines.append(f"  suspicious jumps   {self.suspicious} (held back, not counted as loss)")
+        if self.skipped:
+            lines.append(f"  long-gap samples   {self.skipped} (not counted either way)")
+        if self.boots_dropped:
+            lines.append(
+                f"  boots dropped      {self.boots_dropped} (over {tracker.MAX_BOOTS}; "
+                "their numbers are not in this summary)"
+            )
         return "\n".join(lines)
 
 
 class Receiver:
     """Checks, tracks and records datagrams. Not tied to a socket."""
 
-    def __init__(self, csv_file: TextIO | None, start_s: float) -> None:
+    def __init__(
+        self,
+        csv_file: TextIO | None,
+        start_s: float,
+        allow_from: str | None = None,
+        node_id: int | None = None,
+    ) -> None:
         self.start_s = start_s
+        self.allow_from = allow_from  # only accept datagrams from this address
+        self.node_id = node_id  # only accept packets with this node id
         self.tracker = tracker.SequenceTracker()
         self.rejected: Counter[str] = Counter()
         self.packets = 0
@@ -100,16 +137,32 @@ class Receiver:
             self._writer = csv.writer(csv_file)
             self._writer.writerow(CSV_HEADER)
 
-    def handle_datagram(self, data: bytes, arrival_s: float) -> str:
-        """Processes one datagram and returns a one-line description of it."""
+    def handle_datagram(self, data: bytes, arrival_s: float, sender: str | None = None) -> str:
+        """Processes one datagram and returns a one-line description of it.
+        `sender` is the source IP address, checked against allow_from."""
+        if self.allow_from is not None and sender != self.allow_from:
+            self.rejected["sender"] += 1
+            return f"rejected (sender): not from {self.allow_from}"
         try:
             reading = decode(data)
         except PacketError as error:
             self.rejected[error.reason] += 1
             return f"rejected ({error.reason}): {error}"
+        if self.node_id is not None and reading.node_id != self.node_id:
+            self.rejected["node_id"] += 1
+            return f"rejected (node_id): node {reading.node_id:08x}, want {self.node_id:08x}"
+        problem = out_of_range(reading)
+        if problem:
+            self.rejected["range"] += 1
+            return f"rejected (range): {problem}"
 
         self.packets += 1
         result = self.tracker.handle(reading, arrival_s)
+        if result.kind == tracker.SUSPICIOUS:
+            return (
+                f"seq={reading.seq} jumps {result.missing + 1} ahead, more than a day "
+                "of samples: held back, ignored"
+            )
         if result.kind in (tracker.DUPLICATE, tracker.TOO_OLD):
             return f"seq={reading.seq} {result.kind}, ignored"
 
@@ -129,6 +182,7 @@ class Receiver:
                 f"{elapsed_s:.3f}",
                 "" if temp is None else f"{temp:.2f}",
                 "" if humidity is None else f"{humidity:.2f}",
+                f"{reading.node_id:08x}",
             ]
         )
 
@@ -146,13 +200,30 @@ class Receiver:
             duplicates=sum(b.duplicates for b in boots),
             reordered=sum(b.reordered for b in boots),
             too_old=sum(b.too_old for b in boots),
+            suspicious=sum(b.suspicious for b in boots),
+            skipped=sum(b.skipped for b in boots),
             expected=sum(b.expected for b in boots),
             lost=sum(b.lost for b in boots),
             rejected=dict(self.rejected),
             boots=len(boots),
+            boots_dropped=self.tracker.boots_dropped,
             sample_interval_ms=interval_ms,
             arrival_span_s=sum(b.last_arrival_s - b.first_arrival_s for b in boots),
         )
+
+
+def out_of_range(reading: Reading) -> str | None:
+    """Why a valid-looking packet holds a value the node cannot send, or None.
+    Only fields flagged as real are checked; a failed read sends 0."""
+    if reading.temp_c is not None:
+        low, high = TEMP_RANGE_CENTI_C
+        if not low <= reading.temp_centi_c <= high:
+            return f"temperature {reading.temp_c:.2f} C is outside -45..130 C"
+    if reading.humidity_pct is not None:
+        low, high = HUMIDITY_RANGE_CENTI_PCT
+        if not low <= reading.humidity_centi_pct <= high:
+            return f"humidity {reading.humidity_pct:.2f} % is outside 0..100 %"
+    return None
 
 
 def describe(reading: Reading, result: tracker.Result) -> str:
@@ -178,20 +249,25 @@ def listen(
     duration_s: float | None = None,
     quiet: bool = False,
     ready: threading.Event | None = None,
+    allow_from: str | None = None,
+    node_id: int | None = None,
+    sock: socket.socket | None = None,
 ) -> Summary:
     """Receives until duration_s has passed or Ctrl+C, then returns the summary.
 
     `ready`, if given, is set once the socket is bound (the tests use it to
-    know when to start sending).
+    know when to start sending). `allow_from` and `node_id` are optional
+    filters (see Receiver). `sock` lets a test hand in a stand-in socket.
     """
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if sock is None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.bind((host, port))
         # Wake up twice a second even with no traffic, so a duration limit
         # is noticed and Ctrl+C works promptly on every OS.
         sock.settimeout(0.5)
         start = time.monotonic()
-        receiver = Receiver(csv_file, start)
+        receiver = Receiver(csv_file, start, allow_from=allow_from, node_id=node_id)
         if ready is not None:
             ready.set()
         if not quiet:
@@ -199,10 +275,19 @@ def listen(
         try:
             while duration_s is None or time.monotonic() - start < duration_s:
                 try:
-                    data, (sender, _port) = sock.recvfrom(2048)
+                    data, (sender, _port) = sock.recvfrom(RECV_BUFFER)
                 except TimeoutError:
                     continue
-                line = receiver.handle_datagram(data, time.monotonic())
+                except OSError as error:
+                    if not is_too_big(error):
+                        raise
+                    # Windows: a datagram bigger than the buffer. Not ours
+                    # (ours are 22 bytes), so count it and carry on.
+                    receiver.rejected["length"] += 1
+                    if not quiet:
+                        print("rejected (length): datagram bigger than the receive buffer")
+                    continue
+                line = receiver.handle_datagram(data, time.monotonic(), sender)
                 if csv_file is not None:
                     csv_file.flush()  # so a crash or Ctrl+C loses nothing
                 if not quiet:
@@ -212,3 +297,8 @@ def listen(
         return receiver.summary(time.monotonic())
     finally:
         sock.close()
+
+
+def is_too_big(error: OSError) -> bool:
+    """True for "datagram bigger than the buffer" on any OS."""
+    return error.errno == errno.EMSGSIZE or getattr(error, "winerror", None) == _WSAEMSGSIZE
