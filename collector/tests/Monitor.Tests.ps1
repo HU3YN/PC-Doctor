@@ -241,6 +241,7 @@ Describe 'Send-PCDoctorLiveBatch' {
             $client = [pscustomobject]@{ Posted = $posted }
             $client | Add-Member -MemberType ScriptMethod -Name PostAsync -Value {
                 param($Url, $Content)
+                $null = $Url  # PostAsync(url, content): only the body is kept
                 $this.Posted.Add($Content.ReadAsStringAsync().Result)
                 $source = New-Object 'System.Threading.Tasks.TaskCompletionSource[System.Net.Http.HttpResponseMessage]'
                 $source.SetResult((New-Object System.Net.Http.HttpResponseMessage([System.Net.HttpStatusCode]::OK)))
