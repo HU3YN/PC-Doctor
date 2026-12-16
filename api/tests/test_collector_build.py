@@ -507,3 +507,16 @@ def test_the_download_is_built_once_and_again_when_a_file_changes(tmp_path, monk
     assert len(builds) == 2 and changed != first
     (folder / "tools" / PRESENTMON).write_bytes(PINNED)  # a tool added
     assert collector_build.collector_zip_cached(folder) != changed and len(builds) == 3
+
+
+def test_the_api_image_copies_every_collector_file():
+    # The Dockerfile lists the collector files by hand; it once left out the
+    # monitor and the memory test, so the server's collector zip lacked them
+    # (found 2026-12-16). Every file the zip carries must be copied.
+    from pathlib import Path
+
+    from pcdoctor_api.services.collector_build import COLLECTOR_FILES
+
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    missing = [name for name in COLLECTOR_FILES if f"collector/{name}" not in dockerfile]
+    assert missing == [], f"api/Dockerfile does not copy: {missing}"
