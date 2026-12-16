@@ -636,13 +636,18 @@ def test_every_response_carries_the_security_headers(client, guest):
         assert response.headers["x-frame-options"] == "DENY"
         policy = response.headers["content-security-policy"]
         assert "script-src 'self'" in policy and "frame-ancestors 'none'" in policy
+        # The device tests page may ask for the microphone and camera; only this site.
+        permissions = response.headers["permissions-policy"]
+        assert "microphone=(self)" in permissions and "camera=(self)" in permissions
+        assert "geolocation=()" in permissions and "usb=()" in permissions
     # The nginx copy of the policy (Docker) must match the API's.
     from pathlib import Path
 
-    from pcdoctor_api.main import CONTENT_SECURITY_POLICY
+    from pcdoctor_api.main import CONTENT_SECURITY_POLICY, PERMISSIONS_POLICY
 
     snippet = (Path(__file__).resolve().parents[2] / "web" / "security-headers.conf").read_text()
     assert f'Content-Security-Policy "{CONTENT_SECURITY_POLICY}"' in snippet
+    assert f'Permissions-Policy "{PERMISSIONS_POLICY}"' in snippet
 
 
 def second_browser(client):

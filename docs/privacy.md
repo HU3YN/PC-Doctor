@@ -330,6 +330,23 @@ stored. Either way: photograph the PC, not people or paperwork.
 If the optional AI helper is switched on and you press its button, that photo
 or text is sent to Anthropic's API. It is never sent automatically.
 
+## Device tests
+
+The **Device tests** page (`/device-tests`) runs in the browser on the PC
+being checked and sends nothing. The microphone and camera are asked for only
+when you click Start; the sound goes to the level bar and the picture to the
+page, nothing is recorded or uploaded, and both stop on Stop, when the page is
+left and (the camera) when the tab is hidden. The browser allows them only on
+a secure address or `localhost`, so the server's Permissions-Policy allows
+them for its own pages (`microphone=(self), camera=(self)`) and for no other
+site or frame. The keys pressed are counted on the page, never typed text
+kept. The marks and notes stay in the browser tab (session storage) until it
+is closed. The results text holds the marks, key and button counts, the
+loudest microphone level and the camera's picture size, never the device names
+(a headset's name can include its owner's). It leaves the page only when you
+copy it or press **Add to the run's notes** (master only), which saves it in
+that run's notes on this server.
+
 ## The work log
 
 The work log is your own notes about repairs. The rule is the same: the

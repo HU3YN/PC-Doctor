@@ -30,6 +30,9 @@ const ReportPage = lazy(() => import("./pages/ReportPage").then((m) => ({ defaul
 const CompareReportPage = lazy(() =>
   import("./pages/ReportPage").then((m) => ({ default: m.CompareReportPage })),
 );
+const DeviceTestsPage = lazy(() =>
+  import("./pages/DeviceTestsPage").then((m) => ({ default: m.DeviceTestsPage })),
+);
 const InboxPage = lazy(() => import("./pages/InboxPage").then((m) => ({ default: m.InboxPage })));
 
 function Footer({ master }: { master: boolean }) {
@@ -59,6 +62,7 @@ function Footer({ master }: { master: boolean }) {
 const TOOLS = [
   { to: "/lookup", label: "Look up a stop code" },
   { to: "/wont-start", label: "Won't start" },
+  { to: "/device-tests", label: "Device tests" },
   { to: "/get", label: "Get the collector" },
 ];
 
@@ -263,6 +267,7 @@ export function App() {
             <Route path="/lookup" element={<LookupPage />} />
             <Route path="/wont-start" element={<DeadPcPage />} />
             <Route path="/get" element={<GetCollectorPage />} />
+            <Route path="/device-tests" element={<DeviceTestsPage master />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/live" element={<LiveListPage />} />
             <Route path="/live/:id" element={<LivePage />} />
@@ -279,6 +284,7 @@ export function App() {
             <Route path="/compare/report" element={<CompareReportPage />} />
             <Route path="/lookup" element={<LookupPage />} />
             <Route path="/wont-start" element={<DeadPcPage guest />} />
+            <Route path="/device-tests" element={<DeviceTestsPage />} />
             <Route path="*" element={<MemberHome />} />
           </Routes>
         ) : (
@@ -291,6 +297,7 @@ export function App() {
             <Route path="/lookup" element={<LookupPage />} />
             <Route path="/wont-start" element={<DeadPcPage guest />} />
             <Route path="/get" element={<GuestHome />} />
+            <Route path="/device-tests" element={<DeviceTestsPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="*" element={<LoginPage />} />
           </Routes>

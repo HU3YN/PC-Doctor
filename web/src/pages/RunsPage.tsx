@@ -96,6 +96,9 @@ export function RunsPage() {
               : "Drop a collector zip below to analyse a PC."}
           </p>
         </div>
+        <Link className="btn" to="/device-tests">
+          Device tests
+        </Link>
       </div>
       <UploadZone />
       <OutdatedRuns />

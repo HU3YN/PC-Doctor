@@ -716,6 +716,11 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
               Service report
             </Link>
           )}
+          {!limited && (
+            <Link className="btn" to={`/device-tests?run=${encodeURIComponent(data.id)}`}>
+              Device tests
+            </Link>
+          )}
           {shared && (
             <Link className="btn" to={`/r/${encodeURIComponent(key)}/report`}>
               Print this result

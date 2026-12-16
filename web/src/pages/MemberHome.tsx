@@ -30,6 +30,9 @@ export function MemberHome() {
           <h1>My runs</h1>
           <p className="sub">The PCs you have checked. Only you and the technician can see them.</p>
         </div>
+        <Link className="btn" to="/device-tests">
+          Device tests
+        </Link>
       </div>
       <UploadZone />
       <ErrorNotice error={runs.error} />

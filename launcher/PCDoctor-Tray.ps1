@@ -1960,6 +1960,10 @@ function New-Window {
     $folderLink.add_LinkClicked({ Invoke-Safely { Start-Process explorer.exe -ArgumentList "`"$homeDir`"" } })
     $logLink = New-Link 'Open the log'
     $logLink.add_LinkClicked({ Invoke-Safely { Open-Logs } })
+    # Screen, keyboard, speakers, microphone and camera checks in the browser.
+    $deviceLink = New-Link 'Device tests'
+    $deviceLink.add_LinkClicked({ Invoke-Safely { Start-Process "$script:url/device-tests" } })
+    $links.Controls.Add($deviceLink)
     $links.Controls.Add($folderLink)
     $links.Controls.Add($logLink)
     $removeLink = New-Link 'Remove PC Doctor from this PC...'

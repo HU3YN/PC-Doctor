@@ -81,6 +81,7 @@ There are three kinds of visitor.
 | **Starts Windows, no network** | Run the collector from a USB stick. The result is saved on the stick; drop the zip on the **Runs** page later. |
 | **Will not start** | On the master, open **Photos** and show the QR code. Scan it with a phone and snap the error screen, the motherboard LEDs or the damaged part. The photo lands in the master's inbox within seconds, with any stop code already read and matched to earlier jobs. No app or sign-in on the phone. |
 | **Shows nothing at all** | **Won't start** (under **Tools** for the master) has a checklist for each symptom (dead, debug LED on DRAM, beeps, ...). |
+| **A laptop part seems faulty** | Open **Device tests** in its browser (a link on the home pages, under **Tools** for the master, on a run's page, and in the PC Doctor window): full-screen colours for dead pixels and backlight bleed, a keyboard that lights each key and shows stuck or double-pressing keys, mouse and touchpad buttons and wheel, touch screen, left and right speakers with a sweep, a microphone level and a camera preview. Mark each Pass, Fail or Skip, then copy the results as text or add them to the run's notes. |
 
 Every route ends the same way for the master: **Log this job**. The work log
 is the memory: next time the same stop code, part or symptom turns up, the

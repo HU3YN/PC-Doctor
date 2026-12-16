@@ -71,12 +71,15 @@ CONTENT_SECURITY_POLICY = (
     "img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; "
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
+PERMISSIONS_POLICY = "geolocation=(), microphone=(self), camera=(self), payment=(), usb=()"
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     # A private link (/r/<key>) must never travel to another site as a referrer.
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
-    "Permissions-Policy": "geolocation=(), microphone=(), payment=(), usb=()",
+    # The device tests page (/device-tests) asks for the microphone and camera
+    # on a click; no other site, and no frame, may use them.
+    "Permissions-Policy": PERMISSIONS_POLICY,
 }
 
 

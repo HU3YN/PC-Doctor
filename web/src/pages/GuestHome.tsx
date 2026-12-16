@@ -91,6 +91,10 @@ export function GuestHome() {
           <p className="muted small">
             PC will not start at all? See the <Link to="/wont-start">no-boot checklist</Link>.
           </p>
+          <p className="muted small">
+            Checking a laptop&apos;s screen, keyboard, speakers or camera? Open the{" "}
+            <Link to="/device-tests">device tests</Link> on it.
+          </p>
         </aside>
       </div>
     </div>
