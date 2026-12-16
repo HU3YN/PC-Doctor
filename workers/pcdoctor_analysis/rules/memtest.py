@@ -44,7 +44,10 @@ def _count(value: Any) -> int | None:
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:  # a 400-digit integer from a hostile upload
+        return None
     return value if math.isfinite(value) and value >= 0 else None
 
 

@@ -212,3 +212,13 @@ def test_nan_and_infinity_in_json_read_as_null(tmp_path):
     json.dumps(result.to_dict(), allow_nan=False)
     finding = next(f for f in result.findings if f.code == "os.no_page_file")
     assert finding.evidence["managed_by_windows"] is None
+
+
+def test_a_huge_integer_in_the_load_and_memory_tests_is_ignored():
+    # Fuzz find 2026-12-16: "seconds": 10**400 in stress_test made
+    # float() raise OverflowError, and the check crashed.
+    from pcdoctor_analysis.rules import memtest, stress
+
+    assert stress._number(10**400) is None
+    assert memtest._number(10**400) is None
+    assert stress._number(12) == 12.0

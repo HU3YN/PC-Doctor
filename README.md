@@ -24,7 +24,7 @@ the sensor node have only run in CI - [what is verified](docs/results.md) and
 |  collector           | --------> |  dashboard (React + TypeScript)       |
 |  read-only PowerShell|  USB or   |     |                                 |
 |  (or the Rust        |  upload   |  API (FastAPI) -> rules engine        |
-|  capture collector)  |           |     |              (41 fault types)   |
+|  capture collector)  |           |     |              (45 fault types)   |
 |  specs, events,      |  live     |  PostgreSQL: runs, findings, work log |
 |  disks, frame times, | --------> |  optional: Go upload service, Redis   |
 |  sensors             |  NDJSON   |  queue + worker, Prometheus, Grafana  |
@@ -231,7 +231,7 @@ with `docker volume rm <project>_pgdata` (`docker volume ls` shows the name).
 
 ## What it can find
 
-41 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
+45 fault types, each with its own check ([full list and thresholds](docs/rules.md)):
 
 - **Performance:** stutter and hitches, long freezes (alt-tabs told apart),
   GPU-limited and CPU-limited games, frames going through the desktop compositor

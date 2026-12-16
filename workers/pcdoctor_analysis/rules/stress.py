@@ -24,7 +24,10 @@ MAX_THREADS = 1024  # a list longer than this is not from the collector
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # a 400-digit integer from a hostile upload
+        return None
     return number if math.isfinite(number) else None
 
 
