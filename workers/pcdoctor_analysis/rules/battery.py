@@ -211,9 +211,13 @@ def battery_wear_fast(run: RunData, t: Thresholds) -> list[Finding] | None:
     if facts is None or len(facts.history) < 2:
         return None
     first = facts.history[0]
+    # A new battery often reads above its design capacity for a while and
+    # settles to it: falling from 108% to 100% is not wear. Health above 100%
+    # counts as 100%.
+    first_pct = min(first.health_pct, 100.0)
     # The last three periods' median, so one odd reading of the gauge does not
     # make or hide a trend.
-    recent = sorted(p.health_pct for p in facts.history[-3:])
+    recent = sorted(min(p.health_pct, 100.0) for p in facts.history[-3:])
     last_pct = recent[len(recent) // 2]
     last = facts.history[-1]
     began = first.start or first.end
@@ -223,7 +227,7 @@ def battery_wear_fast(run: RunData, t: Thresholds) -> list[Finding] | None:
     days = (ended - began).days
     if days < t.battery_wear_fast_min_days:
         return None
-    lost = first.health_pct - last_pct
+    lost = first_pct - last_pct
     per_month = lost / days * 30.0
     if per_month < t.battery_wear_fast_pts_per_month:
         return []
@@ -232,7 +236,7 @@ def battery_wear_fast(run: RunData, t: Thresholds) -> list[Finding] | None:
     if last_pct > 60.0 and per_month > 0:
         to_sixty = round((last_pct - 60.0) / per_month, 1)
     summary = (
-        f"Windows' battery report shows the battery at {first.health_pct:.0f}% of its design "
+        f"Windows' battery report shows the battery at {first_pct:.0f}% of its design "
         f"capacity in {began.isoformat()} and {last_pct:.0f}% by {ended.isoformat()}: about "
         f"{per_month:.1f} points lost per month over {months:g} months. A battery in normal "
         "use typically loses well under 2 points a month; faster wear usually comes from heat, "
@@ -261,7 +265,7 @@ def battery_wear_fast(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "first_period_start": began.isoformat(),
                 "last_period_end": ended.isoformat(),
                 "days": days,
-                "first_health_pct": round(first.health_pct, 1),
+                "first_health_pct": round(first_pct, 1),
                 "recent_health_pct": round(last_pct, 1),
                 "points_lost_per_month": round(per_month, 2),
                 "months_to_60_pct": to_sixty,

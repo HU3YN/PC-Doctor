@@ -177,6 +177,27 @@ def test_wear_fast_is_quiet_on_slow_wear_and_short_history():
     )
 
 
+def test_wear_fast_ignores_a_new_battery_settling_from_above_its_design():
+    # A new battery read 108% of its design capacity and settled to 97% in
+    # 12 weeks: that is not wear. Above 100% counts as 100%.
+    settling = changed(
+        capacity_history=_history(
+            [61500, 60500, 59500, 58800, 58000, 57500, 57000, 56500, 56000, 55800, 55500, 55300]
+        ),
+        capacity_history_first=None,
+        full_charge_capacity_mwh=55300,
+    )
+    assert battery.battery_wear_fast(run_with(settling), T) == []
+    # Real wear from above 100% still counts, from 100%.
+    worn = changed(
+        capacity_history=_history([61500, 58000, 56000, 54000, 52000, 50000, 48000, 46000]),
+        capacity_history_first=None,
+    )
+    found = one(battery.battery_wear_fast(run_with(worn), T))
+    assert found.evidence["first_health_pct"] == 100.0
+    assert "at 100% of its design capacity" in found.summary
+
+
 def test_cycles_note_only_while_the_battery_is_not_flagged_worn():
     healthy = changed(full_charge_capacity_mwh=52000, cycle_count=650)
     found = one(battery.battery_cycles_high(run_with(healthy), T))
