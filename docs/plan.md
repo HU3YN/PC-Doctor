@@ -100,6 +100,23 @@ session', starting at Step 0."
   a laptop and send the result links; the hard-disk and SATA SSD speed
   minimums and the 6 GHz Wi-Fi band label are estimates until real runs come
   in; a VPN's gateway is pinged as "the router".
+- **Also new 2026-12-16, later (all merged, Windows CI green):** **Full bench
+  workup** button in the PC Doctor window (ticked tests run one after another,
+  administrator asked once); **Device tests** page (screen colours, keyboard,
+  mouse, touch, speakers, microphone, camera; Pass/Fail/Skip, copy as text);
+  **Before you start** box on the run page (BitLocker on: get the recovery key
+  first; activation; restore points; TPM; Secure Boot; no keys read);
+  **Startup programs** (what starts with Windows, busiest programs, "worth a
+  look" items; file names only); **Job board** (a stage on each work-log entry,
+  a Board page, a printable check-in slip, jobs stuck over 3 days marked;
+  migration `b7d3f1a6c2e8`). Rules 2026.12.22, 58 fault types. Bug hunt 6
+  merged: API (private links in the compare-report log, member Delete of a
+  shared run, upload size before reading), upload service reads zips as the
+  API does, CPU load test on over 64 threads, web upload and focus fixes.
+  Next for the owner: print a check-in slip; try the workup, device tests and
+  the new run page sections on a desktop and a laptop (BitLocker read without
+  administrator rights and the startup on/off state are unconfirmed on real
+  PCs). Open: sign-in limit is per address, not per username.
 - **Done 2026-12-15, second part (seven review agents, then fixer agents):**
   every part was reviewed and about 50 findings fixed, each with tests, all
   merged with CI green. API: 4 MB body limit before sign-in (`bodylimit.py`,
