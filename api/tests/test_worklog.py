@@ -52,6 +52,19 @@ def test_codes_and_parts_are_tidied(client):
     assert saved["components"] == ["RTX 3070", "B550 Tomahawk"]
 
 
+def test_a_nul_character_in_an_entry_is_dropped(client):
+    # PostgreSQL refuses NUL in text and JSON: the save failed with a 500 there.
+    saved = create(
+        client,
+        title="Fan\x00 noise",
+        symptoms="Loud\x00",
+        fix="\x00Cleaned",
+        components=["RTX\x00 3070"],
+    )
+    assert (saved["title"], saved["symptoms"], saved["fix"]) == ("Fan noise", "Loud", "Cleaned")
+    assert saved["components"] == ["RTX 3070"]
+
+
 def test_update_replaces_the_entry_and_bumps_updated_at(client):
     saved = create(client, status="open")
     changed = client.put(

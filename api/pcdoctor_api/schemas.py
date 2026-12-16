@@ -158,6 +158,16 @@ class WorkLogFields(BaseModel):
     minutes_spent: int | None = Field(default=None, ge=0, le=100000)
     run_id: str | None = None
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def _drop_nul(cls, value: object) -> object:
+        # PostgreSQL refuses NUL in text and JSON; see _no_nul.
+        if isinstance(value, str):
+            return _no_nul(value)
+        if isinstance(value, list):
+            return [_no_nul(v) if isinstance(v, str) else v for v in value]
+        return value
+
     @field_validator("title", "device", "reference")
     @classmethod
     def _one_line(cls, value: str) -> str:

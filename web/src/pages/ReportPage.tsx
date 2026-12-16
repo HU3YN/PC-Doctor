@@ -136,8 +136,9 @@ function ReportSheet({
         {!simple && (
           <div className="report-shop">
             {shop?.name ? <div className="report-shop-name">{shop.name}</div> : null}
-            {contact.map((line) => (
-              <div key={line}>{line}</div>
+            {contact.map((line, i) => (
+              // Lines can repeat (blank ones too); the list never reorders.
+              <div key={i}>{line}</div>
             ))}
           </div>
         )}
@@ -275,7 +276,7 @@ function ReportSheet({
 
       <footer className="report-foot">
         {!simple && shop?.footer ? (
-          shop.footer.split("\n").map((line) => <div key={line}>{line}</div>)
+          shop.footer.split("\n").map((line, i) => <div key={i}>{line}</div>)
         ) : null}
         <div className="report-muted">
           Made with PC Doctor from the PC&apos;s own check, rules {run.rules_version}.
