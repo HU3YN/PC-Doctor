@@ -910,7 +910,7 @@ function Format-PCDoctorDiskTestVerdict {
         $lines.Add("DATA ERRORS: $($Record.verify_errors) block(s) read back with the wrong data. Back up this drive now.")
     }
     if ($Record.io_error) {
-        $lines.Add('The drive refused a read or write: ' + [string]$Record.io_error.message)
+        $lines.Add('The test stopped on an error: ' + [string]$Record.io_error.message)
     }
     switch ([string]$Record.stop_reason) {
         'stopped' { $lines.Add('Stopped before the end, as asked; the result covers what ran.') }

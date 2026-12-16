@@ -50,6 +50,21 @@ describe("DiskTest", () => {
     expect(alerts[1]).toHaveTextContent("Data error (CRC)");
   });
 
+  it("does not blame the drive for an error that was not the drive's", () => {
+    render(
+      <DiskTest
+        test={{
+          ...nvme,
+          stop_reason: "error",
+          io_error: { test: "prepare", code: 5, message: "Could not create the test folder: Access is denied." },
+        }}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("The test stopped on an error: Could not create the test folder");
+    expect(alert).not.toHaveTextContent("The drive refused");
+  });
+
   it("copes with a test where nothing finished", () => {
     render(<DiskTest test={{ drive_letter: "D", results: {} }} />);
     expect(screen.getByText("No speed test finished.")).toBeInTheDocument();

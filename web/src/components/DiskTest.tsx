@@ -62,7 +62,7 @@ export function DiskTest({ test }: { test?: DiskTestFacts | null }) {
       ) : null}
       {test.io_error?.message && (
         <p role="alert">
-          <b>The drive refused a read or write:</b> {test.io_error.message}
+          <b>The test stopped on an error:</b> {test.io_error.message}
         </p>
       )}
       {test.stop_reason === "stopped" && <p className="muted">Stopped before the end; these are the tests that ran.</p>}
