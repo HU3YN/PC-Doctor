@@ -26,20 +26,156 @@
     Start the server, check that it answers, build (but do not show) the
     window, the icon and its menu, make the shortcuts in a test folder, stop
     again. Used by CI.
+
+.PARAMETER Workup
+    Used by the window's "Full bench workup" only: run these steps of the
+    workup one after another in this (administrator) window, for example
+    "check,disk:C:1024,network:120,cpu:300:temps,memory:Quick", then end.
+    Nothing else of the launcher starts.
 #>
 [CmdletBinding()]
 param(
     [switch]$Background,
-    [switch]$Check
+    [switch]$Check,
+    [string]$Workup = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Workup) {
+    # The workup's administrator window (Invoke-WorkupRunner below): as in
+    # the collector, modules load only from Windows' own folder and Program
+    # Files, set before anything can load one.
+    $env:PSModulePath = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+}
 $bundle = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $python = Join-Path $bundle 'python\python.exe'
 $pythonw = Join-Path $bundle 'python\pythonw.exe'
 $startPyw = Join-Path $PSScriptRoot 'start.pyw'
 $iconFile = Join-Path $PSScriptRoot 'pcdoctor.ico'
 $tesseractDir = Join-Path $bundle 'tesseract'
+
+# ---------------------------------------------------------------- full workup (steps)
+
+# "Full bench workup" (the window's button, Start-Workup below) runs several
+# tests one after another without anyone at the PC. Each test asks Windows
+# for administrator rights on its own, so one by one Windows would ask again
+# before every step, long after the technician has walked away. Instead the
+# window starts this same script once as administrator with -Workup, and it
+# runs each step's collector script in turn in that one window: Windows asks
+# once, at the start. The window (not elevated) uploads each result zip as it
+# appears, as for the buttons, and opens nothing from the administrator side.
+# The two talk through two files in the collector's runs folder: a stop file
+# the window writes (only ever read here, to start no further step) and a
+# state file written here (read there, only the words below).
+$workupRuns = Join-Path $bundle 'app\collector\runs'
+$workupStopFile = Join-Path $workupRuns 'workup-stop.txt'
+$workupStateFile = Join-Path $workupRuns 'workup-state.txt'
+
+function ConvertFrom-WorkupPlan([string]$Plan) {
+    # The steps of a workup plan, in order: a comma-separated list made by
+    # Get-WorkupPlan. The administrator window runs only what this returns,
+    # so anything else throws: only these five scripts, with these arguments.
+    # minutes: the estimate shown before it starts; limit: when the window
+    # gives up waiting for its result (as the buttons do).
+    $steps = New-Object System.Collections.Generic.List[hashtable]
+    $seen = @{}
+    if (-not $Plan) { throw 'The workup plan is empty.' }
+    foreach ($token in $Plan.Split(',')) {
+        $step = $null
+        if ($token -ceq 'check') {
+            $step = @{ id = 'check'; kind = 'check'; script = 'Collect-PCDoctor.ps1'; arguments = '-Mode Quick -NonInteractive'
+                label = 'Check this PC'; minutes = 2; limit = 15 }
+        } elseif ($token -cmatch '^disk:([A-Z]):(1024|4096)\z') {
+            $size = [int]$Matches[2]
+            $step = @{ id = 'disk'; kind = 'disk'; script = 'Test-PCDoctorDisk.ps1'; arguments = "-Drive $($Matches[1]) -SizeMB $size -NonInteractive"
+                label = "Disk test ($($Matches[1]):, $($size / 1024) GB)"; minutes = $(if ($size -gt 1024) { 15 } else { 6 }); limit = $(if ($size -gt 1024) { 90 } else { 45 }) }
+        } elseif ($token -cmatch '^network:(120|600|1800)\z') {
+            $seconds = [int]$Matches[1]
+            $step = @{ id = 'network'; kind = 'network'; script = 'Test-PCDoctorNetwork.ps1'; arguments = "-Seconds $seconds -NonInteractive"
+                label = "Network test ($($seconds / 60) minutes)"; minutes = [int]($seconds / 60) + 1; limit = [int]($seconds / 60) + 15 }
+        } elseif ($token -cmatch '^cpu:(60|120|300|600)(:temps)?\z') {
+            # The monitor without a live page: it starts the test after 5
+            # seconds, saves it as a run and quits (-ExitAfterTest).
+            # -MaxSeconds ends it even if the test never starts.
+            $seconds = [int]$Matches[1]
+            $driver = $(if ($Matches[2]) { '-InstallTemperatureDriver' } else { '-NoTemperatureDriver' })
+            $step = @{ id = 'cpu'; kind = 'stress'; script = 'Watch-PCDoctor.ps1'
+                arguments = "-LoadTest Cpu -LoadSeconds $seconds -ExitAfterTest -MaxSeconds $($seconds + 900) $driver -NonInteractive"
+                label = "CPU load test ($($seconds / 60) minutes)"; minutes = [int]($seconds / 60) + 1; limit = [int]($seconds / 60) + 15 }
+        } elseif ($token -cmatch '^memory:(Quick|Standard)\z') {
+            $quick = $Matches[1] -ceq 'Quick'
+            $step = @{ id = 'memory'; kind = 'memory'; script = 'Test-PCDoctorMemory.ps1'; arguments = "-Duration $($Matches[1]) -NonInteractive"
+                label = $(if ($quick) { 'Memory test (quick)' } else { 'Memory test (three passes)' }); minutes = $(if ($quick) { 15 } else { 45 }); limit = $(if ($quick) { 180 } else { 600 }) }
+        } else {
+            throw "Not a workup step: '$token'"
+        }
+        if ($seen.ContainsKey($step.id)) { throw "The workup plan has $($step.id) twice." }
+        $seen[$step.id] = $true
+        $steps.Add($step)
+    }
+    return , $steps.ToArray()
+}
+
+function Write-WorkupState([string]$Text) {
+    try { Add-Content -LiteralPath $workupStateFile -Encoding ASCII -Value $Text -ErrorAction Stop } catch { Write-Host "  (could not note '$Text' for the PC Doctor window: $($_.Exception.Message))" }
+}
+
+function Invoke-WorkupRunner([string]$Plan) {
+    # The administrator window of a workup: each step's script in turn, in
+    # this window (-NoNewWindow), so Q or Esc here stops a disk, network or
+    # memory test early as in its own window. Returns the exit code.
+    try { $Host.UI.RawUI.WindowTitle = 'PC Doctor full bench workup' } catch { }
+    try {
+        $steps = ConvertFrom-WorkupPlan -Plan $Plan
+    } catch {
+        Write-Host "PC Doctor did not start the workup: $($_.Exception.Message)" -ForegroundColor Red
+        Start-Sleep -Seconds 15
+        return 2
+    }
+    $collector = Join-Path $bundle 'app\collector'
+    $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    New-Item -ItemType Directory -Path $workupRuns -Force | Out-Null
+    Write-Host 'PC Doctor full bench workup' -ForegroundColor Cyan
+    Write-Host 'Each result is sent to PC Doctor by the PC Doctor window as soon as it is saved.'
+    Write-Host 'Stop the workup in the PC Doctor window to run no further steps.'
+    $number = 0
+    foreach ($step in $steps) {
+        $number++
+        if (Test-Path -LiteralPath $workupStopFile) {
+            Write-Host "Skipped (the workup was stopped): $($step.label)" -ForegroundColor Yellow
+            Write-WorkupState "skipped $($step.id)"
+            continue
+        }
+        Write-Host ''
+        Write-Host "==== Step $number of $($steps.Count): $($step.label) ====" -ForegroundColor Cyan
+        Write-WorkupState "started $($step.id)"
+        $code = -1
+        try {
+            $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $collector $step.script) + '" ' + $step.arguments
+            $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $collector -NoNewWindow -PassThru -ErrorAction Stop
+            # Read now, or the exit code is lost once it has ended.
+            $null = $process.Handle
+            # A step that hangs is ended at twice its limit, so the rest
+            # still run (the window has given up on its result by then).
+            if ($process.WaitForExit([int](2 * $step.limit * 60000))) {
+                $code = $process.ExitCode
+            } else {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                Write-Host "  Ended: it ran for more than $(2 * $step.limit) minutes." -ForegroundColor Red
+            }
+        } catch {
+            Write-Host "  It did not start: $($_.Exception.Message)" -ForegroundColor Red
+        }
+        Write-WorkupState "ended $($step.id) $code"
+    }
+    Write-WorkupState 'done'
+    Write-Host ''
+    Write-Host 'The workup is done. The PC Doctor window lists each step''s result. This window closes in 30 seconds.' -ForegroundColor Green
+    Start-Sleep -Seconds 30
+    return 0
+}
+
+if ($Workup) { exit (Invoke-WorkupRunner -Plan $Workup) }
 
 $homeDir = $env:PCDOCTOR_HOME
 if (-not $homeDir) { $homeDir = Join-Path $env:LOCALAPPDATA 'PC Doctor' }
@@ -423,6 +559,9 @@ function Confirm-Quit {
 
 function Exit-Tray {
     $script:quitting = $true
+    # A running workup's administrator window starts no further step: no
+    # one would send its result.
+    if ($script:workup) { try { Set-Content -LiteralPath $workupStopFile -Value 'stop' -Encoding ASCII } catch { } }
     $script:timer.Stop()
     Stop-Server
     $script:icon.Visible = $false
@@ -517,6 +656,7 @@ function Watch-Check {
         'stress' { $what = 'The load test' }
     }
     $note = Get-TestNote -Kind $job.kind
+    if ($job.workup) { $note = Get-WorkupNote }
     if ($note -and -not $job.upload -and $script:ui) { $script:ui.checkNote.Text = $note }
     if ($job.upload) {
         if (-not $job.upload.task.IsCompleted) { return }
@@ -524,6 +664,10 @@ function Watch-Check {
         $job.upload.stream.Dispose()
         $job.upload.client.Dispose()
         $script:checkRun = $null
+        # A step of a full workup is listed at its end (Watch-Workup reads
+        # outcome); nothing opens for each step while nobody is there.
+        if (-not $job.workup) { $script:workupSummary = $null }
+        $job.outcome = 'unsent'
         $answer = $null
         if ($task.Status -eq 'RanToCompletion' -and $task.Result.IsSuccessStatusCode) {
             try { $answer = $task.Result.Content.ReadAsStringAsync().Result | ConvertFrom-Json } catch { }
@@ -531,12 +675,16 @@ function Watch-Check {
         if ($answer -and $answer.run.id) {
             $script:lastCheck = "$(([string]$answer.run.verdict).ToUpperInvariant()): $($answer.run.headline)"
             Write-LauncherLog "check uploaded: $($answer.run.id)"
-            if ($answer.share_key) { Start-Process "$script:url/r/$($answer.share_key)?sent=1" } else { Start-Process "$script:url/runs/$($answer.run.id)" }
+            $job.outcome = [string]$answer.run.verdict
+            $job.headline = [string]$answer.run.headline
+            if (-not $job.workup) {
+                if ($answer.share_key) { Start-Process "$script:url/r/$($answer.share_key)?sent=1" } else { Start-Process "$script:url/runs/$($answer.run.id)" }
+            }
         } else {
             $why = if ($task.Status -eq 'RanToCompletion') { "the server answered $([int]$task.Result.StatusCode)" } else { "$($task.Exception.InnerException.Message)" }
             Write-LauncherLog "check upload failed: $why"
             $script:lastCheck = "$what ran, but sending it to PC Doctor failed. Drop its zip on the Runs page instead."
-            Start-Process explorer.exe -ArgumentList "/select,`"$($job.zip)`""
+            if (-not $job.workup) { Start-Process explorer.exe -ArgumentList "/select,`"$($job.zip)`"" }
         }
         Update-Menu
         return
@@ -565,6 +713,8 @@ function Watch-Check {
     if ($gaveUp) {
         Write-LauncherLog "check gave up ($($job.kind)): no result zip appeared"
         $script:checkRun = $null
+        $job.outcome = 'none'
+        if (-not $job.workup) { $script:workupSummary = $null }
         $script:lastCheck = "$what did not finish (no result appeared). Its window may say why."
         Update-Menu
         return
@@ -573,9 +723,14 @@ function Watch-Check {
         if (-not (Test-Path -LiteralPath $collectorRuns)) { return }
         # Each kind takes only its own zips: a memory, disk or network test
         # that finished after it was given up must not become the next
-        # check's result, nor another test's.
+        # check's result, nor another test's. A load test's zip is taken only
+        # by a full workup's load test step (the monitor hands over its own).
+        # A workup step looks for zips written since the workup started
+        # ($job.since): the steps run on without waiting for an upload.
+        $since = $job.started
+        if ($job.since) { $since = $job.since }
         $new = Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' |
-            Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $job.started.AddSeconds(-5) -and $_.Name -notlike 'PCDoctor-stress-*' } |
+            Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $since.AddSeconds(-5) -and ($job.kind -eq 'stress' -or $_.Name -notlike 'PCDoctor-stress-*') } |
             Where-Object { (Get-ZipKind -Name $_.Name) -eq $job.kind } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if ($new) { $job.zip = $new.FullName }
@@ -929,6 +1084,338 @@ function Get-NetworkTestNote {
     return 'Network test: running in its own window. The result opens here when it is done.'
 }
 
+# ---- "Full bench workup": the tests a technician runs on every PC on the
+# bench, one after another, without anyone at the PC. A dialog picks the
+# steps (Check this PC, Disk test 1 GB on the Windows drive, Network test
+# 2 minutes, CPU load test 5 minutes, quick Memory test) and shows the time
+# it takes. The steps run in one administrator window (this script with
+# -Workup, Invoke-WorkupRunner above), so Windows asks once. Here each step
+# is handed to Watch-Check in turn, which uploads its zip as for the
+# buttons; Watch-Workup moves on when it is sent, when the step was skipped
+# (Stop) or when it ended without a result. At the end the window lists each
+# step's result and the Runs page opens.
+$script:workup = $null
+$script:workupSummary = $null
+$script:workupChoice = $null
+
+function Get-WorkupPlan([bool]$QuickCheck, [string]$DiskDrive, [bool]$Network, [bool]$Cpu, [bool]$CpuTemps, [bool]$Memory) {
+    # The plan for ConvertFrom-WorkupPlan, in the order the steps run: the
+    # check first (the PC as it came in), the memory test last (the
+    # longest), the network test before the load tests.
+    $tokens = New-Object System.Collections.Generic.List[string]
+    if ($QuickCheck) { $tokens.Add('check') }
+    if ($DiskDrive) { $tokens.Add("disk:$($DiskDrive):1024") }
+    if ($Network) { $tokens.Add('network:120') }
+    if ($Cpu) { $tokens.Add($(if ($CpuTemps) { 'cpu:300:temps' } else { 'cpu:300' })) }
+    if ($Memory) { $tokens.Add('memory:Quick') }
+    return ($tokens.ToArray() -join ',')
+}
+
+function Get-WorkupMinutes([string]$Plan) {
+    # About how long a plan takes, in minutes; 0 for an empty one.
+    if (-not $Plan) { return 0 }
+    $steps = ConvertFrom-WorkupPlan -Plan $Plan
+    $minutes = 0
+    foreach ($step in $steps) { $minutes += $step.minutes }
+    return $minutes
+}
+
+function Get-WorkupChoicePlan {
+    $parts = $script:workupChoice
+    if (-not $parts) { return '' }
+    $drive = ''
+    if ($parts.disk.Checked) { $drive = $parts.system }
+    return Get-WorkupPlan -QuickCheck $parts.check.Checked -DiskDrive $drive -Network $parts.network.Checked `
+        -Cpu $parts.cpu.Checked -CpuTemps $parts.temps.Checked -Memory $parts.memory.Checked
+}
+
+function Update-WorkupChoice {
+    # The estimate and the Start button, after every tick in the dialog.
+    $parts = $script:workupChoice
+    if (-not $parts) { return }
+    $parts.temps.Enabled = $parts.cpu.Checked
+    $plan = Get-WorkupChoicePlan
+    $parts.total.Text = if ($plan) { "About $(Get-WorkupMinutes -Plan $plan) minutes in all (the memory test takes longer on a PC with a lot of RAM)." } else { 'Tick at least one step.' }
+    $parts.start.Enabled = [bool]$plan
+}
+
+function New-WorkupBox([string]$Text) {
+    $box = New-Check $Text
+    # New-Check leaves the tick to the launcher; here a click ticks it.
+    $box.AutoCheck = $true
+    $box.Checked = $true
+    $box.add_CheckedChanged({ Invoke-Safely { Update-WorkupChoice } })
+    return $box
+}
+
+function Show-WorkupChoice {
+    # The plan to run, or $null for Cancel.
+    $drives = Get-FixedDrives
+    $system = 'C'
+    if ($env:SystemDrive) { $system = $env:SystemDrive.Substring(0, 1).ToUpperInvariant() }
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = 'Full bench workup'
+    $dialog.Icon = New-Object System.Drawing.Icon $iconFile
+    $dialog.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $dialog.MaximizeBox = $false
+    $dialog.MinimizeBox = $false
+    $dialog.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $dialog.AutoSize = $true
+    $dialog.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $dialog.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $dialog.BackColor = New-Colour 21 19 17
+    $dialog.ForeColor = New-Colour 243 236 226
+    $panel = New-Object System.Windows.Forms.FlowLayoutPanel
+    $panel.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown
+    $panel.WrapContents = $false
+    $panel.AutoSize = $true
+    $panel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $panel.Padding = (New-Pad 24 20 24 16)
+    $intro = New-Text 'Runs the steps you tick one after another, by themselves, in one window. Windows asks to allow it once, when it starts; after that you can walk away. Each result is sent to PC Doctor when it is ready. At the end this window lists every step''s result and the Runs page opens.' 0 $false
+    $parts = @{ system = '' }
+    $parts.check = New-WorkupBox 'Check this PC (about 2 minutes)'
+    $parts.disk = New-WorkupBox "Disk test, 1 GB on the Windows drive $($system): (about 6 minutes, needs 8 GB free)"
+    if ($drives -contains $system) { $parts.system = $system }
+    else {
+        $parts.disk.Text = 'Disk test: the Windows drive is not ready to test'
+        $parts.disk.Checked = $false
+        $parts.disk.Enabled = $false
+    }
+    $parts.network = New-WorkupBox 'Network test, 2 minutes'
+    $parts.cpu = New-WorkupBox 'CPU load test, 5 minutes'
+    $parts.temps = New-WorkupBox 'Read the CPU temperature during it: installs a small driver (PawnIO) for the test and removes it again'
+    $parts.temps.Margin = (New-Pad 22 0 0 6)
+    $parts.temps.MaximumSize = New-Object System.Drawing.Size((Px 358), 0)
+    $parts.memory = New-WorkupBox 'Memory test, quick: one pass (about 15 minutes)'
+    $parts.total = New-Text '' 0 $false
+    $parts.total.Margin = (New-Pad 0 10 0 10)
+    $note = New-Text 'Close other programs first: the disk, CPU and memory tests load the PC, and the PC is slow while they run. Stop the workup in the PC Doctor window to run no further steps.' 9 $true
+    $parts.start = New-Button 'Start the workup' $true
+    $parts.start.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $cancel = New-Button 'Cancel' $false
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    foreach ($control in @($intro, $parts.check, $parts.disk, $parts.network, $parts.cpu, $parts.temps, $parts.memory, $parts.total, $note, $parts.start, $cancel)) { $panel.Controls.Add($control) }
+    $dialog.Controls.Add($panel)
+    $dialog.AcceptButton = $parts.start
+    $dialog.CancelButton = $cancel
+    $script:workupChoice = $parts
+    $plan = ''
+    try {
+        Update-WorkupChoice
+        $answer = $dialog.ShowDialog($script:window)
+        $plan = Get-WorkupChoicePlan
+    } finally {
+        $script:workupChoice = $null
+        $dialog.Dispose()
+    }
+    if ($answer -ne [System.Windows.Forms.DialogResult]::OK -or -not $plan) { return $null }
+    return $plan
+}
+
+function Get-WorkupProgressFile([string]$Kind) {
+    # The progress file a step's test keeps while it runs, or ''.
+    switch ($Kind) {
+        'memory' { return $memoryProgressFile }
+        'disk' { return $diskProgressFile }
+        'network' { return $networkProgressFile }
+    }
+    return ''
+}
+
+function Start-Workup {
+    # The button starts a workup, or stops the running one.
+    if ($script:workup) { Stop-Workup; return }
+    if (Test-CheckBusy) { return }
+    if ($script:monitorRun) {
+        [System.Windows.Forms.MessageBox]::Show('The monitor is running. Stop it first (Q in its window): the workup runs its own CPU load test.', 'PC Doctor') | Out-Null
+        return
+    }
+    # The same guard as Check this PC: the steps run as administrator.
+    if ($script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1') {
+        Write-LauncherLog "workup refused: other accounts can change $script:openFolder"
+        [System.Windows.Forms.MessageBox]::Show(
+            "Other accounts on this PC can change the files in`n$script:openFolder`n`nso PC Doctor will not run its tests as administrator from there.`n`nQuit PC Doctor, move the whole PCDoctor folder into your own folders (for example Documents), start it from there and try again. Your data stays where it is.",
+            'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
+    }
+    $plan = Show-WorkupChoice
+    if (-not $plan) { return }
+    if (Test-CheckBusy) { return }
+    $steps = ConvertFrom-WorkupPlan -Plan $plan
+    $before = @()
+    if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
+    foreach ($file in @($workupStopFile, $workupStateFile, $memoryProgressFile, $diskProgressFile, $networkProgressFile)) {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'PCDoctor-Tray.ps1') + '" -Workup "' + $plan + '"'
+    $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    try {
+        if ($env:PCDOCTOR_NO_ELEVATE -eq '1') {
+            $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $collectorDir -PassThru -ErrorAction Stop
+        } else {
+            $process = Start-Process -FilePath $powershell -Verb RunAs -ArgumentList $arguments -WorkingDirectory $collectorDir -PassThru -ErrorAction Stop
+        }
+    } catch {
+        Write-LauncherLog "workup not started: $($_.Exception.Message)"
+        [System.Windows.Forms.MessageBox]::Show('The workup did not start: Windows did not get permission to run it as administrator.', 'PC Doctor') | Out-Null
+        return
+    }
+    foreach ($step in $steps) {
+        $step.status = 'waiting'
+        $step.headline = ''
+        $step.progress = Get-WorkupProgressFile -Kind $step.kind
+    }
+    $script:workup = @{ steps = $steps; index = -1; process = $process; before = $before; started = Get-Date; stopping = $false; job = $null; quietSince = $null }
+    $script:workupSummary = $null
+    Write-LauncherLog "workup started: $plan"
+    Start-WorkupStep
+    Update-Menu
+}
+
+function Start-WorkupStep {
+    # Hands the next step to Watch-Check (its zip is uploaded as for the
+    # buttons), or ends the workup after the last one.
+    $w = $script:workup
+    $w.index = $w.index + 1
+    if ($w.index -ge $w.steps.Count) { Complete-Workup; return }
+    $step = $w.steps[$w.index]
+    $job = @{ before = $w.before; started = Get-Date; since = $w.started; limit = $step.limit; zip = $null; size = -1; upload = $null; kind = $step.kind; workup = $true }
+    if ($step.progress) { $job.progress = $step.progress; $job.lastSign = Get-Date }
+    $step.status = 'running'
+    $w.job = $job
+    $script:checkRun = $job
+}
+
+function Read-WorkupState {
+    # What the administrator window noted: step id -> started, ended or
+    # skipped. Only these words are taken from the file.
+    $state = @{}
+    try {
+        if (Test-Path -LiteralPath $workupStateFile -PathType Leaf) {
+            foreach ($line in @(Get-Content -LiteralPath $workupStateFile -TotalCount 50 -ErrorAction Stop)) {
+                if ([string]$line -cmatch '^(started|ended|skipped) (check|disk|network|cpu|memory)\b') { $state[$Matches[2]] = $Matches[1] }
+            }
+        }
+    } catch { }
+    return $state
+}
+
+function Watch-Workup {
+    # After Watch-Check, every second while a workup runs.
+    $w = $script:workup
+    if (-not $w) { return }
+    $step = $w.steps[$w.index]
+    $job = $w.job
+    if ([object]::ReferenceEquals($script:checkRun, $job)) {
+        # Still waiting for its zip. The administrator window skipped this
+        # step (Stop), or ended it without a zip, or was closed: move on
+        # instead of waiting for the step's whole time limit.
+        if ($job.zip -or $job.upload) { $w.quietSince = $null; return }
+        $state = (Read-WorkupState)[$step.id]
+        # A process that cannot be asked counts as running: the state file
+        # and the time limits still end the step.
+        $gone = $false
+        try { $gone = [bool]$w.process.HasExited } catch { }
+        if ($state -eq 'skipped' -or ($gone -and -not $state)) {
+            $step.status = 'skipped'
+        } elseif ($state -eq 'ended' -or $gone) {
+            # A test writes its zip before it ends: a few seconds for
+            # Watch-Check to find it.
+            if (-not $w.quietSince) { $w.quietSince = Get-Date; return }
+            if (((Get-Date) - $w.quietSince).TotalSeconds -lt 20) { return }
+            $step.status = 'none'
+        } else {
+            return
+        }
+        $script:checkRun = $null
+    } else {
+        $step.status = switch ([string]$job.outcome) {
+            'ok' { 'passed' }
+            'warning' { 'warning' }
+            'critical' { 'critical' }
+            'unsent' { 'unsent' }
+            default { 'none' }
+        }
+        $step.headline = [string]$job.headline
+    }
+    $w.quietSince = $null
+    Write-LauncherLog "workup: $($step.id) $($step.status)"
+    Start-WorkupStep
+    Update-Menu
+}
+
+function Stop-Workup {
+    # The steps after the running one do not start. The running one is not
+    # cut off (a disk test would leave its test file): Q or Esc in the
+    # workup window ends a disk, network or memory test early.
+    $w = $script:workup
+    if (-not $w -or $w.stopping) { return }
+    $sure = [System.Windows.Forms.MessageBox]::Show(
+        "Stop the full bench workup?`n`nThe step running now finishes and is sent as usual (Q or Esc in the workup window ends a disk, network or memory test early, keeping the result so far). The steps after it do not run.",
+        'Full bench workup', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+    if ($sure -ne [System.Windows.Forms.DialogResult]::Yes -or -not $script:workup) { return }
+    try { Set-Content -LiteralPath $workupStopFile -Value 'stop' -Encoding ASCII -ErrorAction Stop } catch { Write-LauncherLog "workup: stop file not written: $($_.Exception.Message)" }
+    $w.stopping = $true
+    Write-LauncherLog 'workup: stop asked'
+    Update-Menu
+}
+
+function Get-WorkupNote {
+    # The line under the buttons while a workup runs.
+    $w = $script:workup
+    if (-not $w) { return $null }
+    $index = [Math]::Max(0, [Math]::Min($w.index, $w.steps.Count - 1))
+    $step = $w.steps[$index]
+    $text = "Full bench workup, step $($index + 1) of $($w.steps.Count): $($step.label)."
+    $line = $null
+    if ($step.progress) { $line = Read-ProgressLine $step.progress }
+    if ($script:checkRun -and $script:checkRun.upload) { $text += ' Sending its result to PC Doctor ...' }
+    elseif ($line) { $text += " $line." }
+    else { $text += ' It runs in the workup window.' }
+    if ($w.stopping) { $text += ' Stopping after this step.' }
+    return $text
+}
+
+function Format-WorkupSummary($Steps, [int]$Minutes) {
+    # What the window shows when a workup is over: a count, then one line a
+    # step. A WARNING or CRITICAL diagnosis counts as failed.
+    $passed = 0
+    $failed = 0
+    $skipped = 0
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($step in $Steps) {
+        $headline = [string]$step.headline
+        if ($headline.Length -gt 90) { $headline = $headline.Substring(0, 87) + '...' }
+        switch ([string]$step.status) {
+            'passed' { $passed++; $result = 'passed' }
+            'warning' { $failed++; $result = 'failed (WARNING)' }
+            'critical' { $failed++; $result = 'failed (CRITICAL)' }
+            'unsent' { $failed++; $result = 'not sent: drop its zip (app\collector\runs) on the Runs page' }
+            'skipped' { $skipped++; $result = 'skipped' }
+            default { $failed++; $result = 'failed: no result appeared (the workup window may say why)' }
+        }
+        if ($headline -and @('passed', 'warning', 'critical') -contains $step.status) { $result += ": $headline" }
+        $lines.Add("- $($step.label): $result")
+    }
+    $head = "Full bench workup done in $Minutes min: $passed passed, $failed failed, $skipped skipped."
+    return (@($head) + $lines.ToArray()) -join "`n"
+}
+
+function Complete-Workup {
+    # The last step is done: the result of each step here, the Runs page in
+    # the browser, and the runs folder if a zip could not be sent.
+    $w = $script:workup
+    $script:workup = $null
+    foreach ($file in @($workupStopFile, $workupStateFile)) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+    $minutes = [int][Math]::Round(((Get-Date) - $w.started).TotalMinutes)
+    $script:workupSummary = Format-WorkupSummary -Steps $w.steps -Minutes $minutes
+    Write-LauncherLog "workup done: $(($w.steps | ForEach-Object { "$($_.id) $($_.status)" }) -join ', ')"
+    Start-Process "$script:url/"
+    if (@($w.steps | Where-Object { $_.status -eq 'unsent' }).Count) { Start-Process explorer.exe -ArgumentList "`"$collectorRuns`"" }
+    Show-Balloon 'The full bench workup is done. The PC Doctor window lists each step''s result.'
+    Show-Window
+}
+
 # ---- "Save event logs": the Windows event logs (System, Application,
 # Setup) as .evtx files for Event Viewer, in a new folder in the collector's
 # runs folder, which opens afterwards. They hold user names and program
@@ -1049,6 +1536,10 @@ function Start-Monitor {
         } else {
             Start-Process "$script:url/live/$($script:monitorRun.session)"
         }
+        return
+    }
+    if ($script:workup) {
+        [System.Windows.Forms.MessageBox]::Show('A full bench workup is running, with its own CPU load test. Start the monitor when it is done.', 'PC Doctor') | Out-Null
         return
     }
     # The monitor runs as administrator: never from files another account
@@ -1234,17 +1725,24 @@ function Update-Menu {
         $script:ui.memory.Enabled = $running -and -not $checking
         $script:ui.disk.Enabled = $running -and -not $checking
         $script:ui.network.Enabled = $running -and -not $checking
+        # The workup button is also its Stop button.
+        $working = [bool]$script:workup
+        $script:ui.workup.Enabled = $running -and ($working -or -not $checking) -and -not ($working -and $script:workup.stopping)
+        $script:ui.workup.Text = if ($working -and $script:workup.stopping) { 'Stopping after this step ...' } elseif ($working) { 'Stop the workup' } else { 'Full bench workup' }
         $monitoring = [bool]$script:monitorRun
-        $script:ui.monitor.Enabled = $running
+        # A workup runs its own load test: no monitor beside it.
+        $script:ui.monitor.Enabled = $running -and ($monitoring -or -not $working)
         $script:ui.monitor.Text = if ($monitoring) { 'Show the live page' } else { 'Monitor this PC' }
         $script:ui.loadTest.Enabled = $running -and -not $checking
         $script:ui.monitorNote.Text = if ($monitoring -and $script:monitorRun.orphaned) { 'PC Doctor restarted, so the monitor''s live page ended. Press Q in its window, then start it again.' }
             elseif ($monitoring) { 'The monitor runs in its own window: L there for a CPU load test, P for a power test, Q to stop.' }
             else { $script:monitorIdleNote }
-        $script:ui.checkNote.Text = if ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
+        $script:ui.checkNote.Text = if ($working) { Get-WorkupNote }
+            elseif ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
             elseif ($checking -and (Get-TestNote -Kind $script:checkRun.kind)) { Get-TestNote -Kind $script:checkRun.kind }
             elseif ($checking -and $script:checkRun.kind -eq 'stress') { 'The load test is done. Sending its result to PC Doctor ...' }
             elseif ($checking) { 'Checking this PC. Its window shows how far it is (Windows asks to allow it first). The diagnosis opens here when it is done.' }
+            elseif ($script:workupSummary) { $script:workupSummary }
             elseif ($script:lastCheck) { "Last check: $script:lastCheck" }
             else { 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' }
         $script:ui.restart.Visible = $down
@@ -1414,6 +1912,9 @@ function New-Window {
     $ui.network.add_Click({ Invoke-Safely { Start-NetworkTest } })
     $ui.testRow.Controls.Add($ui.disk)
     $ui.testRow.Controls.Add($ui.network)
+    # Several tests in a row, by themselves (and its Stop).
+    $ui.workup = New-Button 'Full bench workup' $false
+    $ui.workup.add_Click({ Invoke-Safely { Start-Workup } })
     $ui.monitorRow = New-Object System.Windows.Forms.FlowLayoutPanel
     $ui.monitorRow.AutoSize = $true
     $ui.monitorRow.Margin = (New-Pad 0 0 0 0)
@@ -1432,7 +1933,7 @@ function New-Window {
     $ui.folderWarn.ForeColor = New-Colour 255 196 92
     $ui.folderWarn.Visible = [bool]$script:openFolder
     if ($script:openFolder) {
-        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC, Game capture, the memory, disk and network tests, Save event logs and the monitor will not run."
+        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC, Game capture, the memory, disk and network tests, the full bench workup, Save event logs and the monitor will not run."
     }
     $ui.restart = New-Button 'Start it again' $false
     $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
@@ -1471,7 +1972,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.toolsRow, $ui.testRow, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.toolsRow, $ui.testRow, $ui.workup, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -1564,7 +2065,7 @@ function New-Tray {
 
 function Watch-Server {
     $script:ticks++
-    if ($script:state -eq 'running') { Watch-Monitor; Watch-Check }
+    if ($script:state -eq 'running') { Watch-Monitor; Watch-Check; Watch-Workup }
     if ($script:showEvent -and $script:showEvent.WaitOne(0)) {
         # PC Doctor was started again: bring the window back and open it.
         Show-Window
@@ -1659,6 +2160,21 @@ if ($Check) {
         Write-Host "with other PCs let in: '$($script:ui.address.Text)'; warning: '$($script:ui.lanWarn.Text)'"
         $script:settings.lan = $false
         Update-Menu
+        # The full bench workup's plan, as the dialog makes it and its
+        # administrator window reads it back; anything else is refused.
+        $plan = Get-WorkupPlan -QuickCheck $true -DiskDrive 'C' -Network $true -Cpu $true -CpuTemps $true -Memory $true
+        $planSteps = ConvertFrom-WorkupPlan -Plan $plan
+        $planKinds = ($planSteps | ForEach-Object { $_.kind }) -join ','
+        if ($planSteps.Count -ne 5 -or $planKinds -ne 'check,disk,network,stress,memory') { $failures.Add("the workup plan '$plan' reads back wrong") }
+        $oneStep = ConvertFrom-WorkupPlan -Plan (Get-WorkupPlan -QuickCheck $false -DiskDrive '' -Network $true -Cpu $false -CpuTemps $false -Memory $false)
+        if ($oneStep.Count -ne 1 -or $oneStep[0].id -ne 'network') { $failures.Add('a one-step workup plan reads back wrong') }
+        foreach ($bad in @('check,check', 'disk:C:1024 -Mode', 'disk:c:1024', 'network:5', 'cpu:300;calc', '')) {
+            $refused = $false
+            try { ConvertFrom-WorkupPlan -Plan $bad | Out-Null } catch { $refused = $true }
+            if (-not $refused) { $failures.Add("the workup plan '$bad' was not refused") }
+        }
+        Write-Host "workup plan: $plan, about $(Get-WorkupMinutes -Plan $plan) minutes"
+        if (-not $script:ui.workup.Enabled -or $script:ui.workup.Text -ne 'Full bench workup') { $failures.Add("the workup button says '$($script:ui.workup.Text)'") }
         # "Check this PC", end to end: the bundled collector runs (no
         # elevation prompt in CI), its zip is picked up and uploaded, and a
         # diagnosis comes back.

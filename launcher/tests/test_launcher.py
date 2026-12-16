@@ -152,6 +152,7 @@ def test_scripts_are_ascii(path):
         "Save event logs",
         "Disk test",
         "Network test",
+        "Full bench workup",
         "Monitor this PC",
         "CPU load test",
         "Let other PCs and phones",
@@ -395,3 +396,243 @@ def test_a_result_zip_that_disappears_does_not_lock_the_buttons():
         in watch
     )
     assert "if (-not $item) { $job.zip = $null; $job.size = -1; return }" in watch
+
+
+# ---- Full bench workup
+
+
+def _workup_patterns() -> list[re.Pattern[str]]:
+    """The step patterns ConvertFrom-WorkupPlan accepts, as Python regexes."""
+    body = _function("ConvertFrom-WorkupPlan")
+    found = re.findall(r"\$token -cmatch '([^']+)'", body)
+    assert len(found) == 4
+    patterns = [re.compile(p.replace("\\z", "\\Z")) for p in found]
+    assert "if ($token -ceq 'check')" in body
+    return [re.compile(r"check\Z"), *patterns]
+
+
+def _workup_accepts(token: str) -> bool:
+    return any(p.match(token) for p in _workup_patterns())
+
+
+def test_the_workup_plan_the_dialog_makes_is_one_its_window_runs():
+    plan = _function("Get-WorkupPlan")
+    tokens = re.findall(r"\$tokens\.Add\((.*)\)", plan)
+    assert len(tokens) == 5
+    made = [
+        "check",
+        "disk:C:1024",
+        "network:120",
+        "cpu:300:temps",
+        "cpu:300",
+        "memory:Quick",
+    ]
+    for token in made:
+        assert token.split(":")[0] in " ".join(tokens), token
+        assert _workup_accepts(token), token
+    assert '"disk:$($DiskDrive):1024"' in plan
+    assert "'cpu:300:temps'" in plan and "'memory:Quick'" in plan
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "check ",
+        "Check",
+        "disk:c:1024",
+        "disk:C:1024 -Mode",
+        "disk:C:99999",
+        "disk:CD:1024",
+        "network:5",
+        "network:120;calc",
+        "cpu:300:temps:x",
+        "cpu:5",
+        "memory:UntilStopped",
+        "memory:quick",
+        "monitor",
+        "",
+    ],
+)
+def test_the_workup_window_refuses_anything_else(token):
+    """The administrator window runs what the plan names: nothing outside
+    the five steps and their fixed arguments."""
+    assert not _workup_accepts(token)
+
+
+def test_a_workup_step_appears_once_and_an_empty_plan_is_refused():
+    body = _function("ConvertFrom-WorkupPlan")
+    assert "if ($seen.ContainsKey($step.id)) { throw" in body
+    assert "if (-not $Plan) { throw" in body
+    assert "throw \"Not a workup step: '$token'\"" in body
+    assert "return , $steps.ToArray()" in body
+
+
+@pytest.mark.parametrize(
+    ("script", "flags"),
+    [
+        ("Collect-PCDoctor.ps1", ["Mode", "NonInteractive"]),
+        ("Test-PCDoctorDisk.ps1", ["Drive", "SizeMB", "NonInteractive"]),
+        ("Test-PCDoctorNetwork.ps1", ["Seconds", "NonInteractive"]),
+        (
+            "Watch-PCDoctor.ps1",
+            [
+                "LoadTest",
+                "LoadSeconds",
+                "ExitAfterTest",
+                "MaxSeconds",
+                "InstallTemperatureDriver",
+                "NoTemperatureDriver",
+                "NonInteractive",
+            ],
+        ),
+        ("Test-PCDoctorMemory.ps1", ["Duration", "NonInteractive"]),
+    ],
+)
+def test_each_workup_step_runs_a_collector_script_with_its_own_parameters(
+    script, flags
+):
+    body = _function("ConvertFrom-WorkupPlan")
+    assert f"script = '{script}'" in body
+    collector = (LAUNCHER.parent / "collector" / script).read_text(encoding="ascii")
+    params = collector[collector.index("param(") :]
+    params = params[: params.index("\n)\n")]
+    for flag in flags:
+        assert f"-{flag}" in body, flag
+        assert re.search(rf"\]\${flag}\b", params), (script, flag)
+
+
+def test_the_workup_steps_have_the_kinds_and_limits_of_the_buttons():
+    body = _function("ConvertFrom-WorkupPlan")
+    for step, kind in [
+        ("check", "check"),
+        ("disk", "disk"),
+        ("network", "network"),
+        ("cpu", "stress"),
+        ("memory", "memory"),
+    ]:
+        assert f"id = '{step}'; kind = '{kind}'" in body, step
+    # The same limits as Start-DiskTest, Start-NetworkTest and Start-MemoryTest.
+    assert "limit = $(if ($size -gt 1024) { 90 } else { 45 })" in body
+    assert "limit = [int]($seconds / 60) + 15" in body
+    assert "limit = $(if ($quick) { 180 } else { 600 })" in body
+    assert "$limit = $(if ($choice.size -gt 1024) { 90 } else { 45 })" in TRAY
+    assert "$limit = $(if ($choice -eq 'Standard') { 600 } else { 180 })" in TRAY
+    # The ids the state file may name are exactly the steps.
+    ids = set(re.findall(r"id = '(\w+)'", body))
+    state = _function("Read-WorkupState")
+    assert "(started|ended|skipped) (check|disk|network|cpu|memory)\\b" in state
+    assert ids == {"check", "disk", "network", "cpu", "memory"}
+
+
+def test_the_workup_window_starts_before_anything_of_the_launcher():
+    """As administrator the script runs the steps and exits: no data folder,
+    settings, server, mutex or window of the launcher."""
+    dispatch = TRAY.index("if ($Workup) { exit (Invoke-WorkupRunner -Plan $Workup) }")
+    assert dispatch < TRAY.index("New-Item -ItemType Directory -Path $dataDir")
+    assert dispatch < TRAY.index("$script:settings = Read-Settings")
+    assert dispatch < TRAY.index("function Start-Server")
+    # Modules only from Windows' and Program Files' folders, first of all.
+    hardening = TRAY.index("$env:PSModulePath = [Environment]::SystemDirectory")
+    assert hardening < TRAY.index("$bundle = Split-Path")
+    assert "[string]$Workup = ''" in TRAY and ".PARAMETER Workup" in TRAY
+
+
+def test_the_workup_asks_for_administrator_once():
+    start = _function("Start-Workup")
+    assert start.count("-Verb RunAs") == 1
+    assert "$env:PCDOCTOR_NO_ELEVATE -eq '1'" in start
+    assert "'\" -Workup \"' + $plan + '\"'" in start
+    assert "Join-Path $PSScriptRoot 'PCDoctor-Tray.ps1'" in start
+    # The same guard as the other elevated buttons.
+    assert "$script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1'" in start
+    assert start.index("$script:openFolder") < start.index("Start-Process -FilePath")
+    # Busy asked again after the last question, as for the buttons.
+    assert start.count("if (Test-CheckBusy) { return }") == 2
+    last_busy = start.rindex("Test-CheckBusy")
+    assert start.index("Show-WorkupChoice") < last_busy
+    assert last_busy < start.index("Start-Process -FilePath")
+    # The monitor and a workup never run side by side.
+    assert "$script:monitorRun" in start
+    assert "$script:workup" in _function("Start-Monitor")
+    runner = _function("Invoke-WorkupRunner")
+    assert "-Verb RunAs" not in runner
+    assert "-NoNewWindow" in runner
+    assert "Start-Process -FilePath $powershell" in runner
+    assert "WaitForExit([int](2 * $step.limit * 60000))" in runner
+
+
+def test_stop_runs_no_further_step():
+    runner = _function("Invoke-WorkupRunner")
+    loop = runner[runner.index("foreach ($step in $steps)") :]
+    assert loop.index("Test-Path -LiteralPath $workupStopFile") < loop.index(
+        'Write-WorkupState "started'
+    )
+    assert 'Write-WorkupState "skipped $($step.id)"' in loop
+    stop = _function("Stop-Workup")
+    assert "Set-Content -LiteralPath $workupStopFile" in stop
+    assert "$w.stopping = $true" in stop
+    # Quitting PC Doctor stops it too: nobody would send its results.
+    assert "Set-Content -LiteralPath $workupStopFile" in _function("Exit-Tray")
+    # A new workup starts without an old stop or state file.
+    start = _function("Start-Workup")
+    assert "@($workupStopFile, $workupStateFile," in start
+    # The button is its Stop button.
+    assert "if ($script:workup) { Stop-Workup; return }" in start
+    menu = _function("Update-Menu")
+    assert "'Stop the workup'" in menu and "'Full bench workup'" in menu
+
+
+def test_each_workup_step_is_uploaded_like_the_buttons_and_listed_at_the_end():
+    step = _function("Start-WorkupStep")
+    assert "$script:checkRun = $job" in step
+    assert "kind = $step.kind; workup = $true" in step
+    assert "since = $w.started" in step and "before = $w.before" in step
+    assert "if ($w.index -ge $w.steps.Count) { Complete-Workup; return }" in step
+    watch = _function("Watch-Check")
+    # Nothing opens for each step; the outcome is kept for the summary.
+    assert "if (-not $job.workup) {" in watch
+    assert "if (-not $job.workup) { Start-Process explorer.exe" in watch
+    assert "$job.outcome = [string]$answer.run.verdict" in watch
+    assert "$job.outcome = 'none'" in watch and "$job.outcome = 'unsent'" in watch
+    # Zips since the workup started, and the load test step takes its own.
+    assert "if ($job.since) { $since = $job.since }" in watch
+    assert "($job.kind -eq 'stress' -or $_.Name -notlike 'PCDoctor-stress-*')" in watch
+    assert "Watch-Monitor; Watch-Check; Watch-Workup" in _function("Watch-Server")
+    done = _function("Complete-Workup")
+    assert 'Start-Process "$script:url/"' in done
+    assert "Format-WorkupSummary" in done and "Show-Window" in done
+
+
+def test_every_workup_result_is_named_in_the_summary():
+    watch = _function("Watch-Workup")
+    statuses = set(re.findall(r"\$step\.status = '(\w+)'", watch))
+    statuses |= set(re.findall(r"'\w+' \{ '(\w+)' \}", watch))
+    assert statuses == {"passed", "warning", "critical", "unsent", "none", "skipped"}
+    summary = _function("Format-WorkupSummary")
+    for status in statuses - {"none"}:
+        assert f"'{status}' {{" in summary, status
+    assert "default { $failed++" in summary
+    assert "passed, $failed failed, $skipped skipped." in summary
+    # A step the administrator window ended or skipped does not wait for
+    # its whole limit; a process that cannot be asked counts as running.
+    assert "$gone = $false" in watch
+    assert "(Read-WorkupState)[$step.id]" in watch
+    assert "[object]::ReferenceEquals($script:checkRun, $job)" in watch
+
+
+def test_the_workup_dialog_shows_the_time_and_needs_a_step():
+    choice = _function("Update-WorkupChoice")
+    assert "Get-WorkupMinutes -Plan $plan" in choice
+    assert "$parts.start.Enabled = [bool]$plan" in choice
+    dialog = _function("Show-WorkupChoice")
+    for text in (
+        "Check this PC",
+        "Disk test, 1 GB",
+        "Network test, 2 minutes",
+        "CPU load test, 5 minutes",
+        "Memory test, quick",
+    ):
+        assert text in dialog, text
+    assert "Windows asks to allow it once" in dialog
+    assert "$box.AutoCheck = $true" in _function("New-WorkupBox")
+    assert "ConvertFrom-WorkupPlan -Plan $plan" in TRAY[TRAY.index("if ($Check) {") :]

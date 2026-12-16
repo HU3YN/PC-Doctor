@@ -54,6 +54,28 @@ THE PC DOCTOR WINDOW
                                      loss only beyond it means the modem,
                                      line or ISP. The result opens by
                                      itself.
+    - Full bench workup              several tests one after another, by
+                                     themselves, so you can start it and
+                                     walk away. Tick the steps: Check this
+                                     PC, Disk test (1 GB on the Windows
+                                     drive), Network test (2 minutes), CPU
+                                     load test (5 minutes, with or without
+                                     the CPU temperature driver) and a
+                                     quick Memory test; the dialog shows
+                                     about how long they take (about 30
+                                     minutes for all). Windows asks to
+                                     allow it once, at the start: all the
+                                     steps run in one administrator
+                                     window. Each result is sent to PC
+                                     Doctor as it is ready. At the end the
+                                     PC Doctor window lists each step
+                                     (passed, failed with WARNING or
+                                     CRITICAL, or skipped) and the Runs
+                                     page opens. The same button stops it:
+                                     the step running then finishes (Q or
+                                     Esc in the workup window ends a disk,
+                                     network or memory test early), the
+                                     rest do not run.
     - Save event logs                the System, Application and Setup
                                      event logs as .evtx files for Event
                                      Viewer: the last 30 days or the whole
