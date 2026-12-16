@@ -284,6 +284,12 @@ Describe 'DNS query and reply' {
         @($d.times_ms).Count | Should -Be 4
     }
 
+    It 'records no server kind as null, not an empty string' {
+        $d = Get-PCDoctorNetworkDnsStats -Times @() -ServerKind $null
+        ($null -eq $d.server) | Should -BeTrue
+        $d.lookups | Should -Be 0
+    }
+
     It 'gives no time for a server that does not answer' {
         Measure-PCDoctorDnsLookup -Server $null | Should -BeNullOrEmpty
         # TEST-NET-1 is never routed: no answer within the timeout.

@@ -456,10 +456,12 @@ function Get-PCDoctorNetworkDnsStats {
         $middle = [int][math]::Floor($sorted.Count / 2)
         if ($sorted.Count % 2 -eq 1) { $median = $sorted[$middle] } else { $median = ($sorted[$middle - 1] + $sorted[$middle]) / 2.0 }
     }
-    if (-not $ServerKind) { $ServerKind = $null }
+    # $ServerKind is a [string] parameter, so setting it to $null would give
+    # '' again: the record says null when there was no DNS server.
+    $kind = $(if ($ServerKind) { $ServerKind } else { $null })
     return [ordered]@{
         name      = $Name
-        server    = $ServerKind
+        server    = $kind
         lookups   = $all.Count
         failed    = ($all.Count - $ok.Count)
         times_ms  = $all.ToArray()
