@@ -1634,6 +1634,28 @@ def test_stress_errors():
     assert " threads" not in odd.summary
 
 
+def test_a_load_test_run_is_not_judged_as_a_game_capture():
+    # The monitor's load tests (mode "stress") have sensors but no frames. A
+    # CPU load test leaves the graphics card idle and a power test runs it
+    # flat out, so the frame-rate checks and the idle-capture note would
+    # tell the technician to start a game or lower the render scale.
+    from pcdoctor_analysis.analyze import analyze_run
+
+    for kind, gpu in (("cpu", 2.0), ("cpu", 40.0), ("power", 99.0)):
+        run = _stress_run(kind=kind)
+        run.sensors = make_sensors(
+            gpu_load_pct=[gpu] * 30,
+            cpu_load_pct=[100.0] * 30,
+            cpu_core_max_load_pct=[100.0] * 30,
+        )
+        assert performance.gpu_limited(run, T) is None, kind
+        assert performance.cpu_limited(run, T) is None, kind
+        result = analyze_run(run, T)
+        assert not any(f.code.startswith("performance.") for f in result.findings), kind
+        assert not any("idle" in note for note in result.notes), kind
+        assert any(f.code == "cpu.stress_errors" for f in result.findings)
+
+
 def test_stress_errors_does_not_trust_a_per_thread_list_that_disagrees():
     from pcdoctor_analysis.rules import stress
 

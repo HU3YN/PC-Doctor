@@ -724,6 +724,14 @@ def composed_presentation(run: RunData, t: Thresholds) -> list[Finding] | None:
     ]
 
 
+def load_test(run: RunData) -> bool:
+    """The run is the monitor's CPU load test or power test (mode ``stress``):
+    the load came from the test, not a game, so the GPU load says nothing
+    about what limits a frame rate. A CPU load test leaves the graphics card
+    idle, and a power test runs it flat out on purpose."""
+    return bool(run.manifest) and run.manifest.get("mode") == "stress"
+
+
 def idle_capture(run: RunData, t: Thresholds) -> float | None:
     """The median GPU load when a capture caught an idle PC (no frame times and
     the graphics card barely used), else None. The owner's first real capture
@@ -731,6 +739,8 @@ def idle_capture(run: RunData, t: Thresholds) -> float | None:
     claimed to have passed."""
     if run.frames is not None or not (run.sensors and run.sensors.has("gpu_load_pct", 10)):
         return None
+    if load_test(run):
+        return None  # a CPU load test leaves the graphics card idle on purpose
     load = median(run.sensors.values("gpu_load_pct"))
     return load if load < t.idle_gpu_load_pct else None
 
@@ -753,6 +763,8 @@ def _gpu_load(run: RunData) -> float | None:
     "GPU load from sensors, or GPU busy time from PresentMon",
 )
 def gpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
+    if load_test(run):
+        return None  # no game: nothing's frame rate to be limited
     if idle_capture(run, t) is not None:
         return None  # nothing was being played: no verdict either way
     load = _gpu_load(run)
@@ -792,6 +804,8 @@ def cpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
     sensors = run.sensors
     if sensors is None or not sensors.has("gpu_load_pct", 10):
         return None
+    if load_test(run):
+        return None  # no game: nothing's frame rate to be limited
     if idle_capture(run, t) is not None:
         return None  # nothing was being played: no verdict either way
     has_core = sensors.has("cpu_core_max_load_pct", 10)
