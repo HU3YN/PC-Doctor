@@ -86,6 +86,15 @@ Every route ends the same way for the master: **Log this job**. The work log
 is the memory: next time the same stop code, part or symptom turns up, the
 earlier job and its fix are shown first.
 
+For the customer, **Service report** on a run's page (or on **Compare runs**)
+lays the result out on one or two printed pages: your shop's name and contact
+(set once on the **Account** page), the customer and device, the PC, what was
+checked, the findings in plain words under "Needs fixing", "Worth knowing" and
+"Checked and fine", key readings, what changed between two checks, and the
+work done. **Print or save as PDF** uses the browser's own print window. What
+you type can be saved with the work-log entry. A guest's private result has a
+plainer version, **Print this result**, with none of the shop's details.
+
 ### The AI helper (optional)
 
 With an Anthropic API key set (`ANTHROPIC_API_KEY` in `.env`), two buttons

@@ -70,6 +70,25 @@ export interface WorkLogEntry extends WorkLogBrief {
   minutes_spent: number | null;
   run_label: string | null;
   privacy_warnings: string[];
+  /** From a saved service report only; never exported. */
+  customer?: string;
+  customer_note?: string;
+}
+
+/** What the service report page saves with a work-log entry (any subset). */
+export interface ServiceReportInput {
+  customer?: string;
+  device?: string;
+  /** The work done: the entry's fix. */
+  fix?: string;
+  customer_note?: string;
+}
+
+/** The shop's details at the top of a service report (master only). */
+export interface ShopSettings {
+  name: string;
+  contact: string;
+  footer: string;
 }
 
 /** What the create / edit form sends. */
@@ -651,6 +670,10 @@ export const api = {
   workLog: (filters: { q?: string; category?: string; status?: string }) =>
     request<{ items: WorkLogEntry[]; total: number }>(`/api/worklog${query({ ...filters, limit: 500 })}`),
   entry: (id: number) => request<WorkLogEntry>(`/api/worklog/${part(id)}`),
+  saveReport: (id: number, input: ServiceReportInput) =>
+    request<WorkLogEntry>(`/api/worklog/${part(id)}/report`, json("PATCH", input)),
+  shopSettings: () => request<ShopSettings>("/api/settings/shop"),
+  saveShopSettings: (input: ShopSettings) => request<ShopSettings>("/api/settings/shop", json("PUT", input)),
   createEntry: (input: WorkLogInput) => request<WorkLogEntry>("/api/worklog", json("POST", input)),
   updateEntry: (id: number, input: WorkLogInput) =>
     request<WorkLogEntry>(`/api/worklog/${part(id)}`, json("PUT", input)),

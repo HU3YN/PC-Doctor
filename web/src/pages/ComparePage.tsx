@@ -324,6 +324,9 @@ export function ComparePage() {
           <button className="btn" onClick={() => setParams(shared ? { ka: b, kb: a } : { a: b, b: a })}>
             Swap A and B
           </button>
+          <Link className="btn" to={`/compare/report?${new URLSearchParams(shared ? { ka: a, kb: b } : { a, b })}`}>
+            {shared ? "Print this result" : "Service report"}
+          </Link>
         </div>
       </div>
 

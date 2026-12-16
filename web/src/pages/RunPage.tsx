@@ -709,7 +709,17 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
               Log this job
             </Link>
           )}
-          {limited && (
+          {!limited && (
+            <Link className="btn" to={`/runs/${data.id}/report`}>
+              Service report
+            </Link>
+          )}
+          {shared && (
+            <Link className="btn" to={`/r/${encodeURIComponent(key)}/report`}>
+              Print this result
+            </Link>
+          )}
+          {mine && (
             <button className="btn" onClick={() => window.print()}>
               Print
             </button>

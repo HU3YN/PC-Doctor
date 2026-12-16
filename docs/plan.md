@@ -70,6 +70,17 @@ session', starting at Step 0."
   Next for the owner: tag collector 1.0.9 (all of the above is in it); try
   Monitor this PC, the CPU and graphics load tests and the memory test on the
   9800X3D + RTX 5080 and send the result links.
+- **Customer service report (2026-12-16):** **Service report** on a run's
+  page and on Compare runs (`/runs/:id/report`, `/compare/report`) prints the
+  result for the customer on one or two pages: shop details (Account page,
+  `GET`/`PUT /api/settings/shop`, new `settings` table), customer and device,
+  the PC, the tests run (quick check, capture, CPU load test, memory test),
+  findings under "Needs fixing" / "Worth knowing" / "Checked and fine" with
+  each summary's first sentence, key readings, before and after, work done
+  and notes (saved with a work-log entry through `PATCH
+  /api/worklog/{id}/report`; the customer's name stays out of exports, search
+  and the AI helper). Guests get "Print this result" (`/r/:key/report`).
+  Migration `e4b7c2a9d1f3`. Not yet printed on a real printer.
 - **Done 2026-12-15, second part (seven review agents, then fixer agents):**
   every part was reviewed and about 50 findings fixed, each with tests, all
   merged with CI green. API: 4 MB body limit before sign-in (`bodylimit.py`,

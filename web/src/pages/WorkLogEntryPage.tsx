@@ -67,7 +67,7 @@ export function WorkLogEntryPage() {
       </div>
     );
 
-  const hasText = Boolean(data.symptoms || data.steps || data.root_cause || data.fix);
+  const hasText = Boolean(data.symptoms || data.steps || data.root_cause || data.fix || data.customer_note);
 
   return (
     <div className="stack-24">
@@ -84,6 +84,11 @@ export function WorkLogEntryPage() {
         </div>
         <div className="row">
           <StatusBadge status={data.status} />
+          {data.run_id && (
+            <Link className="btn" to={`/runs/${data.run_id}/report?entry=${data.id}`}>
+              Service report
+            </Link>
+          )}
           <Link className="btn primary" to={`/worklog/${data.id}/edit`}>
             Edit
           </Link>
@@ -145,6 +150,12 @@ export function WorkLogEntryPage() {
                 <dd className="mono">{data.reference}</dd>
               </>
             )}
+            {data.customer && (
+              <>
+                <dt>Customer</dt>
+                <dd>{data.customer}</dd>
+              </>
+            )}
             {data.run_id && (
               <>
                 <dt>Diagnosed from</dt>
@@ -161,6 +172,7 @@ export function WorkLogEntryPage() {
               <TextSection title="What I checked" text={data.steps} />
               <TextSection title="Root cause" text={data.root_cause} />
               <TextSection title="Fix" text={data.fix} />
+              <TextSection title="Notes for the customer" text={data.customer_note ?? ""} />
             </div>
           ) : (
             <p className="muted">No symptoms, checks or fix yet. Edit this entry to add what you found.</p>

@@ -14,7 +14,7 @@ npm run typecheck
 | Path | What it is |
 |---|---|
 | `src/api.ts` | Every API call, with typed responses (mirrors `api/pcdoctor_api/schemas.py`) |
-| `src/pages/` | One file per page: runs, run, work log, entry, entry form, look up, get the collector, photos inbox, phone photo, won't start, monitor (live), build comparison, account, sign-in, and the guest and member home pages |
+| `src/pages/` | One file per page: runs, run, service report (`ReportPage.tsx`, printable, with `report.ts` for its wording), work log, entry, entry form, look up, get the collector, photos inbox, phone photo, won't start, monitor (live), build comparison, account, sign-in, and the guest and member home pages |
 | `src/components/Charts.tsx` | Frame-time and sensor charts (Recharts) |
 | `src/components/KeyReadings.tsx` | The run page's key readings, each with the analyzer's limit (from `/api/meta`) and result |
 | `src/components/Bits.tsx` | Badges, notices, the "seen before" case cards |

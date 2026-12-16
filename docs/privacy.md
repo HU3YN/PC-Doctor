@@ -310,6 +310,30 @@ machine and the fix, never the customer. The form says so, and an entry that
 looks like it contains an email address, a phone number, a serial number or a
 customer's name is flagged with a warning. Your own job number is fine.
 
+## Service reports
+
+The **Service report** page builds a printable sheet from a run in the
+browser, from what the dashboard already shows; printing or saving it as a
+PDF goes through the browser's own print window, and nothing is sent anywhere
+to make it.
+
+- **The shop's details** (name, contact lines, a footer line) are typed on
+  the Account page and stored in this dashboard's database (`settings`
+  table). Only the signed-in master can read or change them; a guest's
+  printed result never shows them.
+- **The customer's name, the device, the work done and the notes** are typed
+  on the report page. They stay in that browser tab unless you press Save.
+  Saved, they go with a work-log entry: the device and the work done in the
+  entry's own fields, the customer's name and the notes in two separate
+  fields (`customer`, `customer_note` on `work_log`). This is the one place a
+  customer's name is kept, and only because you chose to save it. Those two
+  fields never leave the database: they are left out of the work-log export
+  (JSON, CSV and Markdown), the search, similar jobs and anything sent to the
+  AI helper. Deleting the entry deletes them; clear the field and save to
+  remove just the name.
+- **A guest's version** ("Print this result" on a private link) has the
+  diagnosis only: no shop details, no customer, no notes, no work log.
+
 ## The copy left by the PostgreSQL upgrade
 
 The move from PostgreSQL 16 to 19 (December 2026) copies the database into a
@@ -325,7 +349,9 @@ Kubernetes volume.
 
 - Ask the owner before running the collector on a shop or customer machine.
 - Never put customer names, serial numbers or customer data in this
-  repository, in sample data, or in the work log.
+  repository, in sample data, or in the work log's own fields. A customer's
+  name belongs only in the service report's Customer field, saved only when
+  you need it (see "Service reports" above).
 - A run's label (set with `-Label`, or by renaming the run on the dashboard;
   the collector no longer asks for one) is yours to choose: "bench 3, GPU
   swap", never a customer's name.

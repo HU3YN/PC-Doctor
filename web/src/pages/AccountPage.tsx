@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { api } from "../api";
+import { api, type ShopSettings } from "../api";
 import { ErrorNotice, Icon, TableWrap } from "../components/Bits";
 import { formatDateTime } from "../format";
 import { ProviderButtons } from "./AuthPages";
@@ -81,6 +81,66 @@ function Security() {
   );
 }
 
+/** The shop's name, contact lines and a footer line, printed at the top and
+ *  bottom of every customer service report. Kept in the server's database. */
+function ShopDetails() {
+  const client = useQueryClient();
+  const shop = useQuery({ queryKey: ["shop"], queryFn: api.shopSettings });
+  if (shop.isLoading) return null;
+  if (shop.error) return <ErrorNotice error={shop.error} />;
+  return <ShopForm initial={shop.data ?? { name: "", contact: "", footer: "" }} onSaved={(data) => client.setQueryData(["shop"], data)} />;
+}
+
+function ShopForm({ initial, onSaved }: { initial: ShopSettings; onSaved: (data: ShopSettings) => void }) {
+  const [fields, setFields] = useState<ShopSettings>(initial);
+  const save = useMutation({ mutationFn: () => api.saveShopSettings(fields), onSuccess: onSaved });
+  const set = (name: keyof ShopSettings) => (event: { target: { value: string } }) => {
+    save.reset();
+    setFields({ ...fields, [name]: event.target.value });
+  };
+  return (
+    <section className="section" aria-labelledby="shop-details">
+      <h2 id="shop-details">Shop details for service reports</h2>
+      <p className="muted small prose">
+        Printed at the top of the service report you hand to a customer (on a run&apos;s page, Service report). Only
+        you see them here; a guest&apos;s printed result never shows them.
+      </p>
+      <form
+        className="stack-12"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate();
+        }}
+      >
+        <label className="field">
+          Shop name
+          <input className="w-label" maxLength={120} value={fields.name} onChange={set("name")} />
+        </label>
+        <label className="field">
+          Address, phone, email (up to 6 lines)
+          <textarea rows={4} maxLength={500} value={fields.contact} onChange={set("contact")} />
+        </label>
+        <label className="field">
+          Line at the bottom of the report, e.g. your warranty on work done (optional)
+          <textarea rows={2} maxLength={500} value={fields.footer} onChange={set("footer")} />
+        </label>
+        <ErrorNotice error={save.error} />
+        {save.isSuccess && (
+          <div className="notice good" role="status">
+            <Icon name="ok" />
+            <span className="grow">Saved. New service reports show these details.</span>
+          </div>
+        )}
+        <div>
+          <button className="btn primary" disabled={save.isPending}>
+            <Swap>{save.isPending ? "Saving..." : "Save shop details"}</Swap>
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 export function AccountPage() {
   const client = useQueryClient();
   const oauth = useQuery({ queryKey: ["oauth"], queryFn: api.oauth, staleTime: Infinity });
@@ -107,14 +167,16 @@ export function AccountPage() {
           <h1>Account</h1>
           <p className="sub">
             {extras
-              ? "Your password, sign-in with Discord or Google, and the members who have their own account."
-              : "Your password."}
+              ? "Your password, the shop details for service reports, sign-in with Discord or Google, and the members who have their own account."
+              : "Your password, and the shop details printed on service reports."}
           </p>
         </div>
       </div>
       <ErrorNotice error={identities.error ?? accounts.error ?? unlink.error ?? remove.error} />
 
       <Security />
+
+      <ShopDetails />
 
       {/* Discord and Google sign-in are optional and off unless set up
           (docs/oauth.md). Without them, these sections stay out of the way. */}
