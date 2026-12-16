@@ -117,3 +117,35 @@ def test_it_runs_with_the_other_rules_and_reads_naturally():
     assert status["memory.diagnostic_failed"] == "no_data"
     findings, _, _ = run_rules(memory_run(passes_completed=3))
     assert findings[0].title == "The memory test ran clean (3 passes, 24.0 GB)"
+
+
+def test_a_test_that_took_no_memory_is_not_called_clean():
+    # Allocation found no room: bytes_tested 0, no pass, stop_reason low_memory.
+    run = memory_run(bytes_tested=0, passes_completed=0, finished=False, stop_reason="low_memory")
+    (found,) = memtest.memory_test_errors(run, T)
+    assert found.severity is Severity.INFO
+    assert found.title == "The memory test did not test enough memory to tell"
+    assert "could not take any memory" in found.summary
+    assert "good evidence" not in found.summary
+    # A pass over a few MB is no evidence either.
+    (found,) = memtest.memory_test_errors(memory_run(bytes_tested=64 * 1024**2), T)
+    assert "did not test enough" in found.title and "64 MB" in found.summary
+    # Errors still count, however little was tested.
+    (found,) = memtest.memory_test_errors(memory_run(bytes_tested=0, errors_total=3), T)
+    assert found.severity is Severity.CRITICAL
+
+
+def test_a_test_that_ended_on_its_own_error_says_so():
+    run = memory_run(passes_completed=0, finished=False, stop_reason="error")
+    (found,) = memtest.memory_test_errors(run, T)
+    assert "error of its own" in found.summary
+    assert "it was stopped" not in found.summary
+
+
+def test_repeated_or_capped_bits_are_not_miscounted():
+    run = memory_run(errors_total=9, error_bits=[{"bit": 5, "count": 4}, {"bit": 5, "count": 5}])
+    (found,) = memtest.memory_test_errors(run, T)
+    assert "same bit wrong (5)" in found.summary
+    sixteen = [{"bit": b, "count": 1} for b in range(16)]
+    (found,) = memtest.memory_test_errors(memory_run(errors_total=16, error_bits=sixteen), T)
+    assert "16 or more different data bits" in found.summary

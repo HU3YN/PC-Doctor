@@ -15,6 +15,9 @@ from ..model import Finding, Severity, Thresholds
 from . import rule
 
 GIB = 1024**3
+# The collector does not start a test on less than this (MemMinimumTestBytes
+# in collector/PCDoctorMemoryTest.psm1): below it a clean result says little.
+MIN_TESTED_BYTES = 256 * 1024**2
 
 NEXT_STEPS_ON_ERRORS = [
     "Turn XMP/EXPO (or any memory overclock) off in the BIOS and run the test again. "
@@ -78,7 +81,7 @@ def memory_test_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
     for entry in test.get("error_bits") if isinstance(test.get("error_bits"), list) else []:
         if isinstance(entry, dict) and _count(entry.get("bit")) is not None:
             bit = entry["bit"]
-            if bit < 64 and _count(entry.get("count")):
+            if bit < 64 and bit not in bits and _count(entry.get("count")):
                 bits.append(bit)
     evidence: dict[str, Any] = {
         "errors_total": errors,
@@ -100,7 +103,8 @@ def memory_test_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             )
         elif len(bits) > 2:
             where = (
-                f" {len(bits)} different data bits failed, which points as much at memory "
+                f" {len(bits)}{' or more' if len(bits) >= 16 else ''} different data "
+                "bits failed, which points as much at memory "
                 "settings (XMP/EXPO, an overclock, voltage) as at one bad stick."
             )
         else:
@@ -125,6 +129,34 @@ def memory_test_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
                 evidence=evidence,
             )
         ]
+    if tested is not None and tested < MIN_TESTED_BYTES:
+        # Nothing (or almost nothing) was tested: no memory could be taken, or
+        # the run is not what the collector writes. Not a clean result.
+        return [
+            Finding(
+                code="memory.test_errors",
+                category="memory",
+                severity=Severity.INFO,
+                title="The memory test did not test enough memory to tell",
+                summary=(
+                    "PC Doctor's memory test "
+                    + (
+                        "could not take any memory to test"
+                        if tested == 0
+                        else f"tested only {tested // 1024**2} MB"
+                    )
+                    + ", so it says nothing about the RAM either way. Usually other "
+                    "programs were using the memory."
+                ),
+                next_checks=[
+                    "Close other programs (browsers, games, launchers) and run the memory "
+                    "test again.",
+                    "Or run Windows Memory Diagnostic at the next restart (the Memory test "
+                    "button in the PC Doctor window, or mdsched.exe), which tests all the RAM.",
+                ],
+                evidence=evidence,
+            )
+        ]
     covered = f"{_gb(tested)} of RAM" if tested else "the free RAM"
     if passes >= 1:
         title = f"The memory test ran clean ({passes} pass(es), {_gb(tested)})"
@@ -135,8 +167,12 @@ def memory_test_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             f"PC Doctor's memory test found no errors over {covered}, but it was stopped "
             "before one full pass"
         )
+        if stop == "error":
+            lead = lead.replace("it was stopped before", "it ended before")
     if stop == "low_memory":
         lead += " (it gave memory back when other programs needed it)"
+    elif stop == "error":
+        lead += " (it stopped on an error of its own, so the rest was not tested)"
     return [
         Finding(
             code="memory.test_errors",

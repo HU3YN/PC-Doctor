@@ -178,6 +178,14 @@ Describe 'Summarising errors' {
         $clean.finished | Should -BeFalse
         $clean.duration | Should -Be 'until_stopped'
         ((Format-PCDoctorMemoryTestVerdict -Record $clean) -join ' ') | Should -Match 'not one full pass'
+
+        # A full pass over almost nothing (free memory ran out after the plan) is not "no errors".
+        $result.PassesCompleted = 1
+        $result.BytesAtStart = 64MB
+        $tiny = ConvertTo-PCDoctorMemoryTestRecord -Duration Quick -PassesPlanned 1 -Plan $plan -Result $result -PatternNames $names
+        $text = (Format-PCDoctorMemoryTestVerdict -Record $tiny) -join ' '
+        $text | Should -Match 'too little to tell'
+        $text | Should -Not -Match 'No errors'
     }
 }
 
@@ -210,6 +218,13 @@ Describe 'The compiled memory test' {
         @{ name = 'solid zeros'; index = 0; offset = (64MB + 8); expected = [uint64]0 }
         @{ name = 'moving inversions'; index = 8; offset = 1024; expected = [uint64]0 }
         @{ name = 'own address'; index = 6; offset = 800; expected = [uint64]800 }
+        # The last word of a chunk, the last word of the area, and values that
+        # differ from chunk to chunk (an address fault between two chunks).
+        @{ name = 'walking ones'; index = 4; offset = (64MB - 8); expected = [uint64]'9223372036854775808' }
+        @{ name = 'walking zeros'; index = 5; offset = (64MB - 8); expected = [uint64]'9223372036854775807' }
+        @{ name = 'checkerboard'; index = 2; offset = (64MB - 8); expected = [uint64]'12297829382473034410' }
+        @{ name = 'moving inversions'; index = 8; offset = (128MB - 8); expected = [uint64]0 }
+        @{ name = 'own address inverse'; index = 7; offset = (64MB + 16); expected = [uint64]'18446744073642442735' }
     ) {
         $tester = Invoke-SmallTest -FaultPattern $index -FaultOffset $offset -FaultMask 16
         $tester.ErrorText | Should -BeNullOrEmpty
@@ -231,6 +246,26 @@ Describe 'The compiled memory test' {
         $tester.Faults[0].Pattern | Should -Be 'random'
         $tester.Faults[0].Offset | Should -Be 123456
         @($tester.Faults[0].BitNumbers) | Should -Be @(63)
+    }
+
+    It 'finds a flip in the random pattern at the very end of the second chunk' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        $tester = Invoke-SmallTest -FaultPattern 9 -FaultOffset (128MB - 8) -FaultMask 1
+        $tester.FaultsTotal | Should -Be 1
+        $tester.Faults[0].Offset | Should -Be (128MB - 8)
+        @($tester.Faults[0].BitNumbers) | Should -Be @(0)
+    }
+
+    It 'puts the working set limits back as they were' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        Initialize-PCDoctorMemoryTester
+        $before = [PCDoctorMemory.Tester]::WorkingSetLimits()
+        $tester = Invoke-SmallTest
+        $tester.ErrorText | Should -BeNullOrEmpty
+        $after = [PCDoctorMemory.Tester]::WorkingSetLimits()
+        if ($null -ne $before) {
+            # (-1, -1) at the end used to leave the raised minimum in place.
+            $after[0] | Should -Be $before[0]
+            $after[1] | Should -Be $before[1]
+        }
     }
 
     It 'stops when asked and gives the memory back' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {

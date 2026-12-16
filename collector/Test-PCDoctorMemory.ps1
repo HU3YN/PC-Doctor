@@ -281,9 +281,10 @@ if ($tester) {
         $log.Add('Windows did not let the test lock all of its memory in RAM; some of it may have been moved to the page file while it ran.')
     }
     Write-Host ''
-    $colour = $(if ([int64]$record.errors_total -gt 0) { 'Red' } elseif ([int]$record.passes_completed -ge 1) { 'Green' } else { 'Yellow' })
+    $colour = $(if ([int64]$record.errors_total -gt 0) { 'Red' } elseif ([int]$record.passes_completed -ge 1 -and [int64]$record.bytes_tested -ge 256MB) { 'Green' } else { 'Yellow' })
     foreach ($line in (Format-PCDoctorMemoryTestVerdict -Record $record)) { Write-Host "  $line" -ForegroundColor $colour; $log.Add($line) }
-    if ($record.speed_gb_per_s) { Write-Step ("{0} GB/s over {1} s on {2} threads." -f $record.speed_gb_per_s, $record.duration_seconds, $record.threads) }
+    # Invariant culture: -f would write "9,8 GB/s" on a German or French PC.
+    if ($record.speed_gb_per_s) { Write-Step ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0} GB/s over {1} s on {2} threads.', $record.speed_gb_per_s, $record.duration_seconds, $record.threads)) }
 }
 
 $finished = Get-Date

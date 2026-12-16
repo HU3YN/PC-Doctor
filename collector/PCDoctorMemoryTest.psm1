@@ -98,6 +98,10 @@ namespace PCDoctorMemory
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr minimum, IntPtr maximum);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetProcessWorkingSetSize(IntPtr process, out IntPtr minimum, out IntPtr maximum);
+
         [DllImport("kernel32.dll")]
         private static extern IntPtr GetCurrentProcess();
 
@@ -151,6 +155,13 @@ namespace PCDoctorMemory
         private readonly long[] faultBits = new long[64];
         private Thread controller;
         private bool lockingTried;
+        // The working set limits before the test raised them, put back at the end.
+        private bool workingSetSaved;
+        private IntPtr savedMinimum;
+        private IntPtr savedMaximum;
+        // How many faults are in the list; read without the lock so a stick that
+        // fails millions of reads does not make every thread queue on it.
+        private volatile int faultsStored;
 
         private volatile bool stopRequested;
         private volatile bool finished;
@@ -307,6 +318,14 @@ namespace PCDoctorMemory
             return (long)status.AvailPhys;
         }
 
+        // The process's working set limits now: [minimum, maximum] in bytes.
+        public static long[] WorkingSetLimits()
+        {
+            IntPtr minimum, maximum;
+            if (!GetProcessWorkingSetSize(GetCurrentProcess(), out minimum, out maximum)) { return null; }
+            return new long[] { minimum.ToInt64(), maximum.ToInt64() };
+        }
+
         public static long TotalPhysicalBytes()
         {
             MemoryStatusEx status = new MemoryStatusEx();
@@ -422,6 +441,7 @@ namespace PCDoctorMemory
                 // the working set, which is raised first. If it refuses, the
                 // test runs without locking.
                 lockingTried = true;
+                workingSetSaved = GetProcessWorkingSetSize(GetCurrentProcess(), out savedMinimum, out savedMaximum);
                 long minimum = wanted * chunkBytes + 256L * 1024 * 1024;
                 long maximum = wanted * chunkBytes + 512L * 1024 * 1024;
                 try
@@ -438,23 +458,24 @@ namespace PCDoctorMemory
                 if (available >= 0 && available < ReserveBytes + chunkBytes) { break; }
                 IntPtr address = VirtualAlloc(IntPtr.Zero, size, MemCommit | MemReserve, PageReadWrite);
                 if (address == IntPtr.Zero) { break; }   // the commit limit: page file and RAM are full
+                // In the list at once, so whatever happens next it is given back.
+                Chunk chunk = new Chunk();
+                chunk.Id = i;
+                chunk.Address = address;
+                chunks.Add(chunk);
+                Interlocked.Add(ref bytesAllocated, chunkBytes);
                 // Write every page now, so Windows really hands over RAM and
                 // the free memory reading above stays true.
                 for (long w = 0; w < chunkWords; w += BlockWords)
                 {
                     Marshal.Copy(zeros, 0, At(address, w), BlockWords);
                 }
-                Chunk chunk = new Chunk();
-                chunk.Id = i;
-                chunk.Address = address;
                 if (locking)
                 {
                     chunk.Locked = VirtualLock(address, size);
                     if (chunk.Locked) { Interlocked.Add(ref lockedBytes, chunkBytes); }
                     else { locking = false; }
                 }
-                chunks.Add(chunk);
-                Interlocked.Add(ref bytesAllocated, chunkBytes);
             }
         }
 
@@ -480,7 +501,16 @@ namespace PCDoctorMemory
             chunks.Clear();
             if (lockingTried)
             {
-                try { SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1)); } catch (Exception) { }
+                // Put the limits back as they were. (-1, -1) would only empty the
+                // working set and leave the raised minimum, which keeps that much
+                // RAM promised to this process until it ends.
+                try
+                {
+                    bool restored = workingSetSaved && SetProcessWorkingSetSize(GetCurrentProcess(), savedMinimum, savedMaximum);
+                    if (!restored) { SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1)); }
+                }
+                catch (Exception) { }
+                lockingTried = false;
             }
         }
 
@@ -717,6 +747,7 @@ namespace PCDoctorMemory
             {
                 if (((diff >> b) & 1UL) != 0) { Interlocked.Increment(ref faultBits[b]); }
             }
+            if (faultsStored >= MaxStoredFaults) { return; }
             lock (faults)
             {
                 if (faults.Count < MaxStoredFaults)
@@ -728,6 +759,7 @@ namespace PCDoctorMemory
                     fault.Actual = unchecked((ulong)actual);
                     fault.Offset = word * 8;
                     faults.Add(fault);
+                    faultsStored = faults.Count;
                 }
             }
         }
@@ -933,6 +965,9 @@ function Format-PCDoctorMemoryTestVerdict {
         if ($named) { $lines.Add('Patterns that failed: ' + ($named -join ', ') + '.') }
         $lines.Add('This is strong evidence of a memory fault, or of memory settings this PC cannot run (XMP/EXPO, an overclock).')
         $lines.Add('Next: XMP/EXPO off and test again; then one stick at a time in the first slot the board manual names; reseat; check the board''s QVL; replace the stick that fails.')
+    } elseif ([int64]$Record.bytes_tested -lt $script:MemMinimumTestBytes) {
+        # Free memory ran out between the plan and the test: no evidence either way.
+        $lines.Add("Only $tested could be taken for the test, too little to tell anything. Close other programs and run it again.")
     } elseif ($passes -ge 1) {
         $lines.Add("No errors: $tested tested, $passes full pass(es).")
         $lines.Add('Good evidence the RAM is sound, but not proof: a test inside Windows cannot reach the memory Windows itself is using.')
