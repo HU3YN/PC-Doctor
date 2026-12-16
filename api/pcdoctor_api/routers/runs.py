@@ -597,6 +597,11 @@ async def upload_run(
         del data
     if not result.created:
         response.status_code = 200
+        if not guest and result.run.owner_id is not None:
+            # The master sent in a file a member sent first: it is the
+            # master's run now, so the member's "Delete" cannot remove it.
+            result.run.owner_id = None
+            db.commit()
     share_key = None
     summary = RunSummary.model_validate(result.run)
     if guest:
@@ -852,11 +857,22 @@ def my_run_events(run_id: str, db: Db, account: SignedIn) -> dict[str, Any]:
 @mine.delete("/runs/{run_id}", status_code=204)
 def remove_my_run(run_id: str, db: Db, settings: Config, account: SignedIn) -> None:
     """Delete a run this account uploaded first. For a run somebody else
-    uploaded first, only this account's own links to it are removed."""
+    uploaded too (before or after), only this account's own links to it are
+    removed: the others keep theirs."""
     run = own_run(db, run_id, account.id)
-    if run.owner_id == account.id:
+    others = db.scalar(
+        select(ShareKey.id)
+        .where(
+            ShareKey.run_id == run_id,
+            or_(ShareKey.account_id.is_(None), ShareKey.account_id != account.id),
+        )
+        .limit(1)
+    )
+    if run.owner_id == account.id and others is None:
         ingest_service.delete_run(db, settings, run)
         return
+    if run.owner_id == account.id:
+        run.owner_id = None
     db.execute(delete(ShareKey).where(ShareKey.run_id == run_id, ShareKey.account_id == account.id))
     db.commit()
 

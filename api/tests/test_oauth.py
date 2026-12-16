@@ -232,6 +232,34 @@ def test_a_member_sees_a_file_somebody_else_uploaded_first(client, member, provi
     assert client.get(f"/api/runs/{first}").json()["label"] == "master's own note"
 
 
+def test_a_member_cannot_delete_a_run_somebody_else_sent_in_after_them(client, guest, member):
+    """A member's "Delete" on a run they sent in first used to delete the run
+    for everyone: the master who later uploaded the same file, and a guest
+    whose private link pointed at it. Now only the member's own links go."""
+    sent = member.post("/api/runs", files=run_zip("bad_ram")).json()
+    run_id = sent["run"]["id"]
+    again = client.post("/api/runs", files=run_zip("bad_ram")).json()
+    assert again["duplicate"] and again["run"]["id"] == run_id
+    entry = client.post("/api/worklog", json={"title": "Bench test", "run_id": run_id}).json()
+
+    assert member.delete(f"/api/me/runs/{run_id}").status_code == 204
+    assert member.get("/api/me/runs").json()["total"] == 0
+    assert member.get(f"/api/shared/{sent['share_key']}").status_code == 404
+    assert client.get(f"/api/runs/{run_id}").status_code == 200  # still the master's
+    assert client.get(f"/api/worklog/{entry['id']}").json()["run_id"] == run_id
+
+    # The same for a guest's private link to a member's run.
+    sent = member.post("/api/runs", files=run_zip("whea_bluescreens")).json()
+    key = guest.post("/api/runs", files=run_zip("whea_bluescreens")).json()["share_key"]
+    assert member.delete(f"/api/me/runs/{sent['run']['id']}").status_code == 204
+    assert guest.get(f"/api/shared/{key}").status_code == 200
+
+    # With nobody else holding it, the member's run is deleted outright.
+    own = member.post("/api/runs", files=run_zip("healthy")).json()["run"]["id"]
+    assert member.delete(f"/api/me/runs/{own}").status_code == 204
+    assert client.get(f"/api/runs/{own}").status_code == 404
+
+
 def test_the_master_can_link_a_provider_and_then_sign_in_with_it(client, provider):
     # "link" needs a signed-in browser.
     assert browser(client).get("/api/auth/oauth/discord/start?intent=link").status_code == 401
