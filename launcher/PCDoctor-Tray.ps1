@@ -541,8 +541,9 @@ function Watch-Check {
         Update-Menu
         return
     }
-    $gaveUp = ((Get-Date) - $job.started).TotalMinutes -gt $job.limit
-    if (-not $gaveUp -and $job.progress -and -not $job.zip) {
+    $minutes = ((Get-Date) - $job.started).TotalMinutes
+    $gaveUp = $minutes -gt $job.limit
+    if ($job.progress -and -not $job.zip) {
         # The memory, disk and network tests rewrite their progress file
         # ($memoryProgressFile, $diskProgressFile, $networkProgressFile)
         # every 2 seconds and delete it just before they write their zip.
@@ -551,10 +552,15 @@ function Watch-Check {
         # Signs of life: the file written since the start. None for 15
         # minutes from the start (the Windows question, reading the specs,
         # preparing), or for 5 minutes after the last one, and it is over.
+        # A test still writing it gets up to twice its limit: a network
+        # test that loses pings takes 1.5 to 2.5 s a round instead of 1 s,
+        # and a failing hard disk writes a 4 GB test file very slowly. Its
+        # result was lost when the window gave up on it at the limit.
         $progress = Get-Item -LiteralPath $job.progress -Force -ErrorAction SilentlyContinue
         if ($progress -and $progress.LastWriteTime -gt $job.lastSign) { $job.lastSign = $progress.LastWriteTime; $job.seen = $true }
         $quiet = ((Get-Date) - $job.lastSign).TotalMinutes
-        $gaveUp = ($job.seen -and $quiet -gt 5) -or (-not $job.seen -and $quiet -gt 15)
+        if ($job.seen) { $gaveUp = $quiet -gt 5 -or $minutes -gt 2 * $job.limit }
+        else { $gaveUp = $gaveUp -or $quiet -gt 15 }
     }
     if ($gaveUp) {
         Write-LauncherLog "check gave up ($($job.kind)): no result zip appeared"
@@ -576,7 +582,12 @@ function Watch-Check {
         return
     }
     # Wait until the zip is finished: the same size twice and readable.
-    $size = (Get-Item -LiteralPath $job.zip).Length
+    # Gone again (Compress-Archive deletes a zip it could not finish): look
+    # for another. Get-Item threw here on every tick until the limit, hours
+    # for a memory test, with the buttons off.
+    $item = Get-Item -LiteralPath $job.zip -Force -ErrorAction SilentlyContinue
+    if (-not $item) { $job.zip = $null; $job.size = -1; return }
+    $size = $item.Length
     if ($size -ne $job.size) { $job.size = $size; return }
     try { $stream = [System.IO.File]::Open($job.zip, 'Open', 'Read', 'None') } catch { return }
     Add-Type -AssemblyName System.Net.Http

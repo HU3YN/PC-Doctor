@@ -347,3 +347,51 @@ def test_plain_buttons_are_sized_for_the_screen():
         if name == "button":  # New-Button sizes it with Px
             continue
         assert f"${name}.AutoSize = $true" in TRAY, name
+
+
+def _network_module_ms(name: str) -> int:
+    module = (LAUNCHER.parent / "collector" / "PCDoctorNetworkTest.psm1").read_text(
+        encoding="ascii"
+    )
+    return int(re.search(rf"\$script:{name} = (\d+)", module).group(1))
+
+
+def test_a_test_still_running_past_its_limit_is_not_given_up():
+    """A 30-minute network test that loses pings to one server takes 1.5 s
+    a round (the ping timeout), so 45 minutes for the pings alone: the
+    window gave up at its 45-minute limit while the test still ran, and the
+    result of exactly the run that mattered was never sent. A failing hard
+    disk writing the 4 GB test file is the same. While the progress file is
+    still written, the limit is doubled."""
+    watch = _function("Watch-Check")
+    # The progress is read even past the limit, and fresh signs keep it alive.
+    assert "if (-not $gaveUp -and $job.progress" not in watch
+    assert "if ($job.progress -and -not $job.zip)" in watch
+    assert "$gaveUp = $quiet -gt 5 -or $minutes -gt 2 * $job.limit" in watch
+    start = _function("Start-NetworkTest")
+    extra = int(
+        re.search(r"\$limit = \[int\]\(\$seconds / 60\) \+ (\d+)", start).group(1)
+    )
+    seconds = 1800
+    limit = seconds // 60 + extra
+    timeout = _network_module_ms("NetPingTimeoutMs") / 1000
+    # One round waits for every ping, at most the timeout plus 1 s (WaitAll).
+    assert "$TimeoutMs + 1000" in (
+        LAUNCHER.parent / "collector" / "PCDoctorNetworkTest.psm1"
+    ).read_text(encoding="ascii")
+    slow = seconds * timeout / 60
+    worst = seconds * (timeout + 1) / 60
+    assert slow >= limit  # the bug: over the old limit with steady loss
+    assert worst + 5 < 2 * limit
+
+
+def test_a_result_zip_that_disappears_does_not_lock_the_buttons():
+    """Compress-Archive deletes a zip it could not finish. Watch-Check had
+    already taken it, and Get-Item threw on every tick until the limit."""
+    watch = _function("Watch-Check")
+    assert "(Get-Item -LiteralPath $job.zip).Length" not in watch
+    assert (
+        "$item = Get-Item -LiteralPath $job.zip -Force -ErrorAction SilentlyContinue"
+        in watch
+    )
+    assert "if (-not $item) { $job.zip = $null; $job.size = -1; return }" in watch
