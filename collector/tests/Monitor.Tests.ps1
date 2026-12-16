@@ -338,6 +338,24 @@ Describe 'The CPU load test itself' -Skip:($PSVersionTable.PSEdition -eq 'Core' 
         $status.FirstErrorSeconds | Should -Be -1
         $status.Seconds | Should -BeGreaterThan 1
     }
+
+    It 'uses every logical processor, in every processor group' {
+        # Windows PowerShell 5.1 counts one processor group only (64 on a
+        # 128-thread PC), and a process's threads stay in one group: half
+        # the CPU went unloaded (bug hunt 6).
+        $threads = Start-PCDoctorLoadTest
+        $null = Stop-PCDoctorLoadTest
+        $threads | Should -Be ([PCDoctorLoadTest]::LogicalProcessorCount())
+        [PCDoctorLoadTest]::LogicalProcessorCount() | Should -BeGreaterOrEqual ([Environment]::ProcessorCount)
+        $sizes = [int[]]@(64, 64)
+        $groups = @(0..127 | ForEach-Object { [PCDoctorLoadTest]::GroupFor($_, $sizes) })
+        @($groups | Where-Object { $_ -eq 0 }).Count | Should -Be 64
+        @($groups | Where-Object { $_ -eq 1 }).Count | Should -Be 64
+        [PCDoctorLoadTest]::GroupFor(47, [int[]]@(48, 48, 32)) | Should -Be 0
+        [PCDoctorLoadTest]::GroupFor(48, [int[]]@(48, 48, 32)) | Should -Be 1
+        [PCDoctorLoadTest]::GroupFor(127, [int[]]@(48, 48, 32)) | Should -Be 2
+        [PCDoctorLoadTest]::GroupFor(5, $null) | Should -Be 0
+    }
 }
 
 Describe 'Open-PCDoctorSensorSource' {

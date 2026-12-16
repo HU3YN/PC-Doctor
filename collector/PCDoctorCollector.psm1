@@ -3267,11 +3267,87 @@ $script:LoadTestSource = @'
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 public static class PCDoctorLoadTest {
     const int Steps = 40000;
     static Thread[] threads = new Thread[0];
+    // Logical processors per processor group, or null (one group, or not
+    // known). Over 64 threads Windows splits them into groups, and a
+    // process's threads stay in one group unless told otherwise.
+    static int[] groupSizes;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GroupAffinity {
+        public UIntPtr Mask;
+        public ushort Group;
+        public ushort Reserved0;
+        public ushort Reserved1;
+        public ushort Reserved2;
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern ushort GetActiveProcessorGroupCount();
+
+    [DllImport("kernel32.dll")]
+    static extern uint GetActiveProcessorCount(ushort group);
+
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetCurrentThread();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool SetThreadGroupAffinity(IntPtr thread, ref GroupAffinity affinity, IntPtr previous);
+
+    // The logical processors of each group, or null when there is one group.
+    public static int[] GroupSizes() {
+        try {
+            int groups = GetActiveProcessorGroupCount();
+            if (groups <= 1) { return null; }
+            int[] sizes = new int[groups];
+            for (int g = 0; g < groups; g++) { sizes[g] = (int)GetActiveProcessorCount((ushort)g); }
+            return sizes;
+        } catch (Exception) { return null; }
+    }
+
+    // Every logical processor of the PC. Environment.ProcessorCount on
+    // Windows PowerShell 5.1 counts only one group: 64 on a 128-thread PC.
+    public static int LogicalProcessorCount() {
+        int[] sizes = GroupSizes();
+        int total = 0;
+        if (sizes != null) { foreach (int size in sizes) { total += size; } }
+        return total > Environment.ProcessorCount ? total : Environment.ProcessorCount;
+    }
+
+    // The group thread number "index" runs in: the threads fill the groups
+    // in order, as many as each has processors.
+    public static int GroupFor(int index, int[] sizes) {
+        if (sizes == null || sizes.Length == 0) { return 0; }
+        int total = 0;
+        foreach (int size in sizes) { total += size; }
+        if (total <= 0) { return 0; }
+        int at = index % total;
+        for (int g = 0; g < sizes.Length; g++) {
+            if (at < sizes[g]) { return g; }
+            at -= sizes[g];
+        }
+        return 0;
+    }
+
+    static void JoinGroup(int index) {
+        int[] sizes = groupSizes;
+        if (sizes == null || IntPtr.Size != 8) { return; }
+        int g = GroupFor(index, sizes);
+        int size = sizes[g];
+        if (size <= 0) { return; }
+        try {
+            GroupAffinity affinity = new GroupAffinity();
+            affinity.Mask = new UIntPtr(size >= 64 ? ulong.MaxValue : (1UL << size) - 1);
+            affinity.Group = (ushort)g;
+            SetThreadGroupAffinity(GetCurrentThread(), ref affinity, IntPtr.Zero);
+        } catch (Exception) { }
+    }
     static long[] units = new long[0];
     static long[] errors = new long[0];
     static volatile bool stopping = true;
@@ -3299,6 +3375,7 @@ public static class PCDoctorLoadTest {
 
     static void Work(object state) {
         int index = (int)state;
+        JoinGroup(index);
         while (!stopping) {
             long bits;
             ulong integer;
@@ -3324,6 +3401,7 @@ public static class PCDoctorLoadTest {
         expectedInteger = integer;
         units = new long[count];
         errors = new long[count];
+        groupSizes = GroupSizes();
         firstErrorTicks = 0;
         watch.Reset();
         watch.Start();
@@ -3374,10 +3452,11 @@ public static class PCDoctorLoadTest {
 '@
 
 function Start-PCDoctorLoadTest {
-    # Starts the load test on $Threads threads (default: every logical
-    # processor). Returns the number of threads.
-    param([int]$Threads = [Environment]::ProcessorCount)
+    # Starts the load test on $Threads threads (default, 0: every logical
+    # processor, in every processor group). Returns the number of threads.
+    param([int]$Threads = 0)
     if (-not ('PCDoctorLoadTest' -as [type])) { Add-PCDoctorType -Source $script:LoadTestSource }
+    if ($Threads -le 0) { $Threads = [PCDoctorLoadTest]::LogicalProcessorCount() }
     return [PCDoctorLoadTest]::Start($Threads)
 }
 
