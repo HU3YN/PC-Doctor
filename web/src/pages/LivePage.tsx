@@ -296,7 +296,7 @@ function HistoryCharts({
   const zero = picked[0]?.t ?? 0;
   const rows = picked.map((row) => ({ ...row, t: row.t - zero }));
   const present = new Set(picked.flatMap((row) => Object.keys(row)));
-  // The graphics load tests, shaded where they ran.
+  // The load tests (graphics or CPU), shaded where they ran.
   const shaded = benchmarks
     .filter((item) => item.t_start !== undefined && item.t_end !== undefined)
     .map((item): [number, number] => [item.t_start! + history.offset - zero, item.t_end! + history.offset - zero])
@@ -325,7 +325,7 @@ function HistoryCharts({
       {range === "all" && history.rows.length > 600 && (
         <p className="small muted">Each point is the average of a few seconds, so the whole session fits.</p>
       )}
-      {shaded.length > 0 && <p className="small muted">Shaded: while a graphics load test ran.</p>}
+      {shaded.length > 0 && <p className="small muted">Shaded: while a load test ran.</p>}
       <div className="charts">
         {frameRows.length > 0 && (
           <TimeChart

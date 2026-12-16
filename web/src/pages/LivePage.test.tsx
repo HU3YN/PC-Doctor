@@ -84,6 +84,15 @@ describe("LivePage", () => {
     expect(within(row).getByText("812")).toBeInTheDocument();
   });
 
+  it("calls the shading a load test, not a graphics one, when the CPU test ran", async () => {
+    show({
+      ...VIEW,
+      benchmarks: [{ name: "cpu", version: 1, seconds: 1, score: 812, errors: 0, completed: true, t_start: 1, t_end: 2 }],
+    });
+    expect(await screen.findByText("Shaded: while a load test ran.")).toBeInTheDocument();
+    expect(screen.queryByText(/graphics load test ran/)).not.toBeInTheDocument();
+  });
+
   it("lists every sensor and filters them", async () => {
     show();
     await screen.findByText("All sensors");
