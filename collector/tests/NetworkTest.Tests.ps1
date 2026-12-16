@@ -207,8 +207,8 @@ Describe 'ConvertFrom-PCDoctorWlanInterfaces' {
     }
 
     It 'gives nothing for messages, and says why' {
-        @(ConvertFrom-PCDoctorWlanInterfaces -Text $script:LocationOff).Count | Should -Be 0
-        @(ConvertFrom-PCDoctorWlanInterfaces -Text '').Count | Should -Be 0
+        (ConvertFrom-PCDoctorWlanInterfaces -Text $script:LocationOff).Count | Should -Be 0
+        (ConvertFrom-PCDoctorWlanInterfaces -Text '').Count | Should -Be 0
         Get-PCDoctorWlanReadProblem -Text $script:LocationOff | Should -Be 'location_off'
         Get-PCDoctorWlanReadProblem -Text 'The Wireless AutoConfig Service (wlansvc) is not running.' | Should -Be 'service_off'
         Get-PCDoctorWlanReadProblem -Text 'There is no wireless interface on the system.' | Should -Be 'no_interface'
