@@ -559,6 +559,7 @@ def test_the_launcher_opens_a_session_from_this_pc_with_its_key(client, monkeypa
             dict(LOCAL_HOST),
             {**good, "X-Forwarded-For": "203.0.113.9"},
             {**good, "Forwarded": "for=203.0.113.9"},
+            {**good, "X-Forwarded-For": ""},  # present but empty: still a proxy
             {**good, "host": "evil.example:8080"},
             {**good, "host": "192.168.1.20:8080"},
         ]

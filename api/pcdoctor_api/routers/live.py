@@ -44,7 +44,7 @@ def _from_this_pc(request: Request, settings: Settings) -> bool:
     127.0.0.1, DNS rebinding, still sends its own name)."""
     if settings.trust_proxy:
         return False
-    if any(request.headers.get(name) for name in _PROXY_HEADERS):
+    if any(name in request.headers for name in _PROXY_HEADERS):  # present at all, even empty
         return False
     host = request.client.host if request.client else ""
     try:
