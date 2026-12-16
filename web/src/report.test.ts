@@ -75,6 +75,16 @@ describe("testsRun", () => {
     ]);
   });
 
+  it("names the disk test and the network test, with or without their numbers", () => {
+    expect(testsRun(run({ mode: "disk_test", capture_facts: { disk_test: { drive_letter: "D", verify_errors: 0 } } }))).toEqual([
+      "Disk test: drive D:, read and write speeds, no data errors",
+    ]);
+    expect(testsRun(run({ mode: "disk_test" }))).toEqual(["Disk test: read and write speeds"]);
+    expect(testsRun(run({ mode: "network_test", capture_facts: { network_test: { seconds: 120.3 } } }))).toEqual([
+      "Network test: 2 min, pings to the router and the internet, DNS times",
+    ]);
+  });
+
   it("says power test and game capture", () => {
     const tests = testsRun(
       run({

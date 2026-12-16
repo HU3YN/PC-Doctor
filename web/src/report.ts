@@ -73,6 +73,20 @@ export function testsRun(run: RunDetail): string[] {
     if (errors !== null) parts.push(errors === 0 ? "no errors" : plural(errors, "error"));
     tests.push(["Memory test", parts.join(", ")].filter(Boolean).join(": "));
   }
+  const disk = run.capture_facts?.disk_test;
+  if (run.mode === "disk_test" || disk) {
+    const letter = disk?.drive_letter ? `drive ${disk.drive_letter}:` : null;
+    const errors = num(disk?.verify_errors);
+    const parts = [letter, "read and write speeds"];
+    if (errors !== null) parts.push(errors === 0 ? "no data errors" : plural(errors, "data error"));
+    tests.push(`Disk test: ${parts.filter(Boolean).join(", ")}`);
+  }
+  const network = run.capture_facts?.network_test;
+  if (run.mode === "network_test" || network) {
+    const seconds = num(network?.seconds);
+    const parts = [seconds !== null ? formatDuration(seconds) : null, "pings to the router and the internet, DNS times"];
+    tests.push(`Network test: ${parts.filter(Boolean).join(", ")}`);
+  }
   return tests;
 }
 
