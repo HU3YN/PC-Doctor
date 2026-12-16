@@ -150,6 +150,8 @@ def test_scripts_are_ascii(path):
         "Game capture",
         "Memory test",
         "Save event logs",
+        "Disk test",
+        "Network test",
         "Monitor this PC",
         "CPU load test",
         "Let other PCs and phones",
@@ -210,23 +212,74 @@ def test_every_run_says_what_kind_it_is():
     """Watch-Check picks the zip and the words by kind: a run without one
     took memory test zips as a check's result."""
     runs = re.findall(r"\$script:checkRun = @\{[^}]*\}", TRAY)
-    assert len(runs) == 3
+    assert len(runs) == 5
     assert all("kind = '" in run for run in runs), runs
+    kinds = {re.search(r"kind = '(\w+)'", run).group(1) for run in runs}
+    assert kinds == {"check", "memory", "disk", "network", "stress"}
     watch = _function("Watch-Check")
     assert "-notlike 'PCDoctor-stress-*'" in watch
-    assert "($job.kind -eq 'memory') -eq ($_.Name -like 'PCDoctor-memtest-*')" in watch
+    assert "(Get-ZipKind -Name $_.Name) -eq $job.kind" in watch
+
+
+@pytest.mark.parametrize(
+    ("kind", "prefix"),
+    [
+        ("memory", "PCDoctor-memtest-"),
+        ("disk", "PCDoctor-disktest-"),
+        ("network", "PCDoctor-nettest-"),
+        ("stress", "PCDoctor-stress-"),
+    ],
+)
+def test_each_kind_takes_only_its_own_zips(kind, prefix):
+    """A check never takes a test's zip, and the tests never take each
+    other's: Get-ZipKind names the kind of every zip by its prefix, and
+    everything else is a check's."""
+    zip_kind = _function("Get-ZipKind")
+    assert f"if ($Name -like '{prefix}*') {{ return '{kind}' }}" in zip_kind
+    assert "return 'check'" in zip_kind
+
+
+@pytest.mark.parametrize(
+    ("script", "prefix"),
+    [
+        ("Test-PCDoctorMemory.ps1", "PCDoctor-memtest-"),
+        ("Test-PCDoctorDisk.ps1", "PCDoctor-disktest-"),
+        ("Test-PCDoctorNetwork.ps1", "PCDoctor-nettest-"),
+    ],
+)
+def test_the_zip_names_match_what_the_tests_write(script, prefix):
+    collector = (LAUNCHER.parent / "collector" / script).read_text(encoding="ascii")
+    assert f"$runName = '{prefix}' + " in collector
+
+
+def test_the_disk_and_network_tests_start_like_the_memory_test():
+    disk = _function("Start-DiskTest")
+    assert "DiskTest.cmd" in disk and "-NonInteractive" in disk
+    assert "$script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1'" in disk
+    assert "progress = $diskProgressFile" in disk and "lastSign = Get-Date" in disk
+    network = _function("Start-NetworkTest")
+    assert "NetworkTest.cmd" in network and "-NonInteractive" in network
+    assert "-Verb RunAs" not in network
+    assert "progress = $networkProgressFile" in network
+    assert "'disk-test-progress.txt'" in TRAY and "'network-test-progress.txt'" in TRAY
 
 
 def test_a_new_run_never_replaces_one_taken_while_a_question_was_open():
     """The timer ticks while a question is open, and Watch-Monitor can hand a
     load test's zip to $script:checkRun meanwhile. Asked again after the last
     question, just before the run starts."""
-    for name in ("Start-Check", "Start-MemoryTest"):
+    for name in (
+        "Start-Check",
+        "Start-MemoryTest",
+        "Start-DiskTest",
+        "Start-NetworkTest",
+    ):
         body = _function(name)
         assert body.count("if (Test-CheckBusy) { return }") == 2, name
         last_busy = body.rindex("Test-CheckBusy")
+        choice = re.search(r"Show-\w+TestChoice", body)
         last_question = max(
-            body.rindex("MessageBox]::Show"), body.find("Show-MemoryTestChoice")
+            body.rindex("MessageBox]::Show"), choice.start() if choice else -1
         )
         assert last_question < last_busy < body.index("Start-Process -FilePath"), name
     assert "Test-CheckBusy" in _function("Start-LoadTest")
@@ -234,8 +287,9 @@ def test_a_new_run_never_replaces_one_taken_while_a_question_was_open():
 
 def test_a_memory_test_whose_window_closed_does_not_lock_the_buttons_for_hours():
     watch = _function("Watch-Check")
-    assert "$memoryProgressFile" in watch and "LastWriteTime -gt $job.lastSign" in watch
-    assert "lastSign = Get-Date" in _function("Start-MemoryTest")
+    assert "$job.progress" in watch and "LastWriteTime -gt $job.lastSign" in watch
+    for name in ("Start-MemoryTest", "Start-DiskTest", "Start-NetworkTest"):
+        assert "lastSign = Get-Date" in _function(name), name
 
 
 def test_failures_are_seen_by_the_ci_check():
@@ -280,6 +334,8 @@ def test_the_window_fits_the_screen():
     # Memory test and Save event logs share a row, as the check buttons do.
     assert "$ui.toolsRow.Controls.Add($ui.memory)" in window
     assert "$ui.toolsRow.Controls.Add($ui.eventLogs)" in window
+    assert "$ui.testRow.Controls.Add($ui.disk)" in window
+    assert "$ui.testRow.Controls.Add($ui.network)" in window
 
 
 def test_plain_buttons_are_sized_for_the_screen():

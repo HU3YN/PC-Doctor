@@ -486,12 +486,38 @@ function Start-Check([string]$Mode) {
     Update-Menu
 }
 
+function Get-ZipKind([string]$Name) {
+    # Which kind of run wrote a zip in the runs folder, by its name (the
+    # names the collector's scripts give them).
+    if ($Name -like 'PCDoctor-memtest-*') { return 'memory' }
+    if ($Name -like 'PCDoctor-disktest-*') { return 'disk' }
+    if ($Name -like 'PCDoctor-nettest-*') { return 'network' }
+    if ($Name -like 'PCDoctor-stress-*') { return 'stress' }
+    return 'check'
+}
+
+function Get-TestNote([string]$Kind) {
+    # The line under the buttons while a test runs; $null for other kinds.
+    switch ($Kind) {
+        'memory' { return Get-MemoryTestNote }
+        'disk' { return Get-DiskTestNote }
+        'network' { return Get-NetworkTestNote }
+    }
+    return $null
+}
+
 function Watch-Check {
     $job = $script:checkRun
     if (-not $job) { return }
     $what = 'The check'
-    if ($job.kind -eq 'memory') { $what = 'The memory test' } elseif ($job.kind -eq 'stress') { $what = 'The load test' }
-    if ($job.kind -eq 'memory' -and -not $job.upload -and $script:ui) { $script:ui.checkNote.Text = Get-MemoryTestNote }
+    switch ($job.kind) {
+        'memory' { $what = 'The memory test' }
+        'disk' { $what = 'The disk test' }
+        'network' { $what = 'The network test' }
+        'stress' { $what = 'The load test' }
+    }
+    $note = Get-TestNote -Kind $job.kind
+    if ($note -and -not $job.upload -and $script:ui) { $script:ui.checkNote.Text = $note }
     if ($job.upload) {
         if (-not $job.upload.task.IsCompleted) { return }
         $task = $job.upload.task
@@ -516,15 +542,16 @@ function Watch-Check {
         return
     }
     $gaveUp = ((Get-Date) - $job.started).TotalMinutes -gt $job.limit
-    if (-not $gaveUp -and $job.kind -eq 'memory' -and -not $job.zip) {
-        # The memory test rewrites its progress file every 2 seconds and
-        # deletes it just before it writes its zip. Its window closed (or
-        # never got past the start) leaves no zip: without this the buttons
-        # stayed off for the whole limit, 3 or 10 hours. Signs of life: the
-        # file written since the start. None for 15 minutes from the start
-        # (the Windows question, reading the specs, preparing), or for 5
-        # minutes after the last one, and it is over.
-        $progress = Get-Item -LiteralPath $memoryProgressFile -Force -ErrorAction SilentlyContinue
+    if (-not $gaveUp -and $job.progress -and -not $job.zip) {
+        # The memory, disk and network tests rewrite their progress file
+        # ($memoryProgressFile, $diskProgressFile, $networkProgressFile)
+        # every 2 seconds and delete it just before they write their zip.
+        # Their window closed (or never got past the start) leaves no zip:
+        # without this the buttons stayed off for the whole limit, hours.
+        # Signs of life: the file written since the start. None for 15
+        # minutes from the start (the Windows question, reading the specs,
+        # preparing), or for 5 minutes after the last one, and it is over.
+        $progress = Get-Item -LiteralPath $job.progress -Force -ErrorAction SilentlyContinue
         if ($progress -and $progress.LastWriteTime -gt $job.lastSign) { $job.lastSign = $progress.LastWriteTime; $job.seen = $true }
         $quiet = ((Get-Date) - $job.lastSign).TotalMinutes
         $gaveUp = ($job.seen -and $quiet -gt 5) -or (-not $job.seen -and $quiet -gt 15)
@@ -538,11 +565,12 @@ function Watch-Check {
     }
     if (-not $job.zip) {
         if (-not (Test-Path -LiteralPath $collectorRuns)) { return }
-        # Each kind takes only its own zips: a memory test that finished
-        # after it was given up must not become the next check's result.
+        # Each kind takes only its own zips: a memory, disk or network test
+        # that finished after it was given up must not become the next
+        # check's result, nor another test's.
         $new = Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' |
             Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $job.started.AddSeconds(-5) -and $_.Name -notlike 'PCDoctor-stress-*' } |
-            Where-Object { ($job.kind -eq 'memory') -eq ($_.Name -like 'PCDoctor-memtest-*') } |
+            Where-Object { (Get-ZipKind -Name $_.Name) -eq $job.kind } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if ($new) { $job.zip = $new.FullName }
         return
@@ -664,24 +692,230 @@ function Start-MemoryTest {
     Start-Process -FilePath $launcher -ArgumentList $arguments -WorkingDirectory $collectorDir
     # Generous limits: a slow PC with a lot of RAM takes long.
     $limit = $(if ($choice -eq 'Standard') { 600 } else { 180 })
-    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'memory'; lastSign = Get-Date }
+    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'memory'; lastSign = Get-Date; progress = $memoryProgressFile }
     Write-LauncherLog "memory test started: $arguments"
     Update-Menu
 }
 
-function Get-MemoryTestNote {
-    # The test's own progress line, if it has written one: printable ASCII
+function Read-ProgressLine([string]$Path) {
+    # A test's own progress line, if it has written one: printable ASCII
     # only, and short, since another program could have written the file.
     $line = $null
     try {
-        if (Test-Path -LiteralPath $memoryProgressFile -PathType Leaf) {
-            $line = [string](Get-Content -LiteralPath $memoryProgressFile -TotalCount 1 -ErrorAction Stop)
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            $line = [string](Get-Content -LiteralPath $Path -TotalCount 1 -ErrorAction Stop)
             $line = ($line -replace '[^\x20-\x7E]', '').Trim()
             if ($line.Length -gt 120) { $line = $line.Substring(0, 120) }
         }
     } catch { $line = $null }
+    return $line
+}
+
+function Get-MemoryTestNote {
+    $line = Read-ProgressLine $memoryProgressFile
     if ($line) { return "Memory test: $line. Q or Esc in its window stops it early; the result so far is kept." }
     return 'Memory test: running in its own window (Windows asks to allow it first). The result opens here when it is done.'
+}
+
+# ---- "Disk test": the collector's Test-PCDoctorDisk.ps1 (through
+# DiskTest.cmd, which asks for administrator rights like the memory test):
+# speed, latency and a read-back check on a test file on one drive, plus the
+# drive's health. Its zip (PCDoctor-disktest-...) lands in the same "runs"
+# folder and Watch-Check uploads it. Progress: runs\disk-test-progress.txt.
+$diskProgressFile = Join-Path $collectorRuns 'disk-test-progress.txt'
+
+function Get-FixedDrives {
+    # The drive letters of this PC's own drives that are ready: "C", "D", ...
+    $letters = New-Object System.Collections.Generic.List[string]
+    try {
+        foreach ($info in [System.IO.DriveInfo]::GetDrives()) {
+            if ([string]$info.DriveType -eq 'Fixed' -and $info.IsReady) { $letters.Add($info.Name.Substring(0, 1).ToUpperInvariant()) }
+        }
+    } catch { Write-LauncherLog "disk test: drives not listed: $($_.Exception.Message)" }
+    return , $letters.ToArray()
+}
+
+function Show-DiskTestChoice {
+    # @{ drive = 'C'; size = 1024 }, or $null for Cancel.
+    $drives = Get-FixedDrives
+    if ($drives.Count -eq 0) {
+        [System.Windows.Forms.MessageBox]::Show('No drive of this PC is ready to test.', 'Disk test') | Out-Null
+        return $null
+    }
+    $system = 'C'
+    if ($env:SystemDrive) { $system = $env:SystemDrive.Substring(0, 1).ToUpperInvariant() }
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = 'Disk test'
+    $dialog.Icon = New-Object System.Drawing.Icon $iconFile
+    $dialog.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $dialog.MaximizeBox = $false
+    $dialog.MinimizeBox = $false
+    $dialog.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $dialog.AutoSize = $true
+    $dialog.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $dialog.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $dialog.BackColor = New-Colour 21 19 17
+    $dialog.ForeColor = New-Colour 243 236 226
+    $panel = New-Object System.Windows.Forms.FlowLayoutPanel
+    $panel.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown
+    $panel.WrapContents = $false
+    $panel.AutoSize = $true
+    $panel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $panel.Padding = (New-Pad 24 20 24 16)
+    $intro = New-Text 'Measures how fast a drive reads and writes, and checks that what it wrote reads back the same, with a test file that is deleted afterwards. It also reads the drive''s health. Windows asks to allow it.' 0 $false
+    $pick = New-Text 'Drive to test:' 0 $false
+    $list = New-Object System.Windows.Forms.ComboBox
+    $list.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+    $list.Width = Px 120
+    foreach ($letter in $drives) { [void]$list.Items.Add("$($letter):") }
+    $index = [Array]::IndexOf($drives, $system)
+    $list.SelectedIndex = $(if ($index -ge 0) { $index } else { 0 })
+    $small = New-Button 'Test with 1 GB' $true
+    $small.DialogResult = [System.Windows.Forms.DialogResult]::Yes
+    $large = New-Button 'Test with 4 GB (more exact)' $false
+    $large.DialogResult = [System.Windows.Forms.DialogResult]::No
+    $note = New-Text 'The drive needs three times the test file plus 5 GB free. Close other programs for a fair result.' 9 $true
+    $cancel = New-Button 'Cancel' $false
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    foreach ($control in @($intro, $pick, $list, $small, $large, $note, $cancel)) { $panel.Controls.Add($control) }
+    $dialog.Controls.Add($panel)
+    $dialog.AcceptButton = $small
+    $dialog.CancelButton = $cancel
+    try {
+        $answer = $dialog.ShowDialog($script:window)
+        $drive = $drives[[Math]::Max(0, $list.SelectedIndex)]
+    } finally { $dialog.Dispose() }
+    switch ($answer) {
+        ([System.Windows.Forms.DialogResult]::Yes) { return @{ drive = $drive; size = 1024 } }
+        ([System.Windows.Forms.DialogResult]::No) { return @{ drive = $drive; size = 4096 } }
+    }
+    return $null
+}
+
+function Start-DiskTest {
+    if (Test-CheckBusy) { return }
+    $launcher = Join-Path $collectorDir 'DiskTest.cmd'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show("The disk test is not in this copy of PC Doctor ($launcher is missing).", 'PC Doctor') | Out-Null
+        return
+    }
+    # The same guard as Check this PC: it runs as administrator.
+    if ($script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1') {
+        Write-LauncherLog "disk test refused: other accounts can change $script:openFolder"
+        [System.Windows.Forms.MessageBox]::Show(
+            "Other accounts on this PC can change the files in`n$script:openFolder`n`nso PC Doctor will not run its disk test as administrator from there.`n`nQuit PC Doctor, move the whole PCDoctor folder into your own folders (for example Documents), start it from there and try again. Your data stays where it is.",
+            'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
+    }
+    $choice = Show-DiskTestChoice
+    if (-not $choice) { return }
+    if (Test-CheckBusy) { return }
+    $before = @()
+    if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
+    Remove-Item -LiteralPath $diskProgressFile -Force -ErrorAction SilentlyContinue
+    $arguments = "-Drive $($choice.drive) -SizeMB $($choice.size) -NonInteractive"
+    Start-Process -FilePath $launcher -ArgumentList $arguments -WorkingDirectory $collectorDir
+    # Generous: writing a 4 GB file on a failing hard disk takes long. The
+    # progress file ends it sooner when the window was closed.
+    $limit = $(if ($choice.size -gt 1024) { 90 } else { 45 })
+    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'disk'; lastSign = Get-Date; progress = $diskProgressFile }
+    Write-LauncherLog "disk test started: $arguments"
+    Update-Menu
+}
+
+function Get-DiskTestNote {
+    $line = Read-ProgressLine $diskProgressFile
+    if ($line) { return "Disk test: $line. Q or Esc in its window stops it early; the result so far is kept." }
+    return 'Disk test: running in its own window (Windows asks to allow it first). The result opens here when it is done.'
+}
+
+# ---- "Network test": the collector's Test-PCDoctorNetwork.ps1 (through
+# NetworkTest.cmd). It needs no administrator rights, so Windows does not
+# ask. It pings the router, 1.1.1.1 and 8.8.8.8 once a second, times DNS and
+# reads the Wi-Fi signal. Its zip (PCDoctor-nettest-...) lands in the same
+# "runs" folder. Progress: runs\network-test-progress.txt.
+$networkProgressFile = Join-Path $collectorRuns 'network-test-progress.txt'
+
+function Show-NetworkTestChoice {
+    # The test's length in seconds, or 0 for Cancel.
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = 'Network test'
+    $dialog.Icon = New-Object System.Drawing.Icon $iconFile
+    $dialog.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $dialog.MaximizeBox = $false
+    $dialog.MinimizeBox = $false
+    $dialog.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $dialog.AutoSize = $true
+    $dialog.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $dialog.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $dialog.BackColor = New-Colour 21 19 17
+    $dialog.ForeColor = New-Colour 243 236 226
+    $panel = New-Object System.Windows.Forms.FlowLayoutPanel
+    $panel.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown
+    $panel.WrapContents = $false
+    $panel.AutoSize = $true
+    $panel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    $panel.Padding = (New-Pad 24 20 24 16)
+    $intro = New-Text 'For "the internet is slow" and "the Wi-Fi drops": pings the router and two public servers once a second, times a few DNS lookups and reads the Wi-Fi signal. It downloads nothing and changes nothing.' 0 $false
+    $short = New-Button '2 minutes: a quick look' $true
+    $short.DialogResult = [System.Windows.Forms.DialogResult]::Yes
+    $medium = New-Button '10 minutes: catch drops' $false
+    $medium.DialogResult = [System.Windows.Forms.DialogResult]::No
+    $long = New-Button '30 minutes' $false
+    $long.DialogResult = [System.Windows.Forms.DialogResult]::Retry
+    $note = New-Text 'Run it where and when the problem happens. On Windows 11 the Wi-Fi signal is only read when Location is on for desktop apps.' 9 $true
+    $cancel = New-Button 'Cancel' $false
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    foreach ($control in @($intro, $short, $medium, $long, $note, $cancel)) { $panel.Controls.Add($control) }
+    $dialog.Controls.Add($panel)
+    $dialog.AcceptButton = $short
+    $dialog.CancelButton = $cancel
+    try {
+        $answer = $dialog.ShowDialog($script:window)
+    } finally { $dialog.Dispose() }
+    switch ($answer) {
+        ([System.Windows.Forms.DialogResult]::Yes) { return 120 }
+        ([System.Windows.Forms.DialogResult]::No) { return 600 }
+        ([System.Windows.Forms.DialogResult]::Retry) { return 1800 }
+    }
+    return 0
+}
+
+function Start-NetworkTest {
+    if (Test-CheckBusy) { return }
+    $launcher = Join-Path $collectorDir 'NetworkTest.cmd'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        [System.Windows.Forms.MessageBox]::Show("The network test is not in this copy of PC Doctor ($launcher is missing).", 'PC Doctor') | Out-Null
+        return
+    }
+    # Not elevated, but still nothing is run from files another account
+    # could have changed.
+    if ($script:openFolder) {
+        Write-LauncherLog "network test refused: other accounts can change $script:openFolder"
+        [System.Windows.Forms.MessageBox]::Show(
+            "Other accounts on this PC can change the files in`n$script:openFolder`n`nso PC Doctor will not run its network test from there.`n`nQuit PC Doctor, move the whole PCDoctor folder into your own folders (for example Documents), start it from there and try again. Your data stays where it is.",
+            'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        return
+    }
+    $seconds = Show-NetworkTestChoice
+    if ($seconds -le 0) { return }
+    if (Test-CheckBusy) { return }
+    $before = @()
+    if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
+    Remove-Item -LiteralPath $networkProgressFile -Force -ErrorAction SilentlyContinue
+    $arguments = "-Seconds $seconds -NonInteractive"
+    Start-Process -FilePath $launcher -ArgumentList $arguments -WorkingDirectory $collectorDir
+    # The test's own length plus reading the specs and the DNS lookups.
+    $limit = [int]($seconds / 60) + 15
+    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'network'; lastSign = Get-Date; progress = $networkProgressFile }
+    Write-LauncherLog "network test started: $arguments"
+    Update-Menu
+}
+
+function Get-NetworkTestNote {
+    $line = Read-ProgressLine $networkProgressFile
+    if ($line) { return "Network test: $line. Q or Esc in its window stops it early; the result so far is kept." }
+    return 'Network test: running in its own window. The result opens here when it is done.'
 }
 
 # ---- "Save event logs": the Windows event logs (System, Application,
@@ -987,6 +1221,8 @@ function Update-Menu {
         $script:ui.quick.Enabled = $running -and -not $checking
         $script:ui.capture.Enabled = $running -and -not $checking
         $script:ui.memory.Enabled = $running -and -not $checking
+        $script:ui.disk.Enabled = $running -and -not $checking
+        $script:ui.network.Enabled = $running -and -not $checking
         $monitoring = [bool]$script:monitorRun
         $script:ui.monitor.Enabled = $running
         $script:ui.monitor.Text = if ($monitoring) { 'Show the live page' } else { 'Monitor this PC' }
@@ -995,7 +1231,7 @@ function Update-Menu {
             elseif ($monitoring) { 'The monitor runs in its own window: L there for a CPU load test, P for a power test, Q to stop.' }
             else { $script:monitorIdleNote }
         $script:ui.checkNote.Text = if ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
-            elseif ($checking -and $script:checkRun.kind -eq 'memory') { Get-MemoryTestNote }
+            elseif ($checking -and (Get-TestNote -Kind $script:checkRun.kind)) { Get-TestNote -Kind $script:checkRun.kind }
             elseif ($checking -and $script:checkRun.kind -eq 'stress') { 'The load test is done. Sending its result to PC Doctor ...' }
             elseif ($checking) { 'Checking this PC. Its window shows how far it is (Windows asks to allow it first). The diagnosis opens here when it is done.' }
             elseif ($script:lastCheck) { "Last check: $script:lastCheck" }
@@ -1154,6 +1390,19 @@ function New-Window {
     $ui.eventLogs.add_Click({ Invoke-Safely { Save-EventLogs } })
     $ui.toolsRow.Controls.Add($ui.memory)
     $ui.toolsRow.Controls.Add($ui.eventLogs)
+    # Disk test and Network test side by side, under them.
+    $ui.testRow = New-Object System.Windows.Forms.FlowLayoutPanel
+    $ui.testRow.AutoSize = $true
+    $ui.testRow.Margin = (New-Pad 0 0 0 0)
+    $ui.disk = New-Button 'Disk test' $false
+    $ui.disk.Width = Px 186
+    $ui.disk.add_Click({ Invoke-Safely { Start-DiskTest } })
+    $ui.network = New-Button 'Network test' $false
+    $ui.network.Width = Px 186
+    $ui.network.Margin = (New-Pad 8 0 0 8)
+    $ui.network.add_Click({ Invoke-Safely { Start-NetworkTest } })
+    $ui.testRow.Controls.Add($ui.disk)
+    $ui.testRow.Controls.Add($ui.network)
     $ui.monitorRow = New-Object System.Windows.Forms.FlowLayoutPanel
     $ui.monitorRow.AutoSize = $true
     $ui.monitorRow.Margin = (New-Pad 0 0 0 0)
@@ -1172,7 +1421,7 @@ function New-Window {
     $ui.folderWarn.ForeColor = New-Colour 255 196 92
     $ui.folderWarn.Visible = [bool]$script:openFolder
     if ($script:openFolder) {
-        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC, Game capture, the memory test, Save event logs and the monitor will not run."
+        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC, Game capture, the memory, disk and network tests, Save event logs and the monitor will not run."
     }
     $ui.restart = New-Button 'Start it again' $false
     $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
@@ -1211,7 +1460,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.toolsRow, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.toolsRow, $ui.testRow, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)

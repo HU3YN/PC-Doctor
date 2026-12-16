@@ -36,6 +36,24 @@ THE PC DOCTOR WINDOW
                                      stick or slot, or XMP/EXPO settings
                                      the PC cannot run; a clean result is
                                      good evidence, not proof.
+    - Disk test                      how fast a drive reads and writes,
+                                     and whether what it wrote reads back
+                                     the same, with a test file of 1 GB or
+                                     4 GB that is deleted afterwards; also
+                                     the drive's health. Choose the drive
+                                     (the Windows drive by default).
+                                     Windows asks to allow it; the result
+                                     opens by itself.
+    - Network test                   for "the internet is slow" and "the
+                                     Wi-Fi drops": 2, 10 or 30 minutes of
+                                     pings to the router and to 1.1.1.1
+                                     and 8.8.8.8, DNS times and the Wi-Fi
+                                     signal. No administrator rights
+                                     needed. Loss to the router means a
+                                     local problem (Wi-Fi, cable, adapter);
+                                     loss only beyond it means the modem,
+                                     line or ISP. The result opens by
+                                     itself.
     - Save event logs                the System, Application and Setup
                                      event logs as .evtx files for Event
                                      Viewer: the last 30 days or the whole

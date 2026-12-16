@@ -245,8 +245,8 @@ on a real PC yet. `-MaxMegabytes 2048` tests less, for a quick look.
 
 ## Disk test
 
-Double-click **`DiskTest.cmd`** (there is no button for it in the PC Doctor
-window yet). Like `PCDoctor.cmd` it asks Windows for administrator rights
+Double-click **`DiskTest.cmd`** (or use **Disk test** in the PC Doctor
+window, which asks for the drive and 1 GB or 4 GB). Like `PCDoctor.cmd` it asks Windows for administrator rights
 (the drive's wear, temperature and error counters need them; the speed test
 also runs without). It lists the drives and asks which one to test (Enter
 for the Windows drive).
@@ -350,12 +350,10 @@ the ISP.
 .\Test-PCDoctorNetwork.ps1 -Seconds 120 -NonInteractive -NoSpecs
 ```
 
-The PC Doctor window has no button for it yet. The plan for one: a
-**Network test** button next to Memory test that asks 2, 10 or 30 minutes,
-starts `NetworkTest.cmd -Seconds N -NonInteractive` (no elevation, so no
-result hand-off file is needed), shows the line in
-`runs\network-test-progress.txt` while it runs, and uploads the new
-`PCDoctor-nettest-*.zip` like the memory test's zip.
+In the PC Doctor window, **Network test** asks 2, 10 or 30 minutes, starts
+`NetworkTest.cmd -Seconds N -NonInteractive` (not elevated), shows the line
+in `runs\network-test-progress.txt` while it runs, and sends the new
+`PCDoctor-nettest-*.zip` to the dashboard, where the diagnosis opens.
 
 ## The live monitor and the CPU load test
 

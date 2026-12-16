@@ -90,7 +90,9 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
   `disk_test` field in `manifest.json`; new rules `storage.slow_disk` (far
   below what an NVMe SSD, SATA SSD or hard disk should do) and
   `storage.disk_test_errors` (wrong data read back, or a hardware error).
-- No button in the PC Doctor window yet. Not yet run on a real PC.
+- Not in the collector zip, the PC Doctor window of the portable dashboard
+  has a Disk test button (asks for the drive and 1 GB or 4 GB). Not yet run
+  on a real PC.
 
 ## New: a network test
 
@@ -107,7 +109,8 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
   `network.high_latency`, `network.weak_wifi`,
   `network.old_adapter_driver`) tell a local problem (router lost pings too)
   from the line or ISP; the run page shows a "Network test" table.
-- Not yet run on a real PC.
+- Not in the collector zip, the PC Doctor window has a Network test button
+  (2, 10 or 30 minutes). Not yet run on a real PC.
 
 ## New: a live monitor and a CPU load test
 
