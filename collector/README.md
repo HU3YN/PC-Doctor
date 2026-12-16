@@ -452,8 +452,14 @@ On a laptop, a check also runs Windows' own battery report
 battery's numbers and deletes the report; the serial number and the
 computer name in it are never kept.
 
+Every check also lists what starts with Windows (Run and RunOnce keys,
+Startup folders, logon and boot tasks, non-Microsoft Automatic services) and
+the busiest programs over one second, through `PCDoctorStartup.psm1`. Only
+program file names are kept, never a folder, command line or user name.
+
 Exactly what is listed in [docs/privacy.md](../docs/privacy.md) - and never a
-computer name, user name, serial number or file name. Every output file is
+computer name, user name, serial number or the name of anyone's file
+(program file names of startup items and busy programs are kept). Every output file is
 plain text you can open in Notepad.
 
 ## Working on it

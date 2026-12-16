@@ -789,3 +789,120 @@ def test_safety_facts_of_the_wrong_type_or_word_become_null():
     junk_parts = safety_facts({"bitlocker": {"drives": "C:"}, "tpm": "yes", "activation": 1})
     assert junk_parts["bitlocker"] is None and junk_parts["tpm"] is None
     assert junk_parts["activation"] is None and junk_parts["system_restore"] is None
+
+
+def _startup_facts_for(client, startup):
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    specs = json.loads(files["specs.json"])
+    specs["startup"] = startup
+    files["specs.json"] = json.dumps(specs).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    return client.get(f"/api/runs/{run_id}").json()
+
+
+def test_capture_facts_carry_the_startup_list_field_by_field_with_reasons(client):
+    item = {
+        "name": "Helper",
+        "source": "run",
+        "scope": "user",
+        "enabled": True,
+        "file": "setup_helper.exe",
+        "folder": "temp",
+        "found": True,
+        "publisher": "Contoso",
+        "signature": "none",
+        "microsoft": False,
+        "path": "C:\\Users\\Sam\\AppData\\Local\\Temp\\setup_helper.exe",
+        "command": "--secret",
+    }
+    body = _startup_facts_for(
+        client,
+        {
+            "error": None,
+            "items_total": 2,
+            "truncated": False,
+            "items": [item, {"name": "Steam", "source": "run", "file": "steam.exe"}, "junk"],
+            "processes": {
+                "sample_seconds": 1.01,
+                "logical_processors": 8,
+                "process_count": 150,
+                "top": [
+                    {
+                        "name": "chrome",
+                        "instances": 20,
+                        "cpu_pct": 4.5,
+                        "memory_mb": 2048,
+                        "cmd": "x",
+                    },
+                    {"name": "", "instances": 1},
+                ],
+            },
+        },
+    )
+    startup = body["capture_facts"]["startup"]
+    assert "Sam" not in str(startup) and "secret" not in str(startup)
+    helper, steam = startup["items"]
+    assert helper["file"] == "setup_helper.exe" and helper["folder"] == "temp"
+    assert set(helper) == {
+        "name", "source", "scope", "enabled", "file", "folder", "found",
+        "publisher", "signature", "microsoft", "look",
+    }  # fmt: skip
+    assert helper["look"][0].startswith("Starts from a Temp folder")
+    assert "Not signed by its publisher" in helper["look"]
+    assert steam["folder"] == "unknown" and steam["enabled"] is None
+    assert steam["look"][0].startswith("Often not needed at start-up")
+    assert startup["processes"]["top"] == [
+        {"name": "chrome", "instances": 20, "cpu_pct": 4.5, "memory_mb": 2048}
+    ]
+    assert startup["items_total"] == 2 and startup["truncated"] is False
+    assert any(f["code"] == "os.startup_from_temp" for f in body["findings"])
+
+
+def test_startup_facts_of_the_wrong_type_reach_the_page_as_null(client):
+    body = _startup_facts_for(
+        client,
+        {
+            "error": 5,
+            "items_total": "many",
+            "truncated": "no",
+            "items": [
+                {"name": 7, "source": "run", "scope": "everyone", "enabled": "yes",
+                 "file": ["a"], "folder": "C:\\x", "found": 1, "signature": "ok",
+                 "microsoft": "true", "publisher": {"a": 1}}
+            ] * 400,
+            "processes": {
+                "sample_seconds": -1,
+                "logical_processors": 2.5,
+                "process_count": 10**400,
+                "top": [{"name": "x", "instances": True, "cpu_pct": "high", "memory_mb": 1e999}] * 50,
+            },
+        },
+    )  # fmt: skip
+    startup = body["capture_facts"]["startup"]
+    assert startup["error"] is None and startup["items_total"] is None
+    assert startup["truncated"] is None
+    assert len(startup["items"]) == 150
+    first = startup["items"][0]
+    assert first == {
+        "name": None, "source": "run", "scope": None, "enabled": None, "file": None,
+        "folder": "unknown", "found": None, "publisher": None, "signature": None,
+        "microsoft": False, "look": [],
+    }  # fmt: skip
+    processes = startup["processes"]
+    assert processes["sample_seconds"] is None and processes["logical_processors"] is None
+    assert processes["process_count"] is None
+    assert len(processes["top"]) == 20
+    assert processes["top"][0] == {
+        "name": "x",
+        "instances": None,
+        "cpu_pct": None,
+        "memory_mb": None,
+    }
+
+
+def test_startup_facts_are_absent_for_runs_without_them(client):
+    body = _startup_facts_for(client, "junk")
+    assert "startup" not in body["capture_facts"]

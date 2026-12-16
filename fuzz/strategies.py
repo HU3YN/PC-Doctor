@@ -460,6 +460,97 @@ def _battery_report(draw: st.DrawFn) -> Any:
     }
 
 
+_startup_source = _field(
+    st.one_of(
+        st.none(),
+        st.sampled_from(
+            ["run", "run_once", "startup_folder", "task", "service", "Run", ""]
+        ),
+        st.text(max_size=12),
+    )
+)
+_startup_folder = _field(
+    st.one_of(
+        st.none(),
+        st.sampled_from(
+            [
+                "temp",
+                "windows",
+                "program_files",
+                "programdata",
+                "appdata",
+                "user_folder",
+            ]
+            + ["other", "unknown", "TEMP", "C:\\Users\\x"]
+        ),
+    )
+)
+_signature = _field(
+    st.one_of(st.none(), st.sampled_from(["valid", "none", "invalid", "x"]))
+)
+_file_name = _field(
+    st.one_of(
+        st.none(),
+        st.sampled_from(
+            ["steam.exe", "Update.exe", "jusched.exe", "STEAM.EXE", "a" * 300]
+        ),
+        st.text(max_size=40),
+    )
+)
+
+
+@st.composite
+def _startup_item(draw: st.DrawFn) -> Any:
+    return {
+        "name": draw(
+            _field(
+                st.one_of(
+                    st.none(),
+                    st.sampled_from(["Steam", "MicrosoftEdgeAutoLaunch_1", "Discord"]),
+                    st.text(max_size=40),
+                )
+            )
+        ),
+        "source": draw(_startup_source),
+        "scope": draw(_field(st.sampled_from(["machine", "user", "x"]))),
+        "enabled": draw(_flag),
+        "file": draw(_file_name),
+        "folder": draw(_startup_folder),
+        "found": draw(_flag),
+        "publisher": draw(_text),
+        "signature": draw(_signature),
+        "microsoft": draw(_flag),
+    }
+
+
+@st.composite
+def _startup(draw: st.DrawFn) -> Any:
+    """specs.json startup (collector 1.0.9, PCDoctorStartup.psm1)."""
+    process = st.fixed_dictionaries(
+        {"name": _text, "instances": _count, "cpu_pct": _pct, "memory_mb": _hz}
+    )
+    return {
+        "source": "registry, startup folders, scheduled tasks, services",
+        "error": draw(_text),
+        "items_total": draw(_count),
+        "truncated": draw(_flag),
+        "items": draw(st.one_of(st.lists(_startup_item(), max_size=20), junk)),
+        "processes": draw(
+            st.one_of(
+                st.fixed_dictionaries(
+                    {
+                        "sample_seconds": _hz,
+                        "logical_processors": _count,
+                        "process_count": _count,
+                        "top": st.one_of(st.lists(process, max_size=6), junk),
+                    }
+                ),
+                junk,
+            )
+        ),
+    }
+
+
 @st.composite
 def _display(draw: st.DrawFn) -> Any:
     entry = {
@@ -881,6 +972,9 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
             document["safety"] = draw(st.one_of(safety(), junk))
         if draw(st.booleans()):
             _as_dict(document, "os")["uptime_hours"] = draw(_hours)
+        # Collector 1.0.9: what starts with Windows and the busiest programs.
+        if draw(st.booleans()):
+            document["startup"] = draw(st.one_of(_startup(), junk))
         # Collector 1.0.9: Windows' battery report, and the WMI numbers beside it.
         if draw(st.booleans()):
             document["battery_report"] = draw(st.one_of(_battery_report(), junk))

@@ -62,6 +62,7 @@ COLLECTOR_FILES = (
     "Test-PCDoctorMemory.ps1",
     "PCDoctorMemoryTest.psm1",
     "PCDoctorBattery.psm1",  # the laptop battery report, loaded only on a laptop
+    "PCDoctorStartup.psm1",  # startup programs and the busiest programs, every check
     "DiskTest.cmd",  # the disk speed and health test (Test-PCDoctorDisk.ps1)
     "Test-PCDoctorDisk.ps1",
     "PCDoctorDiskTest.psm1",

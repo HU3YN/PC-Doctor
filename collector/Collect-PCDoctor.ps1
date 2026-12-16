@@ -300,6 +300,13 @@ try {
         Write-Host "  ! $line" -ForegroundColor Yellow
     }
 } catch { $log.Add("Safety checks: $($_.Exception.Message)") }
+# What starts with Windows, and the busiest programs right now (PCDoctorStartup.psm1, docs/run-format.md startup).
+Write-Step 'Reading startup programs and what is running ...'
+try {
+    Import-Module (Join-Path $scriptDir 'PCDoctorStartup.psm1') -Force -DisableNameChecking -ErrorAction Stop
+    $specs['startup'] = Get-PCDoctorStartup
+    if ($specs['startup'] -and $specs['startup']['error']) { $log.Add('Startup programs: ' + $specs['startup']['error']) }
+} catch { Add-Warning 'Startup programs: PCDoctorStartup.psm1 could not be loaded.' }
 Write-PCDoctorJson -Object $specs -Path (Join-Path $runDir 'specs.json')
 
 Write-Step "Reading hardware events from the last $EventDays days ..."

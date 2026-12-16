@@ -86,6 +86,11 @@ Assert-That ($specs.power_plan_guid -match '^[0-9a-f-]{36}$') 'specs: power plan
 Assert-That ($specs.os.caption -and $specs.os.build) 'specs: Windows caption and build'
 Assert-That ($specs.safety -and $specs.safety.system_drive.free_bytes -gt 0) 'specs: safety facts with free space on the Windows drive'
 Assert-That ($specs.safety.elevated -is [bool]) 'specs: safety says whether it ran as administrator'
+Assert-That ($null -ne $specs.startup -and $null -ne $specs.startup.processes) 'specs: startup programs and the busiest programs were read'
+Assert-That (@($specs.startup.processes.top).Count -ge 1) 'specs: at least one busy program is listed'
+$startupText = ConvertTo-Json -InputObject $specs.startup -Depth 8
+Assert-That ($startupText -notmatch '(?i)[a-z]:\\\\') 'specs: the startup list holds no folder path'
+Write-Host "  startup items: $(@($specs.startup.items).Count) of $($specs.startup.items_total); error: $($specs.startup.error)"
 
 $events = Read-Json 'events.json'
 Assert-That ($events.window_days -eq 30) 'events: window_days'

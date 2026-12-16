@@ -341,6 +341,8 @@ export interface CaptureFacts {
   network_test?: NetworkTestFacts;
   /** Collector 1.0.9 quick check and capture: what to know before working on the PC. */
   safety?: SafetyFacts;
+  /** What starts with Windows and the busiest programs (collector 1.0.9). */
+  startup?: StartupFacts;
 }
 
 /** One fixed drive's encryption (specs.json safety.bitlocker). */
@@ -374,6 +376,45 @@ export interface SafetyFacts {
     newest_age_days?: number | null;
   } | null;
   system_drive?: { drive?: string | null; free_bytes?: number | null; size_bytes?: number | null } | null;
+}
+
+/** One thing that starts with Windows. File name only: no folder is kept. */
+export interface StartupItem {
+  name?: string | null;
+  source?: "run" | "run_once" | "startup_folder" | "task" | "service" | string | null;
+  scope?: "machine" | "user" | null;
+  enabled?: boolean | null;
+  file?: string | null;
+  /** temp, windows, program_files, programdata, appdata, user_folder, other or unknown. */
+  folder?: string | null;
+  found?: boolean | null;
+  publisher?: string | null;
+  signature?: "valid" | "none" | "invalid" | null;
+  microsoft?: boolean | null;
+  /** Why it stands out, in plain words (empty when nothing does). */
+  look?: string[];
+}
+
+/** One program among the busiest at the time of the check, copies added up. */
+export interface StartupProcess {
+  name?: string | null;
+  instances?: number | null;
+  cpu_pct?: number | null;
+  memory_mb?: number | null;
+}
+
+/** specs.json startup, as the run page gets it. */
+export interface StartupFacts {
+  error?: string | null;
+  items_total?: number | null;
+  truncated?: boolean | null;
+  items?: StartupItem[];
+  processes?: {
+    sample_seconds?: number | null;
+    logical_processors?: number | null;
+    process_count?: number | null;
+    top?: StartupProcess[];
+  } | null;
 }
 
 /** One ping target of a network test: the router or a public host. */

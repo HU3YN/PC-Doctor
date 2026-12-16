@@ -2848,3 +2848,35 @@ ul.tight li + li {
     display: none;
   }
 }
+
+/* Startup programs (components/StartupPrograms.tsx): sortable headers that
+   look like headers, and the "worth a look" lines under a name. */
+.sort-button {
+  font: inherit;
+  font-weight: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+.sort-button:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+.startup-filters {
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-2);
+}
+.startup-look {
+  color: var(--warning, inherit);
+  overflow-wrap: anywhere;
+}
+.startup-table td {
+  overflow-wrap: anywhere;
+}
+.startup-subhead {
+  margin-top: var(--s-4);
+}

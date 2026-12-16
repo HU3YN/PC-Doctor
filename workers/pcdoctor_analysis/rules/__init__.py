@@ -62,6 +62,7 @@ def _load() -> None:
         network,
         performance,
         safety,
+        startup,
         storage,
         stress,
         system,

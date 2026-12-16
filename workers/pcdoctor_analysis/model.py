@@ -185,6 +185,9 @@ class Thresholds:
     battery_healthy_pct: float = 80.0  # health at or above this counts as a good battery
     uptime_note_days: float = 7.0  # Windows running this long without a restart
     restore_point_old_days: float = 30.0  # newest restore point this old: make a new one
+    # Programs that are on and start at sign-in, not counting Windows' own
+    # (rules/startup.py): a note from this many.
+    startup_items_note: int = 15
     # A screen counts as running slow when a higher rate is offered that is at
     # least this many times, and this many Hz, above the current one (so 59 vs
     # 60 never fires).

@@ -25,6 +25,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from pcdoctor_analysis import RULES_VERSION
+from pcdoctor_analysis.rules import startup as startup_rules
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.concurrency import run_in_threadpool
@@ -407,7 +408,92 @@ def capture_facts(path: Any) -> dict[str, Any]:
     network = network_test_facts(manifest.get("network_test"))
     if network:
         facts["network_test"] = network
+    startup = startup_facts(specs.get("startup"))
+    if startup:
+        facts["startup"] = startup
     return facts
+
+
+_STARTUP_ITEMS_LIMIT = 150
+_STARTUP_TOP_LIMIT = 20
+
+
+def _typed(value: Any, kind: str) -> Any:
+    """A value of the expected kind ("text", "flag", "int", "number" not below
+    zero), else None."""
+    value = _scalar(value)
+    if kind == "text":
+        return value if isinstance(value, str) else None
+    if kind == "flag":
+        return value if isinstance(value, bool) else None
+    # Counts, shares and sizes: a negative or absurdly large one is a misread
+    # (JavaScript would read 1e400 as Infinity).
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not 0 <= value <= 1e15:
+        return None
+    if kind == "int":
+        return value if isinstance(value, int) or float(value).is_integer() else None
+    return value
+
+
+def startup_facts(startup: Any) -> dict[str, Any]:
+    """specs.json ``startup`` (collector PCDoctorStartup.psm1): what starts
+    with Windows and the busiest programs at the time of the check, field by
+    field and type by type, with why each item is worth a look (the same
+    words as the os.* startup rules). File names only: the collector keeps no
+    folder, and nothing else could get through here."""
+    if not isinstance(startup, dict):
+        return {}
+    entries = startup.get("items")
+    items = []
+    for entry in entries[:_STARTUP_ITEMS_LIMIT] if isinstance(entries, list) else []:
+        parsed = startup_rules.item_from(entry)
+        if parsed is None:
+            continue
+        items.append(
+            {
+                "name": _typed(parsed.name, "text"),
+                "source": parsed.source,
+                "scope": entry["scope"]
+                if _typed(entry.get("scope"), "text") in ("machine", "user")
+                else None,
+                "enabled": parsed.enabled,
+                "file": _typed(parsed.file, "text"),
+                "folder": parsed.folder,
+                "found": parsed.found,
+                "publisher": parsed.publisher,
+                "signature": parsed.signature,
+                "microsoft": parsed.microsoft,
+                "look": startup_rules.look_reasons(parsed),
+            }
+        )
+    processes = startup.get("processes")
+    body: dict[str, Any] | None = None
+    if isinstance(processes, dict):
+        top = processes.get("top")
+        body = {
+            "sample_seconds": _typed(processes.get("sample_seconds"), "number"),
+            "logical_processors": _typed(processes.get("logical_processors"), "int"),
+            "process_count": _typed(processes.get("process_count"), "int"),
+            "top": [
+                {
+                    "name": _typed(p.get("name"), "text"),
+                    "instances": _typed(p.get("instances"), "int"),
+                    "cpu_pct": _typed(p.get("cpu_pct"), "number"),
+                    "memory_mb": _typed(p.get("memory_mb"), "number"),
+                }
+                for p in (top[:_STARTUP_TOP_LIMIT] if isinstance(top, list) else [])
+                if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"].strip()
+            ],
+        }
+    return {
+        "error": _typed(startup.get("error"), "text"),
+        "items_total": _typed(startup.get("items_total"), "int"),
+        "truncated": _typed(startup.get("truncated"), "flag"),
+        "items": items,
+        "processes": body,
+    }
 
 
 _NETWORK_TARGET_KEYS = (

@@ -7,7 +7,7 @@ says what it could not check.
 | File | Contents |
 |---|---|
 | `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, `disk_test` for a disk test run, `network_test` for a network test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
-| `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable), `safety` (from 1.0.9, quick check and capture only: what to know before a repair, see below), `battery_report` (from 1.0.9, laptops only: Windows' own battery report, see below) |
+| `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable), `safety` (from 1.0.9, quick check and capture only: what to know before a repair, see below), `battery_report` (from 1.0.9, laptops only: Windows' own battery report, see below), `startup` (from 1.0.9: what starts with Windows and the busiest programs, see below) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
 | `events_all.json` | Optional, only with `-AllEvents` (from collector 1.0.9). `window_days`, `collected_at`, `logs`, `levels`, `max_events`, `truncated`, `events[]` (`time`, `log`, `provider`, `id`, `level`, `message`), `errors[]` |
 | `disks.json` | `physical_disks[]` (`name`, `media_type`, `bus_type`, `health_status`, `operational_status`, `size_bytes`, `firmware`, `reliability`, `number`) and `volumes[]` (`drive_letter`, `file_system`, `size_bytes`, `free_bytes`, `health_status`, `is_system`, `disk_number`: the `number` of the disk holding it, from 1.0.7) |
@@ -183,6 +183,45 @@ means the same as `null`.
   the XML; the collector looks names up ignoring namespace and case, as an
   attribute or a child element. The `power.battery_*` rules read it; the
   run page shows it as "Battery".
+- `specs.json` `startup` (added 2026-12-16, collector 1.0.9): every check
+  loads `PCDoctorStartup.psm1` and reads what starts with Windows and the
+  busiest programs; read-only. Missing on older runs. Fields: `source`,
+  `error` (`null`, or which parts could not be read, such as `the scheduled
+  tasks could not be read`; the rest is still listed), `items_total` (how many
+  items were found), `truncated` (`true` when more than 150 were found; the
+  first 150 are kept), `items[]` and `processes`. Each item: `name` (the
+  registry value, shortcut, task or service display name; scrubbed like other
+  text from Windows, account SIDs replaced by `<sid>`, at most 80
+  characters), `source` (`run`, `run_once`, `startup_folder`, `task` or
+  `service`), `scope` (`user` for HKCU and the user's Startup folder,
+  `machine` otherwise), `enabled` (Task Manager's on/off switch from the
+  StartupApproved keys: `true`, `false`, or `null` when unknown; no value
+  there means on; a scheduled task is off when the task is disabled;
+  services are always `true`), `file` (the program's file name only, such as
+  `OneDrive.exe`; for `rundll32` and `regsvr32` the DLL they run), `folder`
+  (the kind of folder it is in: `temp`, `windows`, `program_files`,
+  `programdata`, `appdata`, `user_folder`, `other`, or `unknown` when the
+  command gives no folder; worked out on the PC from the full path, which is
+  not kept), `found` (`false` when the file is not there, `null` when it
+  could not be looked at), `publisher` (the signer's organisation, else the
+  file's CompanyName, at most 64 characters), `signature` (`valid`, `none`,
+  `invalid` for a hash mismatch or untrusted signer, or `null` when not
+  checked: at most 80 checks per run, and Microsoft's files in the Windows
+  folder are not checked) and `microsoft` (the publisher is Microsoft). The
+  Run and RunOnce keys read are `Software\Microsoft\Windows\CurrentVersion\Run`
+  and `...\RunOnce` in HKLM (also under `WOW6432Node`) and HKCU; scheduled
+  tasks are those outside `\Microsoft\` with an enabled logon or boot trigger;
+  services are those set to Automatic and running, other than svchost-hosted
+  ones and those whose program's publisher is Microsoft. `processes`:
+  `sample_seconds` (the time between the two readings, about 1),
+  `logical_processors`, `process_count` (processes seen, Idle and PC Doctor's
+  own left out) and `top[]` (the 10 busiest by CPU and the 10 by memory, each
+  program once, busiest first: `name` (the process name, such as `chrome`),
+  `instances` (copies running), `cpu_pct` (the share of the whole CPU between
+  the readings, `null` when Windows does not give a protected process's
+  times) and `memory_mb` (working set, all copies added)). The processes are
+  read first, before the rest of the startup reading. The `os.*` startup
+  rules read it; the run page shows it as "Startup programs".
 - `manifest.json` `capture.foreground` (added 2026-11-30): counts for the
   `game_foreground` column of `sensors.csv`: `samples_known` (cells that are
   `0` or `1`) and `samples_game_foreground` (cells that are `1`). The game is

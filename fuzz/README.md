@@ -14,6 +14,7 @@ Nothing here talks to the network or to a service someone else runs.
 | `test_fuzz_presentmon.py` | `workers/pcdoctor_analysis/presentmon.py` | Returns `FrameData` or raises `PresentMonError`; frame times positive and finite; stats and chart series finite; frames over `long_gap_ms` are left out of the stats (never counted twice), and the gap list is finite |
 | `test_fuzz_stutter_rules.py` | `workers/pcdoctor_analysis/rules/performance.py`: `stutter`, `one_burst`, `hitches_apart`, `burst_note` (rules 2026.12.4) | On frame sequences built from steady play, menus, single hitches, bursts, alt-tab gaps and small spikes: never raises; the stutter finding and the burst note never both appear; hitches at separate times always give the finding; one burst and hitches at separate times are never both true; a burst found stays within its limits (span, smooth play after it) |
 | `test_fuzz_sensors.py` | `workers/pcdoctor_analysis/sensors.py` | Returns `SensorData` or raises `OSError`/`ValueError`; one value per sample in every column; readings in range; summary finite |
+| `test_fuzz_startup.py` | `api/pcdoctor_api/routers/runs.py`, `startup_facts`, and `workers/pcdoctor_analysis/rules/startup.py` | On hostile `specs.startup`: never raises; only the documented keys, each of its documented type, no NaN or inf, at most 150 items and 20 busy programs; the four `os.*` startup rules never raise and their findings store as JSON |
 | `test_fuzz_errortext.py` | `workers/pcdoctor_analysis/errortext.py`, `interpret` | Never raises, never invents a stop code or driver that is not in the text, stays fast on long repetitive text |
 | `upload-service/archive_test.go`, `FuzzCleanRun` | `upload-service/archive.go`, `CleanRun` | Never panics, never emits a file name outside the known list, never accepts an upload with no files |
 
@@ -36,7 +37,8 @@ collector 1.0.7 and 1.0.8 `specs.device_problems`, `specs.page_file`,
 `specs.restart_pending`, `specs.os.uptime_hours` and
 `disks.volumes[].disk_number`, and from 1.0.9 `manifest.memory_test`,
 `manifest.stress_test` and `manifest.disk_test` (with its `results`,
-`io_error` and `health`). `json_file` mixes these in, so every
+`io_error` and `health`) and `specs.startup` (with its `items` and
+`processes`). `json_file` mixes these in, so every
 loader test sees them. For the CSV files, `presentmon_modes_and_gaps` sets
 `PresentMode` to values like `Composed: Flip` and junk, puts frame gaps over
 1000 ms (and NaN, inf, negative) into the frame-time columns and cuts the
@@ -139,3 +141,8 @@ The bugs, each with a regression test (`W` = `workers/tests/test_fuzz_regression
     `NaN` went straight into the evidence of "Windows has no page file", so
     the result could not be stored as JSON. The loader now reads all three
     as `null`, for every file and field at once. (W)
+12. `rules/startup.py`, `item_from`: a list or object as a startup item's
+    `source`, `folder` or `signature` raised `TypeError` (unhashable) in the
+    set lookup. Found 2026-12-16 by `test_fuzz_startup.py` before the
+    feature was merged; these fields must now be text. (regression test in
+    `workers/tests/test_startup.py`)

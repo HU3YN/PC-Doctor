@@ -23,6 +23,7 @@ import { CopyLink } from "../components/CopyLink";
 import { EventLog } from "../components/EventLog";
 import { DiskTest } from "../components/DiskTest";
 import { NetworkTest } from "../components/NetworkTest";
+import { StartupPrograms } from "../components/StartupPrograms";
 
 function FindingRow({
   finding,
@@ -849,6 +850,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       <DiskTest test={data.capture_facts?.disk_test} />
 
       <NetworkTest test={data.capture_facts?.network_test} />
+
+      <StartupPrograms startup={data.capture_facts?.startup} />
 
       <CaptureFacts facts={data.capture_facts} />
 

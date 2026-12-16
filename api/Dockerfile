@@ -27,7 +27,7 @@ RUN pip install --require-hashes -r api/requirements.lock \
 # The Windows collector, offered for download from the dashboard.
 COPY collector/PCDoctor.cmd collector/Collect-PCDoctor.ps1 collector/PCDoctorCollector.psm1 \
      collector/Watch-PCDoctor.ps1 collector/MemoryTest.cmd collector/Test-PCDoctorMemory.ps1 \
-     collector/PCDoctorMemoryTest.psm1 collector/PCDoctorBattery.psm1 \
+     collector/PCDoctorMemoryTest.psm1 collector/PCDoctorBattery.psm1 collector/PCDoctorStartup.psm1 \
      collector/NetworkTest.cmd collector/Test-PCDoctorNetwork.ps1 collector/PCDoctorNetworkTest.psm1 \
      collector/Get-Tools.ps1 collector/Get-TemperatureTools.ps1 collector/README.md collector/PresentMon-LICENSE.txt \
      collector/temperature-tools.json collector/

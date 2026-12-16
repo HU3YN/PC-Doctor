@@ -50,6 +50,7 @@ def test_collector_download_is_a_ready_to_use_zip(client):
             "PCDoctor-collector/Test-PCDoctorMemory.ps1",
             "PCDoctor-collector/PCDoctorMemoryTest.psm1",
             "PCDoctor-collector/PCDoctorBattery.psm1",
+            "PCDoctor-collector/PCDoctorStartup.psm1",
             "PCDoctor-collector/DiskTest.cmd",
             "PCDoctor-collector/Test-PCDoctorDisk.ps1",
             "PCDoctor-collector/PCDoctorDiskTest.psm1",

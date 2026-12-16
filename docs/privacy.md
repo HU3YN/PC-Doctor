@@ -85,6 +85,7 @@ capture and is not installed.
 | Active power plan | `powercfg /getactivescheme` | Power saver slows a PC down |
 | Battery design and current capacity (laptops) | Windows (WMI) | Worn batteries |
 | Laptops only (from 1.0.9): Windows' battery report - capacities, cycle count, chemistry, the battery's maker and model name, the last 12 periods of capacity history, Windows' battery life estimates, and how many recent usage entries were on battery, on the charger or asleep. Not the battery's serial number (read only to mask it if the model name contains it), not the computer name or the BIOS and system fields in the report. The report has no program names. The report file is written to a new temporary folder and deleted | `powercfg /batteryreport /xml` | "The battery dies fast": worn, wearing fast, a gauge that needs calibrating, or a healthy battery with a big drain |
+| Every check (from 1.0.9): what starts with Windows - the Run and RunOnce registry keys, the Startup folders, scheduled tasks outside `\Microsoft\` that run at sign-in or start-up, and running Automatic services whose program is not Microsoft's. Per item: its name (the registry value, shortcut, task or service name, scrubbed, with account SIDs replaced by `<sid>`), where it starts from, whether it is on (Task Manager's switch), the program's file name only, the kind of folder it is in (such as `program_files`, `appdata` or `temp`, worked out on the PC from the path, which is then dropped), whether the file is there, its publisher and whether it is signed. Never a folder path, command line or argument. Also the busiest programs over one second: program name, how many copies, CPU share and memory in use; never a command line, window title or path | the registry, the Startup folders, Task Scheduler, the service list (WMI), the files' version info and signatures, the process list | "My PC is slow": too many programs starting with Windows, something starting from a Temp folder, unsigned or missing startup programs, a program hogging the CPU or memory |
 | Disk model, type, firmware, Windows disk number, health, wear, temperature, error counts | `Get-PhysicalDisk`, `Get-StorageReliabilityCounter` | Failing or worn drives |
 | Size and free space of each drive letter, and which disk number holds it (from 1.0.7) | `Get-Volume`, `Get-Partition` | Full drives; whether Windows runs from a hard disk |
 | Devices Device Manager shows with a problem: problem code and device class, and the device name only for hardware classes such as graphics, disks and network (from 1.0.7). Names of Bluetooth, audio, phone, printer and input devices are not kept: people name those | Windows (CIM, `Win32_PnPEntity`) | Missing drivers, devices Windows stopped |
@@ -135,8 +136,15 @@ turn them on (from collector 1.0.9).
 - **No serial numbers.** Not of the PC, the board, the disks or the memory.
 - **No keys.** Not the BitLocker recovery key or its ID, not the Windows product key or any part of it.
 - **No network identity.** No IP or MAC addresses, no Wi-Fi names (SSID) or access point addresses (BSSID), also not in the network test.
-- **No files.** No file names, folders, documents, or browser data.
-- **No list of what is installed, and only the drawing programs' names.**
+- **No files.** No file names, folders, documents, or browser data. The
+  exception is program file names: the startup list and the busiest programs
+  (from collector 1.0.9, see the table above) keep the program's file name
+  (for example `OneDrive.exe`), never its folder.
+- **No list of what is installed, beyond what starts with Windows and what
+  was busiest, and only the drawing programs' names.** From collector 1.0.9
+  the startup list names the programs set to start with Windows and the
+  busiest programs at the time of the check (at most 20); a program that is
+  installed but neither starts with Windows nor was running is not named.
   PresentMon sees every program that draws to the screen; the collector keeps
   the frame rows of the one program being tested and deletes the rest before
   the run is saved. From collector 1.0.1 it keeps, for each of the others (at
