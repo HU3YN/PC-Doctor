@@ -1489,7 +1489,9 @@ Describe 'Repair safety: BitLocker' {
         @($result.drives).Count | Should -Be 1
         $result.drives[0].drive | Should -Be 'C:'
         $result.drives[0].protection | Should -Be 'on'
-        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'Access denied' }
+        # A mock with a filter is tried before one without, and the last one
+        # defined first: this one must have a filter to replace the one above.
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'Access denied' } -ParameterFilter { $true }
         Get-PCDoctorBitLocker | Should -BeNullOrEmpty
     }
 }
