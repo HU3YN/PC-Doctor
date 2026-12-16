@@ -378,7 +378,7 @@ function New-PCDoctorDnsQuery {
     $bytes.Add([byte](($Id -shr 8) -band 0xFF)); $bytes.Add([byte]($Id -band 0xFF))
     $bytes.Add(0x01); $bytes.Add(0x00)              # flags: RD
     $bytes.Add(0x00); $bytes.Add(0x01)              # one question
-    foreach ($i in 1..6) { $bytes.Add(0x00) }        # no answer, authority or extra records
+    $bytes.AddRange([byte[]](0, 0, 0, 0, 0, 0))     # no answer, authority or extra records
     foreach ($label in $Name.TrimEnd('.').Split('.')) {
         $ascii = [System.Text.Encoding]::ASCII.GetBytes($label)
         if ($ascii.Length -lt 1 -or $ascii.Length -gt 63) { throw "Bad DNS name '$Name'" }
