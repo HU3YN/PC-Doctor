@@ -81,6 +81,25 @@ session', starting at Step 0."
   /api/worklog/{id}/report`; the customer's name stays out of exports, search
   and the AI helper). Guests get "Print this result" (`/r/:key/report`).
   Migration `e4b7c2a9d1f3`. Not yet printed on a real printer.
+- **Also new 2026-12-16 (all merged, Windows CI green):** **Battery report**
+  (from Windows' own battery report; wear, cycles, calibration, drain; serial
+  and computer name never kept); **Disk test** (sequential and random reads
+  and writes past Windows' cache on a chosen drive, every block checked;
+  `storage.slow_disk`, `storage.disk_test_errors`); **Network test** (pings
+  to the router and the internet, DNS times, Wi-Fi signal; no network names,
+  MAC or IP addresses kept; four `network.*` checks). Disk test and Network
+  test buttons in the PC Doctor window. Rules 2026.12.20, 51 fault types.
+  Bug hunts 4 and 5 (11 agents) merged: the Monitor page survives a failed
+  poll; the window keeps waiting for a test still running past its limit;
+  internet loss is no longer blamed on Wi-Fi; load-test runs are not judged
+  as game captures; lower hard-disk speed minimums; a new battery above its
+  design capacity is not "wearing fast"; junk values in a zip reach the page
+  as blanks; NUL characters no longer fail a save on PostgreSQL. Collector
+  1.0.9 (untagged, owner: "Not yet") holds all collector changes since 1.0.8.
+  Next for the owner: try the disk, network and battery tests on a desktop and
+  a laptop and send the result links; the hard-disk and SATA SSD speed
+  minimums and the 6 GHz Wi-Fi band label are estimates until real runs come
+  in; a VPN's gateway is pinged as "the router".
 - **Done 2026-12-15, second part (seven review agents, then fixer agents):**
   every part was reviewed and about 50 findings fixed, each with tests, all
   merged with CI green. API: 4 MB body limit before sign-in (`bodylimit.py`,
