@@ -64,7 +64,10 @@ func directoryTooBigAt(src io.ReaderAt, total int64) (bool, error) {
 	end := len(tail)
 	for {
 		found := bytes.LastIndex(tail[:end], signature)
-		if found < 0 {
+		// The 20 bytes read before the last 22 + 65,535 are for the zip64
+		// locator: an end record cannot start there, and ingest.py does not
+		// look there.
+		if found < 0 || base+int64(found) < total-int64(endSize+0xFFFF) {
 			return false, nil
 		}
 		if found+endSize <= len(tail) {
@@ -150,18 +153,30 @@ func asciiLower(s string) string {
 	}, s)
 }
 
-// depth is the number of path parts, with either kind of slash.
+// depth is the number of path parts, with either kind of slash, counted as
+// PurePosixPath counts them in ingest.py: a leading slash is a part of its
+// own, so "/run/manifest.json" is three parts deep there and here.
 func splitName(name string) (base string, depth int) {
+	name = strings.ReplaceAll(name, "\\", "/")
 	parts := []string{}
-	for _, part := range strings.Split(strings.ReplaceAll(name, "\\", "/"), "/") {
+	if strings.HasPrefix(name, "/") {
+		parts = append(parts, "/")
+	}
+	for _, part := range strings.Split(name, "/") {
 		if part != "" && part != "." {
 			parts = append(parts, part)
 		}
 	}
-	if len(parts) == 0 {
+	if len(parts) == 0 || parts[len(parts)-1] == "/" {
 		return "", 0
 	}
-	return strings.ToLower(parts[len(parts)-1]), len(parts)
+	return pythonLower(parts[len(parts)-1]), len(parts)
+}
+
+// pythonLower is str.lower: Go lowers U+0130 to a plain "i", Python to "i"
+// and a combining dot, so "MAN\u0130FEST.json" is not manifest.json there.
+func pythonLower(s string) string {
+	return strings.ToLower(strings.ReplaceAll(s, "\u0130", "i\u0307"))
 }
 
 // CleanRun checks an upload and returns a new zip holding only the known
@@ -235,7 +250,9 @@ func CleanRunTo(out io.Writer, src io.ReaderAt, size int64, maxUnpacked int64) (
 	}
 	chosen := map[string]pick{}
 	for _, file := range archive.File {
-		if file.FileInfo().IsDir() {
+		// A folder only by its name, as ZipInfo.is_dir: Go's IsDir also
+		// trusts the entry's attributes, which an upload can set on a file.
+		if strings.HasSuffix(file.Name, "/") {
 			continue
 		}
 		name, depth := splitName(file.Name)
@@ -250,15 +267,18 @@ func CleanRunTo(out io.Writer, src io.ReaderAt, size int64, maxUnpacked int64) (
 		return nil, reject("No PC Doctor files were found in this zip (expected manifest.json, specs.json, events.json, ...).")
 	}
 	tooBig := reject("The run unpacks to more than %d MB, which is over the limit.", maxUnpacked/(1024*1024))
+	// The size first, then the password, in the order ingest.py checks.
 	var declared uint64
 	for _, p := range chosen {
-		if p.file.Flags&0x1 != 0 {
-			return nil, reject("The zip is password-protected.")
-		}
 		declared += p.file.UncompressedSize64
 	}
 	if declared > uint64(maxUnpacked) {
 		return nil, tooBig
+	}
+	for _, p := range chosen {
+		if p.file.Flags&0x1 != 0 {
+			return nil, reject("The zip is password-protected.")
+		}
 	}
 	names := make([]string, 0, len(chosen))
 	for name := range chosen {

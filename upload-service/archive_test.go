@@ -314,3 +314,79 @@ func TestEventsAllIsKept(t *testing.T) {
 		t.Fatalf("kept %v", kept)
 	}
 }
+
+// File names are read the way ingest.py reads them (PurePosixPath and
+// str.lower), so both services keep the same files for the same upload.
+func TestNamesAreReadLikeTheAPI(t *testing.T) {
+	cases := map[string]bool{ // name in the zip: kept by the API
+		"manifest.json":          true,
+		"/manifest.json":         true, // parts: "/", "manifest.json"
+		"/run/manifest.json":     false,
+		"\\run\\manifest.json":   false,
+		"//manifest.json":        true,
+		"///run/manifest.json":   false,
+		"MAN\u0130FEST.json":     false, // Python lowers U+0130 to "i" and a combining dot
+		"DIS\u212aS.json":        true,  // the Kelvin sign lowers to "k" in both
+		"run/./manifest.json":    true,
+		"run/../manifest.json":   false,
+		"C:\\run\\manifest.json": false,
+	}
+	for name, kept := range cases {
+		_, got, err := CleanRun(makeZip(t, map[string]string{name: "{}"}), mb)
+		if kept != (err == nil && len(got) == 1) {
+			t.Errorf("%q: kept %v (%v), the API keeps it: %v", name, got, err, kept)
+		}
+	}
+}
+
+// ingest.py takes an entry as a folder only when its name ends in "/"
+// (ZipInfo.is_dir). A file whose attributes say "folder" is still read.
+func TestOnlyANameEndingInASlashIsAFolder(t *testing.T) {
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	header := &zip.FileHeader{Name: "manifest.json", Method: zip.Deflate}
+	header.CreatorVersion = 0 // MS-DOS attributes
+	header.ExternalAttrs = 0x10
+	entry, _ := writer.CreateHeader(header)
+	entry.Write([]byte("{}"))
+	writer.Close()
+	_, kept, err := CleanRun(buffer.Bytes(), mb)
+	if err != nil || strings.Join(kept, ",") != "manifest.json" {
+		t.Fatalf("kept %v, %v", kept, err)
+	}
+}
+
+// ingest.py checks the total size before a password: a run that is both
+// gets the size message, from both services.
+func TestTooBigIsCheckedBeforeThePassword(t *testing.T) {
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	header := &zip.FileHeader{Name: "sensors.csv", Method: zip.Store, Flags: 0x1}
+	entry, _ := writer.CreateHeader(header)
+	entry.Write([]byte(strings.Repeat("0", 2*mb)))
+	writer.Close()
+	_, _, err := CleanRun(buffer.Bytes(), mb)
+	var upload *UploadError
+	if !errors.As(err, &upload) || !strings.Contains(upload.Message, "over the limit") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// ingest.py looks for end records only in the last 22 + 65,535 bytes, where
+// one can be. The 20 bytes read before that are for the zip64 locator only;
+// an end record found there made this service refuse a run the API takes.
+func TestEndRecordsAreLookedForWhereTheAPILooks(t *testing.T) {
+	data := make([]byte, 200_000)
+	copy(data, "PK\x03\x04")
+	fake := len(data) - (22 + 0xFFFF) - 5
+	copy(data[fake:], "PK\x05\x06")
+	binary.LittleEndian.PutUint16(data[fake+10:], 0xFFFF)
+	if directoryTooBig(data) {
+		t.Fatal("an end record before the last 22 + 65,535 bytes was read")
+	}
+	inside := len(data) - (22 + 0xFFFF)
+	copy(data[inside:], data[fake:fake+22])
+	if !directoryTooBig(data) {
+		t.Fatal("an end record in the last 22 + 65,535 bytes was missed")
+	}
+}

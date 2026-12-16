@@ -331,3 +331,55 @@ func TestAnUploaderLeavingWhileQueuingDoesNotLoseTheFile(t *testing.T) {
 		t.Fatal("the queued job's file is gone: ", err)
 	}
 }
+
+// The label is cut to 200 characters, as the worker and the API cut it,
+// never in the middle of one: a label in Chinese or with accents lost its
+// last character and most of its length when cut at 200 bytes.
+func TestLongLabelIsCutByCharacters(t *testing.T) {
+	s, client, _ := testServer(t, nil)
+	label := strings.Repeat("été ", 30) + strings.Repeat("測", 150)
+	response := post(t, s, "file", makeZip(t, map[string]string{"manifest.json": "{}"}), label)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	raw, _ := client.LPop(context.Background(), jobsKey).Bytes()
+	var job Job
+	json.Unmarshal(raw, &job)
+	want := string([]rune(label)[:200])
+	if job.Label != want {
+		t.Fatalf("label %q (%d characters), want the first 200: %q", job.Label, len([]rune(job.Label)), want)
+	}
+}
+
+// The worker checks each upload again (ingest.py) with its own limits, so in
+// Compose it must get every limit the upload service gets: with
+// PCDOCTOR_MAX_UPLOAD_MB=500 in .env this service took a 300 MB run and the
+// worker, still at 200, failed it.
+func TestComposeWorkerHasTheUploadLimits(t *testing.T) {
+	source, err := os.ReadFile("../docker-compose.scale.yml")
+	if err != nil {
+		t.Skip("docker-compose.scale.yml is not next to this folder")
+	}
+	services := map[string]string{}
+	current := ""
+	for _, line := range strings.Split(string(source), "\n") {
+		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && strings.HasSuffix(line, ":") {
+			current = strings.TrimSuffix(strings.TrimSpace(line), ":")
+			continue
+		}
+		if line != "" && !strings.HasPrefix(line, " ") {
+			current = ""
+		}
+		if current != "" {
+			services[current] += strings.TrimSpace(line) + "\n"
+		}
+	}
+	if services["upload"] == "" || services["worker"] == "" {
+		t.Fatal("no upload or worker service found")
+	}
+	for _, line := range strings.Split(services["upload"], "\n") {
+		if strings.HasPrefix(line, "PCDOCTOR_MAX_") && !strings.Contains(services["worker"], line+"\n") {
+			t.Errorf("the worker lacks %q", line)
+		}
+	}
+}

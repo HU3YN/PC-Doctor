@@ -356,8 +356,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	shareHash := sha256.Sum256([]byte(shareKey))
 	fileHash := hasher.Sum(nil)
 	label := strings.TrimSpace(r.FormValue("label"))
-	if len(label) > 200 {
-		label = label[:200]
+	// 200 characters, as the API and the worker count them, not bytes: a
+	// cut mid-character left a broken one at the end.
+	if runes := []rune(label); len(runes) > 200 {
+		label = string(runes[:200])
 	}
 	job := Job{
 		ID:        id,
