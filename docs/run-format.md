@@ -6,7 +6,7 @@ says what it could not check.
 
 | File | Contents |
 |---|---|
-| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, `disk_test` for a disk test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
+| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, `disk_test` for a disk test run, `network_test` for a network test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
 | `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable), `battery_report` (from 1.0.9, laptops only: Windows' own battery report, see below) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
 | `events_all.json` | Optional, only with `-AllEvents` (from collector 1.0.9). `window_days`, `collected_at`, `logs`, `levels`, `max_events`, `truncated`, `events[]` (`time`, `log`, `provider`, `id`, `level`, `message`), `errors[]` |
@@ -216,6 +216,44 @@ means the same as `null`.
   `storage.slow_disk` and `storage.disk_test_errors` rules read it; a field
   of the wrong shape counts as missing. The run page shows it as a table
   (`capture_facts.disk_test` of `GET /api/runs/{id}`, field by field).
+- `manifest.json` `network_test` (added 2026-12-16, collector 1.0.9): the
+  result of the network test (`collector/Test-PCDoctorNetwork.ps1`). Such a
+  run has `mode` `network_test`, usually a `specs.json`, and no events, disks
+  or capture. Fields: `requested_seconds`, `seconds` (how long the pings
+  really ran), `stopped_early`, `interval_seconds` (1: one ping per target
+  per second), `timeout_ms` (1500: a slower reply counts as lost),
+  `gateway_found` (whether the PC had a router to ping), and `targets`, a list
+  with the router first (`name` `router`, `kind` `gateway`; left out when no
+  router was found) and then `1.1.1.1` and `8.8.8.8` (`kind` `internet`).
+  Each target has `sent`, `received`, `lost`, `loss_pct`, `min_ms`,
+  `median_ms`, `avg_ms`, `p95_ms` (nearest rank), `max_ms`, `jitter_ms` (the
+  average change between one reply and the next), `loss_bursts` (runs of
+  lost pings in a row), `longest_loss_burst` (in pings, so seconds) and
+  `lost_at_seconds` (the first 100 losses, seconds into the test). No IP
+  address of the router or the PC is recorded. `dns`: `name` (the name
+  looked up, `www.msftconnecttest.com`), `server` (`router` when the PC's DNS
+  server is the router, `other`, or `null` when there was none; never its
+  address), `lookups`, `failed`, `times_ms` (one per lookup, `null` for a
+  failed one), `min_ms`, `median_ms`, `max_ms`; the lookups go straight to the
+  DNS server over UDP, so Windows' cache does not answer them. `adapter`:
+  `kind` (`wifi`, `ethernet` or `other`), `description` (the adapter model,
+  as Windows names it), `link_speed_mbps` (the negotiated speed; for Wi-Fi the
+  current rate), `driver_version`, `driver_date` (`yyyy-MM-dd`),
+  `driver_provider`, `virtual`. No connection name, MAC address or IP
+  address. `wifi` (`null` unless the adapter is Wi-Fi): `read`,
+  `not_read_reason` (`location_off`, `service_off`, `no_interface` or
+  `not_read`), `language` (`english`, or `other` when Windows is in another
+  language: then only the signal and `roams` are read), `samples` (netsh is
+  read every 10 seconds and at the end), `samples_not_connected`,
+  `signal_pct` (the last reading), `signal_pct_min`, `signal_pct_avg`,
+  `rssi_dbm`, `rssi_dbm_min`, `rssi_dbm_avg` (newer Windows only), `band`
+  (`2.4 GHz`, `5 GHz` or `6 GHz`), `band_from` (`netsh`, or `channel` when
+  older Windows gave only the channel), `channel`, `radio_type` (for example
+  `802.11ax`), `receive_rate_mbps`, `transmit_rate_mbps`, and `roams` (how
+  often the access point changed during the test). The network's name
+  (SSID), the access point's address (BSSID) and the profile name are never
+  recorded; the BSSID is only compared in memory to count `roams`. The four
+  `network.*` rules read it; every other rule ignores it.
 - `manifest.json` `capture.overhead` (added 2026-11-24): what the collector
   itself cost during the capture. `seconds` (the capture's actual length),
   `logical_processors`, then `collector`, `presentmon` and `temperature_reader`

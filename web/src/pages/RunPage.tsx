@@ -21,6 +21,7 @@ import { UploadZone } from "../components/UploadZone";
 import { CopyLink } from "../components/CopyLink";
 import { EventLog } from "../components/EventLog";
 import { DiskTest } from "../components/DiskTest";
+import { NetworkTest } from "../components/NetworkTest";
 
 function FindingRow({
   finding,
@@ -829,6 +830,9 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       <BatteryReport report={data.capture_facts?.battery} />
 
       <DiskTest test={data.capture_facts?.disk_test} />
+
+      <NetworkTest test={data.capture_facts?.network_test} />
+
       <CaptureFacts facts={data.capture_facts} />
 
       {data.has_event_log && (

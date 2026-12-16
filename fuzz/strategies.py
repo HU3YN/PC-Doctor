@@ -525,6 +525,110 @@ def _disk_test(draw: st.DrawFn) -> Any:
     }
 
 
+_ms = _field(st.one_of(st.none(), st.floats(0, 5000), st.integers(0, 5000)))
+
+
+@st.composite
+def _network_target(draw: st.DrawFn) -> Any:
+    sent = draw(st.integers(0, 200))
+    lost = draw(st.integers(0, sent))
+    return {
+        "name": draw(
+            st.one_of(st.sampled_from(["router", "1.1.1.1", "8.8.8.8"]), _text)
+        ),
+        "kind": draw(_field(st.sampled_from(["gateway", "internet"]))),
+        "sent": draw(_field(st.just(sent))),
+        "received": draw(_field(st.just(sent - lost))),
+        "lost": draw(_field(st.just(lost))),
+        "loss_pct": draw(_pct),
+        "min_ms": draw(_ms),
+        "median_ms": draw(_ms),
+        "avg_ms": draw(_ms),
+        "p95_ms": draw(_ms),
+        "max_ms": draw(_ms),
+        "jitter_ms": draw(_ms),
+        "loss_bursts": draw(_count),
+        "longest_loss_burst": draw(_count),
+        "lost_at_seconds": draw(_field(st.lists(_count, max_size=5))),
+    }
+
+
+@st.composite
+def _network_test(draw: st.DrawFn) -> Any:
+    """manifest.json "network_test" (collector/Test-PCDoctorNetwork.ps1)."""
+    return {
+        "requested_seconds": draw(_count),
+        "seconds": draw(_hours),
+        "stopped_early": draw(_flag),
+        "interval_seconds": draw(_count),
+        "timeout_ms": draw(_count),
+        "gateway_found": draw(_flag),
+        "targets": draw(
+            _field(st.lists(st.one_of(_network_target(), junk), max_size=4))
+        ),
+        "dns": draw(
+            _field(
+                st.fixed_dictionaries(
+                    {
+                        "name": _text,
+                        "server": _field(st.sampled_from(["router", "other"])),
+                        "lookups": _count,
+                        "failed": _count,
+                        "times_ms": _field(st.lists(_ms, max_size=5)),
+                        "min_ms": _ms,
+                        "median_ms": _ms,
+                        "max_ms": _ms,
+                    }
+                )
+            )
+        ),
+        "adapter": draw(
+            _field(
+                st.fixed_dictionaries(
+                    {
+                        "kind": _field(st.sampled_from(["wifi", "ethernet", "other"])),
+                        "description": _text,
+                        "link_speed_mbps": _ms,
+                        "driver_version": _text,
+                        "driver_date": _field(
+                            st.one_of(
+                                st.sampled_from(
+                                    ["2019-03-01", "2006-06-21", "2026-01-01"]
+                                ),
+                                st.text(max_size=12),
+                            )
+                        ),
+                        "driver_provider": _text,
+                        "virtual": _flag,
+                    }
+                )
+            )
+        ),
+        "wifi": draw(
+            _field(
+                st.fixed_dictionaries(
+                    {
+                        "read": _flag,
+                        "not_read_reason": _text,
+                        "language": _field(st.sampled_from(["english", "other"])),
+                        "samples": _count,
+                        "signal_pct": _pct,
+                        "signal_pct_min": _pct,
+                        "signal_pct_avg": _pct,
+                        "rssi_dbm": _field(st.integers(-120, 10)),
+                        "rssi_dbm_avg": _field(st.floats(-130, 10)),
+                        "band": _field(st.sampled_from(["2.4 GHz", "5 GHz", "6 GHz"])),
+                        "channel": _count,
+                        "radio_type": _text,
+                        "receive_rate_mbps": _ms,
+                        "roams": _count,
+                    }
+                )
+            )
+        ),
+    }
+
+
 @st.composite
 def _temperature_driver(draw: st.DrawFn) -> Any:
     return {
@@ -724,6 +828,11 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
             document["disk_test"] = draw(st.one_of(_disk_test(), junk))
             if draw(st.booleans()):
                 document["mode"] = "disk_test"
+        # The PC Doctor network test (collector 1.0.9).
+        if draw(st.booleans()):
+            document["network_test"] = draw(st.one_of(_network_test(), junk))
+            if draw(st.booleans()):
+                document["mode"] = "network_test"
     return document
 
 

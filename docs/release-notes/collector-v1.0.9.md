@@ -92,6 +92,23 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
   `storage.disk_test_errors` (wrong data read back, or a hardware error).
 - No button in the PC Doctor window yet. Not yet run on a real PC.
 
+## New: a network test
+
+- `NetworkTest.cmd` (no administrator rights needed) runs
+  `Test-PCDoctorNetwork.ps1` for "my internet is slow" and "the Wi-Fi drops"
+  jobs: for 2, 10 or 30 minutes (or `-Seconds`) it pings the router and
+  1.1.1.1 and 8.8.8.8 once a second each, times 5 DNS lookups, and reads the
+  adapter (Wi-Fi or Ethernet, link speed, driver) and the Wi-Fi signal, band,
+  channel and radio type from netsh. Nothing is downloaded.
+- The result is a run with `mode` `network_test` and a new `network_test`
+  field: per target the pings sent and lost, min/median/95th
+  percentile/max, jitter and runs of lost pings. No SSID, BSSID, MAC or IP
+  address is recorded. Four new rules (`network.packet_loss`,
+  `network.high_latency`, `network.weak_wifi`,
+  `network.old_adapter_driver`) tell a local problem (router lost pings too)
+  from the line or ISP; the run page shows a "Network test" table.
+- Not yet run on a real PC.
+
 ## New: a live monitor and a CPU load test
 
 - A live monitor, `Watch-PCDoctor.ps1`: this PC's temperatures, loads,

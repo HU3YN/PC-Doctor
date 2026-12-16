@@ -495,3 +495,85 @@ def test_capture_facts_carry_the_disk_test_numbers_field_by_field(client):
     assert test["io_error"] == {"test": "seq_write", "code": 23, "message": "Data error"}
     assert test["health"]["temperature_c"] == 38 and "serial" not in test["health"]
     assert any(f["code"] == "storage.disk_test_errors" for f in body["findings"])
+
+
+def test_a_network_test_run_is_diagnosed_and_its_numbers_shown(client):
+    import json
+
+    def target(name, kind, lost=0):
+        return {
+            "name": name,
+            "kind": kind,
+            "sent": 120,
+            "received": 120 - lost,
+            "lost": lost,
+            "loss_pct": round(lost * 100 / 120, 1),
+            "min_ms": 1.0,
+            "median_ms": 3.0,
+            "p95_ms": 9.0,
+            "max_ms": 40.0,
+            "jitter_ms": 1.2,
+            "loss_bursts": 1 if lost else 0,
+            "longest_loss_burst": lost,
+            "lost_at_seconds": list(range(lost)),
+            "address": "192.168.1.1",
+        }
+
+    manifest = {
+        "schema_version": 1,
+        "run_id": "6f1c7a52-6c0e-4c1e-9d65-2f8b4c1d0a11",
+        "collector": {"name": "pcdoctor-collector-ps", "version": "1.0.9"},
+        "started_at": "2026-12-16T10:00:00Z",
+        "finished_at": "2026-12-16T10:02:05Z",
+        "mode": "network_test",
+        "label": "Network test (2 min)",
+        "network_test": {
+            "requested_seconds": 120,
+            "seconds": 120.3,
+            "stopped_early": False,
+            "gateway_found": True,
+            "targets": [
+                target("router", "gateway", lost=9),
+                target("1.1.1.1", "internet", lost=9),
+                target("8.8.8.8", "internet", lost=10),
+            ],
+            "dns": {
+                "name": "www.msftconnecttest.com",
+                "server": "router",
+                "lookups": 5,
+                "failed": 0,
+                "times_ms": [9, 10, 11, 12, 13],
+                "median_ms": 11.0,
+            },
+            "adapter": {
+                "kind": "wifi",
+                "description": "Intel(R) Wi-Fi 6 AX201 160MHz",
+                "driver_date": "2019-01-10",
+                "driver_version": "21.10.1.2",
+                "mac": "aa:bb:cc:dd:ee:ff",
+            },
+            "wifi": {
+                "read": True,
+                "signal_pct_avg": 28.0,
+                "signal_pct": 30,
+                "band": "2.4 GHz",
+                "channel": 6,
+                "ssid": "SmithFamilyNet",
+            },
+        },
+    }
+    run_id = post(client, zip_of({"manifest.json": json.dumps(manifest).encode()})).json()["run"][
+        "id"
+    ]
+    body = client.get(f"/api/runs/{run_id}").json()
+    codes = {f["code"]: f["severity"] for f in body["findings"]}
+    assert codes["network.packet_loss"] == "warning"
+    assert codes["network.weak_wifi"] == "warning"
+    assert codes["network.old_adapter_driver"] == "warning"
+    facts = body["capture_facts"]["network_test"]
+    assert [t["name"] for t in facts["targets"]] == ["router", "1.1.1.1", "8.8.8.8"]
+    assert facts["targets"][0]["loss_pct"] == 7.5
+    assert facts["wifi"]["band"] == "2.4 GHz" and facts["dns"]["median_ms"] == 11.0
+    text = json.dumps(body["capture_facts"])
+    for secret in ("192.168.1.1", "aa:bb:cc", "SmithFamilyNet"):
+        assert secret not in text

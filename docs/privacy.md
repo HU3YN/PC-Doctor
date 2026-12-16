@@ -52,6 +52,23 @@ health listed below, as a check does, and its result is only its own
 numbers: speeds, latencies, how many test blocks read back wrong, and any
 error Windows gave for a read or write of the test file. It sends nothing
 unless you send the result, the same way as a check.
+The network test (`NetworkTest.cmd`, `Test-PCDoctorNetwork.ps1`, from
+1.0.9) contacts exactly these and nothing else: the PC's router (its default
+gateway), `1.1.1.1` and `8.8.8.8` (Cloudflare's and Google's public DNS
+servers, pinged by IP address, one small ping a second each), and the PC's own
+DNS server, which it asks 5 times for `www.msftconnecttest.com` (the name
+Windows' own internet check already asks for). It downloads nothing and
+changes nothing. It reads the active adapter's model, kind, link speed and
+driver version and date, and for Wi-Fi the signal, RSSI, band, channel,
+radio type and link rate from `netsh wlan show interfaces`. Its result is only
+those facts and the measurements: lost pings and round-trip times per target,
+and the DNS times. It never records the Wi-Fi network's name (SSID), the
+access point's address (BSSID), the profile name, the adapter's MAC address,
+the connection's name, or any IP address of the PC, the router or the DNS
+server (the DNS server is recorded only as "the router" or "other"). The BSSID
+is compared in memory, while the test runs, to count how often the PC
+changed access point; it is not written anywhere. Like a check, it sends
+nothing unless you send the result.
 
 The collector download carries one program that is not ours: Intel's
 PresentMon, unmodified, in its `tools` folder. It is run from there during a
@@ -115,7 +132,7 @@ turn them on (from collector 1.0.9).
 
 - **No names.** Not the computer name, not user names, not the Windows owner.
 - **No serial numbers.** Not of the PC, the board, the disks or the memory.
-- **No network identity.** No IP or MAC addresses, no Wi-Fi names.
+- **No network identity.** No IP or MAC addresses, no Wi-Fi names (SSID) or access point addresses (BSSID), also not in the network test.
 - **No files.** No file names, folders, documents, or browser data.
 - **No list of what is installed, and only the drawing programs' names.**
   PresentMon sees every program that draws to the screen; the collector keeps

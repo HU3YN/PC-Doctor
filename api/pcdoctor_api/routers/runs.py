@@ -284,11 +284,10 @@ def capture_facts(path: Any) -> dict[str, Any]:
     screens, what the collector cost, the temperature driver, the load at the
     start, where the sensors came from, which program's frames were kept
     (with the names of the other drawing programs, collector 1.0.1 and
-    later), and the laptop battery report (collector 1.0.9). Read from the
-    later), and the disk test's numbers (collector 1.0.9). Read from the
-    stored zip, field by field, so nothing else (and nothing identifying)
-    leaves the server. Runs from older collectors lack
-    them, and a missing or damaged file gives {}."""
+    later), the laptop battery report, and the disk test's and network
+    test's numbers (collector 1.0.9). Read from the stored zip, field by
+    field, so nothing else (and nothing identifying) leaves the server. Runs
+    from older collectors lack them, and a missing or damaged file gives {}."""
     try:
         with zipfile.ZipFile(path) as archive:
             manifest = _zip_json(archive, "manifest.json")
@@ -368,7 +367,78 @@ def capture_facts(path: Any) -> dict[str, Any]:
     disk_test = manifest.get("disk_test")
     if isinstance(disk_test, dict):
         facts["disk_test"] = _disk_test_facts(disk_test)
+    network = network_test_facts(manifest.get("network_test"))
+    if network:
+        facts["network_test"] = network
     return facts
+
+
+_NETWORK_TARGET_KEYS = (
+    "name",
+    "kind",
+    "sent",
+    "lost",
+    "loss_pct",
+    "min_ms",
+    "median_ms",
+    "p95_ms",
+    "max_ms",
+    "jitter_ms",
+    "loss_bursts",
+    "longest_loss_burst",
+)
+_NETWORK_DNS_KEYS = ("name", "server", "lookups", "failed", "min_ms", "median_ms", "max_ms")
+_NETWORK_ADAPTER_KEYS = (
+    "kind",
+    "description",
+    "link_speed_mbps",
+    "driver_version",
+    "driver_date",
+    "driver_provider",
+)
+_NETWORK_WIFI_KEYS = (
+    "read",
+    "not_read_reason",
+    "language",
+    "signal_pct",
+    "signal_pct_min",
+    "signal_pct_avg",
+    "rssi_dbm",
+    "rssi_dbm_min",
+    "band",
+    "channel",
+    "radio_type",
+    "receive_rate_mbps",
+    "transmit_rate_mbps",
+    "roams",
+    "samples_not_connected",
+)
+
+
+def network_test_facts(test: Any) -> dict[str, Any]:
+    """The network test's numbers for the run page (collector
+    Test-PCDoctorNetwork.ps1): per target loss and times, the DNS times, the
+    adapter and the Wi-Fi facts. Field by field, like the rest: the run
+    holds no SSID, BSSID or address, and none could get through here."""
+    if not isinstance(test, dict):
+        return {}
+    targets = test.get("targets")
+    wifi = test.get("wifi")
+    return {
+        "seconds": _scalar(test.get("seconds")),
+        "stopped_early": _scalar(test.get("stopped_early")),
+        "gateway_found": _scalar(test.get("gateway_found")),
+        "targets": [_subset(t, _NETWORK_TARGET_KEYS) for t in targets[:8] if isinstance(t, dict)]
+        if isinstance(targets, list)
+        else [],
+        "dns": _subset(test.get("dns"), _NETWORK_DNS_KEYS)
+        if isinstance(test.get("dns"), dict)
+        else None,
+        "adapter": _subset(test.get("adapter"), _NETWORK_ADAPTER_KEYS)
+        if isinstance(test.get("adapter"), dict)
+        else None,
+        "wifi": _subset(wifi, _NETWORK_WIFI_KEYS) if isinstance(wifi, dict) else None,
+    }
 
 
 def detail(db: Session, run: Run) -> RunDetail:

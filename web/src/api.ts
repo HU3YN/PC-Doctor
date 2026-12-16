@@ -305,6 +305,66 @@ export interface CaptureFacts {
     /** Collector 1.0.2 and later: a candidate that drew more frames than the one kept. */
     more_frames_elsewhere?: { name?: string | null; frames?: number | null } | null;
   };
+  /** A network test run's numbers. */
+  network_test?: NetworkTestFacts;
+}
+
+/** One ping target of a network test: the router or a public host. */
+export interface NetworkTarget {
+  name?: string | null;
+  kind?: "gateway" | "internet" | string | null;
+  sent?: number | null;
+  lost?: number | null;
+  loss_pct?: number | null;
+  min_ms?: number | null;
+  median_ms?: number | null;
+  p95_ms?: number | null;
+  max_ms?: number | null;
+  jitter_ms?: number | null;
+  loss_bursts?: number | null;
+  longest_loss_burst?: number | null;
+}
+
+/** The network test's numbers (collector Test-PCDoctorNetwork.ps1). */
+export interface NetworkTestFacts {
+  seconds?: number | null;
+  stopped_early?: boolean | null;
+  gateway_found?: boolean | null;
+  targets?: NetworkTarget[];
+  dns?: {
+    name?: string | null;
+    server?: string | null;
+    lookups?: number | null;
+    failed?: number | null;
+    min_ms?: number | null;
+    median_ms?: number | null;
+    max_ms?: number | null;
+  } | null;
+  adapter?: {
+    kind?: string | null;
+    description?: string | null;
+    link_speed_mbps?: number | null;
+    driver_version?: string | null;
+    driver_date?: string | null;
+    driver_provider?: string | null;
+  } | null;
+  wifi?: {
+    read?: boolean | null;
+    not_read_reason?: string | null;
+    language?: string | null;
+    signal_pct?: number | null;
+    signal_pct_min?: number | null;
+    signal_pct_avg?: number | null;
+    rssi_dbm?: number | null;
+    rssi_dbm_min?: number | null;
+    band?: string | null;
+    channel?: number | null;
+    radio_type?: string | null;
+    receive_rate_mbps?: number | null;
+    transmit_rate_mbps?: number | null;
+    roams?: number | null;
+    samples_not_connected?: number | null;
+  } | null;
 }
 
 /** A program whose frame rows the collector removed (collector 1.0.1+). */

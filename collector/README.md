@@ -296,6 +296,67 @@ numbers in a "Disk test" table.
 
 It has not been run on a real PC yet (only in CI on GitHub's runner).
 
+## Network test
+
+For "my internet is slow" and "the Wi-Fi drops" jobs. Double-click
+**`NetworkTest.cmd`**. It needs no administrator rights, so Windows does not
+ask. Choose 2 minutes (a quick look), 10 or 30 minutes (to catch drops that
+come and go), or pass `-Seconds`.
+
+What it does (`Test-PCDoctorNetwork.ps1`, the functions in
+`PCDoctorNetworkTest.psm1`; nothing is downloaded):
+
+- Once a second it pings, at the same time, the router (the PC's default
+  gateway) and `1.1.1.1` and `8.8.8.8` (Cloudflare's and Google's public DNS
+  servers, by IP address), with `System.Net.NetworkInformation.Ping`. A reply
+  slower than 1.5 s counts as lost. Per target it keeps sent, lost, minimum,
+  median, 95th percentile and maximum time, jitter (the average change from
+  one reply to the next) and the runs of lost pings in a row.
+- At the end it times 5 DNS lookups of `www.msftconnecttest.com` (the name
+  Windows' own internet check asks for), sent straight to the PC's DNS
+  server so Windows' cache does not answer them.
+- It reads the adapter that carries the default route: Wi-Fi or Ethernet,
+  model, link speed, driver version and date (`Get-NetAdapter`, or
+  `Win32_PnPSignedDriver` on older Windows). For Wi-Fi it reads
+  `netsh wlan show interfaces` (from System32) every 10 seconds: signal %,
+  RSSI (newer Windows), band, channel, radio type, link rate, and how often
+  the PC changed access point.
+- netsh is translated into the language of Windows. Its lines are read by
+  their English names; on Windows in another language only the signal % is
+  read, and the result says so. On Windows 11 24H2 and later netsh only
+  gives Wi-Fi details to programs allowed to use the location: if it gives
+  none, the result says to turn on Settings > Privacy & security > Location
+  and "Let desktop apps access your location".
+- It contacts the router, the two public hosts and the PC's DNS server and
+  nothing else. The result never holds the Wi-Fi network's name (SSID), the
+  access point's address (BSSID), the MAC address or any IP address.
+- Q or Esc stops it early; the result so far is kept.
+
+The result is a run (`manifest.json` with `network_test`, see
+[docs/run-format.md](../docs/run-format.md), and `specs.json`) in the `runs`
+folder as `PCDoctor-nettest-....zip`. It is sent only if the copy has a
+`send-to.txt` and you say yes, or with `-UploadUrl`; it then opens in the
+browser (the window is not elevated, so it opens the link itself).
+
+What a result means: lost pings or slow replies to the router are a problem
+inside the house (Wi-Fi signal, a cable, the adapter or its driver); a clean
+router with losses to the internet points at the modem, the line or the ISP.
+The diagnosis on the dashboard gives the steps and the numbers to quote to
+the ISP.
+
+```powershell
+.\Test-PCDoctorNetwork.ps1                      # asks how long
+.\Test-PCDoctorNetwork.ps1 -Seconds 600 -UploadUrl http://192.168.1.20:8080
+.\Test-PCDoctorNetwork.ps1 -Seconds 120 -NonInteractive -NoSpecs
+```
+
+The PC Doctor window has no button for it yet. The plan for one: a
+**Network test** button next to Memory test that asks 2, 10 or 30 minutes,
+starts `NetworkTest.cmd -Seconds N -NonInteractive` (no elevation, so no
+result hand-off file is needed), shows the line in
+`runs\network-test-progress.txt` while it runs, and uploads the new
+`PCDoctor-nettest-*.zip` like the memory test's zip.
+
 ## The live monitor and the CPU load test
 
 `Watch-PCDoctor.ps1` (from 1.0.9) shows this PC's temperatures, loads,

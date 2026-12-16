@@ -65,6 +65,9 @@ COLLECTOR_FILES = (
     "DiskTest.cmd",  # the disk speed and health test (Test-PCDoctorDisk.ps1)
     "Test-PCDoctorDisk.ps1",
     "PCDoctorDiskTest.psm1",
+    "NetworkTest.cmd",  # the network test (Test-PCDoctorNetwork.ps1), no admin needed
+    "Test-PCDoctorNetwork.ps1",
+    "PCDoctorNetworkTest.psm1",
     "README.md",
     "PresentMon-LICENSE.txt",  # Intel's licence: it must travel with their program
     "temperature-tools.json",  # the pins: the collector checks the files against them
