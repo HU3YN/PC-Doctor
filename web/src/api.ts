@@ -220,6 +220,9 @@ export interface BatteryReport {
     other?: number | null;
     first_day?: string | null;
     last_day?: string | null;
+  } | null;
+}
+
 /** One timed test of the PC Doctor disk test. */
 export interface DiskTestResult {
   block_bytes?: number | null;

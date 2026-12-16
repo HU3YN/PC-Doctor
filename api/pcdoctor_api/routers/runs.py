@@ -216,6 +216,9 @@ def _battery_facts(report: dict[str, Any]) -> dict[str, Any]:
         body[key] = _subset(part, _BATTERY_ESTIMATE_KEYS) if isinstance(part, dict) else None
     usage = report.get("recent_usage")
     body["recent_usage"] = _subset(usage, _BATTERY_USAGE_KEYS) if isinstance(usage, dict) else None
+    return body
+
+
 _DISK_TEST_KEYS = (
     "drive_letter",
     "file_bytes",
