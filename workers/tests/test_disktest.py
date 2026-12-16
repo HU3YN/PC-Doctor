@@ -149,7 +149,7 @@ def test_sata_ssd_and_hard_disk_floors():
         "HDD",
         "SATA",
         results={
-            "seq_read": result(35),
+            "seq_read": result(20),
             "seq_write": result(140),
             "rand_read_qd1": result(0.5, 120, 8.2, 25),
         },
@@ -158,6 +158,25 @@ def test_sata_ssd_and_hard_disk_floors():
     assert found.severity is Severity.WARNING
     assert "hard disk" in found.title
     assert "failing" in " ".join(found.next_checks)
+
+
+def test_an_old_laptop_hard_disk_near_its_inner_edge_is_not_called_slow():
+    # A nearly full 2.5" 5,400 rpm laptop disk puts the test file near the
+    # inner edge of the platter, where an old 320-500 GB model reads 40-50 MB/s
+    # (its outer edge does 80-100). With every write sent straight to the
+    # platter, writes there run at about 20-30 MB/s. That is a working disk.
+    run = disk_run(
+        "HDD",
+        "SATA",
+        disk_name="WDC WD5000LPVX-22V0TT0",
+        results={
+            "seq_read": result(42),
+            "seq_write": result(21),
+            "rand_read_qd1": result(0.3, 70, 13.5, 60),
+        },
+    )
+    (found,) = disktest.slow_disk(run, T)
+    assert found.severity is Severity.INFO, found.summary
 
 
 def test_usb_and_unknown_drives_are_not_judged():

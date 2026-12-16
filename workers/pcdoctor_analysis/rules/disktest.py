@@ -48,9 +48,12 @@ FLOORS: dict[str, Floor] = {
     # on a SATA 2 port or in IDE mode does. A 4 KiB read takes 0.1-0.3 ms.
     "sata_ssd": Floor("SATA SSD", "about 450 to 550 MB/s", 250, 80, 2.0, 50),
     # Hard disks read 100-250 MB/s at the outer edge of the platter, about
-    # half that at the inner edge; 60 is an old 5,400 rpm laptop disk near
-    # its inner edge. A random read takes 5-20 ms (seek plus a turn).
-    "hdd": Floor("hard disk", "about 100 to 250 MB/s", 60, 25, 40, 500),
+    # half that at the inner edge, where a nearly full drive puts the test
+    # file. An old 5,400 rpm laptop disk reads 80-100 MB/s at the outer edge
+    # and 40-50 at the inner edge, and with every write sent straight to the
+    # platter writes there at 20-30. A random read takes 5-20 ms (seek plus
+    # a turn).
+    "hdd": Floor("hard disk", "about 50 to 250 MB/s", 30, 12, 40, 500),
 }
 
 # Windows error codes that mean the drive (or its cable, port or USB adapter)
