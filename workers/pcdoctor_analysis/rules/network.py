@@ -287,7 +287,15 @@ def packet_loss(run: RunData, t: Thresholds) -> list[Finding] | None:
     # other answers is that host's own limit, not the line.
     internet_loss = min((x["loss_pct"] or 0.0 for x in internet), default=None)
     router_loss = router["loss_pct"] if router else None
-    if router_loss is not None and router_loss >= LOSS_WARN_PCT:
+    # A little loss to the router cannot explain far more loss beyond it (the
+    # internet down while the router answers): then the line is the bigger
+    # problem and is reported instead.
+    mostly_beyond = (
+        router_loss is not None
+        and internet_loss is not None
+        and internet_loss - router_loss >= LOSS_CRITICAL_PCT
+    )
+    if router_loss is not None and router_loss >= LOSS_WARN_PCT and not mostly_beyond:
         severity = Severity.CRITICAL if router_loss >= LOSS_CRITICAL_PCT else Severity.WARNING
         burst = router.get("longest_loss_burst") if router else None
         where = "Wi-Fi" if _is_wifi(test) else "local network"
@@ -325,16 +333,27 @@ def packet_loss(run: RunData, t: Thresholds) -> list[Finding] | None:
                 f"Pings to the router came back ({router['lost']} of {router['sent']} lost), "
                 f"but at least {internet_loss}% of pings to the internet were lost ("
                 + "; ".join(_summary_line(x) for x in internet)
-                + "). The PC and the Wi-Fi or cable are fine; the loss is beyond the "
-                "router: the modem, the line to the house or the ISP."
+                + (
+                    "). Most of the loss is beyond the router: the modem, the line to the "
+                    "house or the ISP. The router's own smaller loss (Wi-Fi or cable) is "
+                    "worth a look after that."
+                    if router_loss is not None and router_loss >= LOSS_WARN_PCT
+                    else "). The PC and the Wi-Fi or cable are fine; the loss is beyond the "
+                    "router: the modem, the line to the house or the ISP."
+                )
             )
             steps = _isp_steps(test)
         else:
             summary = (
                 f"At least {internet_loss}% of pings to the internet were lost ("
                 + "; ".join(_summary_line(x) for x in internet)
-                + "). No router was found to test on its own, so the loss could be inside "
-                "the house or beyond it."
+                + "). "
+                + (
+                    "The router does not answer pings (some are set that way)"
+                    if router_silent
+                    else "No router was found to test on its own"
+                )
+                + ", so the loss could be inside the house or beyond it."
             )
             steps = [CABLE_STEP, *_isp_steps(test)]
         return [
@@ -396,10 +415,12 @@ def high_latency(run: RunData, t: Thresholds) -> list[Finding] | None:
     test = read_network_test(run)
     if test is None:
         return None
-    targets = [x for x in _targets(test) if x["received"] >= MIN_RECEIVED]
+    all_targets = _targets(test)
+    targets = [x for x in all_targets if x["received"] >= MIN_RECEIVED]
     if not targets:
         return None
     router = _router(targets)
+    router_tested = _router(all_targets) is not None
     internet = _internet(targets)
     evidence: dict[str, Any] = {"targets": _numbers(targets)}
     router_problems: list[str] = []
@@ -473,8 +494,12 @@ def high_latency(run: RunData, t: Thresholds) -> list[Finding] | None:
                     "the line or the ISP. Regular spikes while someone uploads are often "
                     '"bufferbloat" in the modem or router.'
                     if clean_router
-                    else "No router was found to test on its own, so the delay could be "
-                    "inside the house or beyond it."
+                    else (
+                        "The router answered too few pings to test it on its own"
+                        if router_tested
+                        else "No router was found to test on its own"
+                    )
+                    + ", so the delay could be inside the house or beyond it."
                 )
             ),
             next_checks=[

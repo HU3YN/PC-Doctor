@@ -335,3 +335,45 @@ def test_a_router_that_never_answers_pings_is_not_blamed():
     assert found.severity is Severity.INFO
     assert found.evidence["router_answers_pings"] is False
     assert "router" not in found.evidence["targets"]
+
+
+def test_the_internet_down_with_a_little_router_loss_is_the_line():
+    # 3% lost to the router cannot explain every ping to the internet lost:
+    # this was reported as a Wi-Fi warning that said not to blame the ISP.
+    run = net_run(
+        router=target("router", "gateway", lost=4),
+        internet=[target("1.1.1.1", "internet", lost=120), target("8.8.8.8", "internet", lost=120)],
+    )
+    (found,) = network.packet_loss(run, T)
+    assert found.severity is Severity.CRITICAL
+    assert found.title == "100.0% of pings to the internet were lost"
+    assert "beyond the router" in found.summary and "smaller loss" in found.summary
+    assert found.evidence["where"] == "internet"
+    # Loss of the same order on both sides is still the local link first.
+    run = net_run(
+        router=target("router", "gateway", lost=6),
+        internet=[target("1.1.1.1", "internet", lost=9), target("8.8.8.8", "internet", lost=9)],
+    )
+    (found,) = network.packet_loss(run, T)
+    assert found.title == "5.0% of pings to the router were lost"
+
+
+def test_a_router_that_ignores_pings_is_not_called_missing():
+    silent = target("router", "gateway", lost=120)
+    run = net_run(
+        router=silent,
+        internet=[target("1.1.1.1", "internet", lost=12), target("8.8.8.8", "internet", lost=12)],
+    )
+    (found,) = network.packet_loss(run, T)
+    assert "No router was found" not in found.summary
+    assert "does not answer pings" in found.summary
+    run = net_run(
+        router=silent,
+        internet=[
+            target("1.1.1.1", "internet", median_ms=150.0),
+            target("8.8.8.8", "internet", median_ms=150.0),
+        ],
+    )
+    (found,) = network.high_latency(run, T)
+    assert "No router was found" not in found.summary
+    assert "too few pings" in found.summary
