@@ -136,7 +136,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.middleware("http")(security_headers)
     # Added last, so it runs first: a body over the limit is refused before
     # anything reads it.
-    app.add_middleware(BodyLimit)
+    # The largest upload a route takes (a run, or a 25 MB photo), and 1 MB for
+    # the rest of the form.
+    largest = max(settings.max_upload_mb, intake.MAX_PHOTO_MB, inbox.MAX_PHOTO_MB) + 1
+    app.add_middleware(BodyLimit, upload_limit=largest * 1024 * 1024)
     app.include_router(metrics.router)
     app.include_router(reference.router)
     app.include_router(runs.router)

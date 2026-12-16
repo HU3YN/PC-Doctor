@@ -22,24 +22,35 @@ BODY_LIMIT_BYTES = 4 * 1024 * 1024  # a work-log import of thousands of entries 
 class BodyLimit:
     """Pure ASGI middleware: refuse a body over the limit with 413."""
 
-    def __init__(self, app: Any, limit: int = BODY_LIMIT_BYTES) -> None:
+    def __init__(
+        self, app: Any, limit: int = BODY_LIMIT_BYTES, upload_limit: int | None = None
+    ) -> None:
         self.app = app
         self.limit = limit
+        # The upload routes check a file's size only once the form parser has
+        # spooled all of it to disk. Without nginx in front (the portable
+        # launcher) a body of any size was read and stored first, so the
+        # upload routes get this larger, outer limit (2026-12-16).
+        self.upload_limit = upload_limit
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] != "http" or (
-            scope["method"] == "POST" and UPLOAD_ROUTES.match(scope["path"])
-        ):
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit = self.limit
+        if scope["method"] == "POST" and UPLOAD_ROUTES.match(scope["path"]):
+            if self.upload_limit is None:
+                await self.app(scope, receive, send)
+                return
+            limit = self.upload_limit
         for name, value in scope.get("headers", []):
             if name == b"content-length":
                 try:
                     declared = int(value)
                 except ValueError:
                     declared = 0
-                if declared > self.limit:
-                    await self._refuse(send)
+                if declared > limit:
+                    await self._refuse(send, limit)
                     return
         seen = 0
         over = False
@@ -52,7 +63,7 @@ class BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
-                if seen > self.limit:
+                if seen > limit:
                     # Stop here: the app sees a cut-off body and answers,
                     # and that answer is replaced with 413 below. (FastAPI
                     # turns an error raised while reading into a 400.)
@@ -65,15 +76,15 @@ class BodyLimit:
             if over:
                 if not refused:
                     refused = True
-                    await self._refuse(send)
+                    await self._refuse(send, limit)
                 return
             await send(message)
 
         await self.app(scope, counted_receive, watched_send)
 
-    async def _refuse(self, send: Any) -> None:
+    async def _refuse(self, send: Any, limit: int) -> None:
         body = json.dumps(
-            {"detail": f"The request is too large (over {self.limit // (1024 * 1024)} MB)."}
+            {"detail": f"The request is too large (over {limit // (1024 * 1024)} MB)."}
         ).encode()
         await send(
             {
