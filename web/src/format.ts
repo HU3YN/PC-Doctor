@@ -21,14 +21,23 @@ export function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
+// Made once per precision: toLocaleString with options builds a new
+// formatter on every call, which adds up on pages that redraw every second.
+const NUMBER_FORMATS = new Map<number, Intl.NumberFormat>();
+function numberFormat(digits: number): Intl.NumberFormat {
+  let format = NUMBER_FORMATS.get(digits);
+  if (!format) {
+    format = new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    NUMBER_FORMATS.set(digits, format);
+  }
+  return format;
+}
+
 /** 1 decimal under 100, none above: 59.9, 142. */
 export function formatNumber(value: number | null | undefined, unit = ""): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "-";
   const digits = Math.abs(value) < 100 && !Number.isInteger(value) ? 1 : 0;
-  const text = value.toLocaleString(undefined, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  const text = numberFormat(digits).format(value);
   return unit ? `${text} ${unit}` : text;
 }
 

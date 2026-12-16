@@ -191,6 +191,32 @@ export function thin(rows: Row[], points: number): Row[] {
   return out;
 }
 
+/** Where a tile's meter ends. A percentage always ends at 100 (its limit
+ *  shows as the mark inside); otherwise a little past the critical limit,
+ *  the warning limit or the highest reading so far. */
+export function meterScale(spec: TileSpec, warn: number | undefined, crit: number | undefined, max: number, value: number | null): number {
+  const end = spec.scale ?? (crit ? crit * 1.05 : warn ? warn * 1.1 : max * 1.15);
+  return Math.max(end, value ?? 0) || 1;
+}
+
+/** At most `points` frames for the frame-time chart. Each kept point is the
+ *  slowest frame of its run of neighbours, so a stutter stays visible as a
+ *  peak instead of being averaged away; drawing every one of 6000 frames
+ *  each second made the page stall. */
+export function thinFrames(frames: { t: number; ms: number }[], points = 600): { t: number; ms: number }[] {
+  if (frames.length <= points) return frames;
+  const size = Math.ceil(frames.length / points);
+  const out: { t: number; ms: number }[] = [];
+  for (let i = 0; i < frames.length; i += size) {
+    let worst = frames[i]!;
+    for (let j = i + 1; j < Math.min(frames.length, i + size); j += 1) {
+      if (frames[j]!.ms > worst.ms) worst = frames[j]!;
+    }
+    out.push(worst);
+  }
+  return out;
+}
+
 /** Times on the charts count from the start of what the page holds. */
 export function fromZero(rows: Row[], zero: number): Record<string, number | null>[] {
   return rows.map((row) => ({ ...row, t: row.t - zero }));
@@ -234,8 +260,15 @@ export function sensorNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "-";
   const size = Math.abs(value);
   const digits = size >= 100 ? 0 : size >= 10 ? 1 : 3;
-  return value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+  return SENSOR_FORMATS[digits]!.format(value);
 }
+
+// One formatter per precision, made once: toLocaleString with options builds
+// a new one on every call, which for 600 sensors x 4 figures every second
+// was the biggest single cost of the page.
+const SENSOR_FORMATS: Record<number, Intl.NumberFormat> = Object.fromEntries(
+  [0, 1, 3].map((digits) => [digits, new Intl.NumberFormat("en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 })]),
+);
 
 /** A plain-text snapshot of the table, for a ticket or a report. Columns are
  *  padded with spaces so it lines up in a fixed-width font. */

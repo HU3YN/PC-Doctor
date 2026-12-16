@@ -3,10 +3,10 @@
 // a second. Tiles for the readings a technician watches, history charts, a
 // graphics load test, and every sensor the PC reads.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { api, type LiveBenchmark, type LiveView } from "../api";
+import { ApiError, api, type LiveBenchmark, type LiveTree, type LiveView } from "../api";
 import { ErrorNotice, Icon, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { SENSOR_CHARTS, TimeChart, temperatureLimits } from "../components/Charts";
 import { GpuLoadTest } from "../components/GpuLoadTest";
@@ -21,8 +21,10 @@ import {
   extremes,
   lastSeconds,
   limitWords,
+  meterScale,
   mergeHistory,
   thin,
+  thinFrames,
   tileState,
   withFallback,
   type History,
@@ -172,7 +174,35 @@ function HowToStart() {
 
 // The page's history per session, kept while the dashboard is open, so it
 // grows past the server's 10-minute buffer and survives leaving the page.
+// Only the sessions looked at most recently are kept: each can hold hours
+// of readings, and a technician may open dozens of sessions in a day.
 const histories = new Map<string, History>();
+export const HISTORIES_KEPT = 3;
+
+export function keepHistory(id: string, history: History, kept: Map<string, History> = histories): void {
+  kept.delete(id);
+  kept.set(id, history);
+  for (const old of kept.keys()) {
+    if (kept.size <= HISTORIES_KEPT) break;
+    kept.delete(old);
+  }
+}
+
+/** The same tree as before: same time and the same sensors with the same figures. */
+export function sameTree(a: LiveTree, b: LiveTree): boolean {
+  if (a.t !== b.t || a.hardware.length !== b.hardware.length) return false;
+  return a.hardware.every((part, i) => {
+    const other = b.hardware[i]!;
+    return (
+      part.name === other.name &&
+      part.sensors.length === other.sensors.length &&
+      part.sensors.every((sensor, j) => {
+        const next = other.sensors[j]!;
+        return sensor.value === next.value && sensor.min === next.min && sensor.max === next.max && sensor.avg === next.avg && sensor.name === next.name;
+      })
+    );
+  });
+}
 
 function since(history: History): string {
   const rows = history.rows;
@@ -197,7 +227,7 @@ function Tile({ spec, rows, limits, waiting }: { spec: TileSpec; rows: Row[]; li
       </div>
     );
   }
-  const scale = Math.max(crit ? crit * 1.05 : warn ? warn * 1.1 : spec.scale ?? range.max * 1.15, value ?? 0) || 1;
+  const scale = meterScale(spec, warn, crit, range.max, value);
   const pct = (n: number) => `${Math.min(100, Math.max(0, (n / scale) * 100))}%`;
   return (
     <div className={`readout monitor-tile ${state ?? "dash"}`}>
@@ -221,7 +251,18 @@ function Tile({ spec, rows, limits, waiting }: { spec: TileSpec; rows: Row[]; li
   );
 }
 
-function Tiles({ rows, limits, waiting, only }: { rows: Row[]; limits: Record<string, number>; waiting: boolean; only?: string[] }) {
+// Redrawn only when the history or the limits change, not on every poll.
+const Tiles = memo(function Tiles({
+  rows,
+  limits,
+  waiting,
+  only,
+}: {
+  rows: Row[];
+  limits: Record<string, number>;
+  waiting: boolean;
+  only?: string[];
+}) {
   const specs = TILES.filter((spec) => (only ? only.includes(spec.key) : true)).filter(
     // The combined power tile only when both parts are read.
     (spec) => spec.key !== COMBINED_POWER || extremes(rows, COMBINED_POWER) !== null,
@@ -233,7 +274,7 @@ function Tiles({ rows, limits, waiting, only }: { rows: Row[]; limits: Record<st
       ))}
     </div>
   );
-}
+});
 
 function HistoryCharts({
   view,
@@ -248,7 +289,10 @@ function HistoryCharts({
 }) {
   const [range, setRange] = useState<"recent" | "all">("recent");
   const name = useId();
-  const picked = range === "recent" ? lastSeconds(history.rows, 300) : thin(history.rows, 600);
+  const picked = useMemo(
+    () => (range === "recent" ? lastSeconds(history.rows, 300) : thin(history.rows, 600)),
+    [history.rows, range],
+  );
   const zero = picked[0]?.t ?? 0;
   const rows = picked.map((row) => ({ ...row, t: row.t - zero }));
   const present = new Set(picked.flatMap((row) => Object.keys(row)));
@@ -258,7 +302,7 @@ function HistoryCharts({
     .map((item): [number, number] => [item.t_start! + history.offset - zero, item.t_end! + history.offset - zero])
     .filter(([, to]) => to > 0);
   const frameStart = view.frames[0]?.t ?? 0;
-  const frameRows = view.frames.map((frame) => ({ t: frame.t - frameStart, ms: frame.ms }));
+  const frameRows = thinFrames(view.frames).map((frame) => ({ t: frame.t - frameStart, ms: frame.ms }));
   return (
     <section className="section stack-12" aria-labelledby={`${name}-charts`}>
       <div className="section-title">
@@ -361,6 +405,16 @@ function SessionResults({ benchmarks }: { benchmarks: LiveBenchmark[] }) {
   );
 }
 
+/** How often the page asks for new readings: every second, every 5 seconds
+ *  while the server cannot be reached or fails (it may be restarting, or
+ *  the network dropped for a moment), and not at all once the session has
+ *  ended, is gone (404) or the sign-in no longer works (401, 403). */
+export function livePollEvery(ended: boolean, error: unknown): number | false {
+  if (ended) return false;
+  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false;
+  return error ? 5000 : 1000;
+}
+
 const UNDER_LOAD = ["gpu_temp_c", "gpu_hotspot_c", "gpu_clock_mhz", "gpu_fan_rpm", "gpu_power_w", "gpu_load_pct"];
 
 export function LivePage() {
@@ -371,12 +425,21 @@ export function LivePage() {
     queryFn: async () => {
       const view = await api.live(id);
       const history = mergeHistory(histories.get(id) ?? EMPTY_HISTORY, view.sensors);
-      histories.set(id, history);
+      keepHistory(id, history);
+      // The PC sends its tree every 2 seconds and the page asks every
+      // second: the same tree again keeps its object, so the 600-row
+      // table is not redrawn for nothing.
+      const before = client.getQueryData<{ view: LiveView }>(["live", id])?.view.tree;
+      if (before && view.tree && sameTree(before, view.tree)) view.tree = before;
       return { view, history };
     },
-    refetchInterval: (query) => (query.state.data?.view.ended || query.state.error ? false : 1000),
+    refetchInterval: (query) => livePollEvery(query.state.data?.view.ended ?? false, query.state.error),
+    // Each poll is retried by the next one; a retry with a backoff here
+    // would only delay noticing that the server is back.
+    retry: false,
   });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  const limits = useMemo(() => withFallback(meta.data?.limits), [meta.data?.limits]);
   const close = useMutation({
     mutationFn: () => api.closeLive(id),
     onSuccess: () => client.invalidateQueries({ queryKey: ["live"] }),
@@ -386,9 +449,10 @@ export function LivePage() {
     onSuccess: () => client.invalidateQueries({ queryKey: ["live", id] }),
   });
   if (live.isLoading) return <Loading what="Loading the session" />;
-  if (live.error || !live.data) return <ErrorNotice error={live.error} />;
+  // A failed poll after the page has data keeps everything on screen (a
+  // graphics load test in progress too) and says so; polling goes on.
+  if (!live.data) return <ErrorNotice error={live.error} />;
   const { view, history } = live.data;
-  const limits = withFallback(meta.data?.limits);
   const benchmarks = view.benchmarks ?? [];
   const waiting = view.sensor_rows_total === 0 && !view.tree;
   const length = since(history);
@@ -417,6 +481,17 @@ export function LivePage() {
         </button>
       </div>
       <ErrorNotice error={close.error} />
+      {live.error && (
+        <div className="notice warn" role="status">
+          <Icon name="warning" />
+          <p>
+            The newest readings did not arrive: {live.error instanceof Error ? live.error.message : String(live.error)}{" "}
+            {livePollEvery(false, live.error) === false
+              ? "The page has stopped asking."
+              : "The page keeps trying; what is shown is from the last good reading."}
+          </p>
+        </div>
+      )}
       {waiting && view.frames_total === 0 && (
         <div className="notice">
           <Icon name="open" />

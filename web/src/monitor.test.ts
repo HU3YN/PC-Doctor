@@ -12,8 +12,10 @@ import {
   lastSeconds,
   limitWords,
   mergeHistory,
+  meterScale,
   sensorNumber,
   thin,
+  thinFrames,
   tileState,
   treeText,
   withFallback,
@@ -176,5 +178,36 @@ describe("all sensors", () => {
     expect(row).toContain("71.3 °C");
     expect(header.indexOf("Current") + "Current".length).toBe(row.indexOf("71.3 °C") + "71.3 °C".length);
     expect(lines.find((line) => line.includes("CPU Fan"))).toMatch(/1,250 RPM\s+-\s+-\s+-$/);
+  });
+});
+
+describe("meter scale", () => {
+  const spec = (key: string) => TILES.find((tile) => tile.key === key)!;
+
+  it("ends a percentage at 100 even when it has a warning limit", () => {
+    // RAM warns at 95%: the meter used to end at 104.5, so a full 100% showed as 96% across.
+    expect(meterScale(spec("ram_used_pct"), 95, undefined, 80, 100)).toBe(100);
+    expect(meterScale(spec("gpu_vram_used_pct"), 97, undefined, 50, 50)).toBe(100);
+  });
+
+  it("ends past the critical or warning limit, or the highest reading, otherwise", () => {
+    expect(meterScale(spec("cpu_temp_c"), 90, 100, 70, 70)).toBeCloseTo(105);
+    expect(meterScale(spec("cpu_power_w"), undefined, undefined, 200, 150)).toBeCloseTo(230);
+    expect(meterScale(spec("cpu_power_w"), undefined, undefined, 0, 0)).toBe(1);
+  });
+});
+
+describe("frame chart thinning", () => {
+  it("keeps every frame when there are few", () => {
+    const frames = [{ t: 0, ms: 16 }, { t: 0.016, ms: 17 }];
+    expect(thinFrames(frames, 600)).toBe(frames);
+  });
+
+  it("keeps the slowest frame of each run, so a stutter still shows", () => {
+    const frames = Array.from({ length: 6000 }, (_, i) => ({ t: i / 100, ms: i === 4321 ? 250 : 10 }));
+    const out = thinFrames(frames, 600);
+    expect(out.length).toBeLessThanOrEqual(600);
+    expect(Math.max(...out.map((frame) => frame.ms))).toBe(250);
+    expect(out.find((frame) => frame.ms === 250)!.t).toBeCloseTo(43.21);
   });
 });

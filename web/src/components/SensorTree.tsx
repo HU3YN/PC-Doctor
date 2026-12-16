@@ -2,7 +2,7 @@
 // chip, with the lowest, highest and average this session (worked out by
 // the server). A filter box, a type filter, collapsible groups and a
 // plain-text copy for a ticket or report.
-import { useId, useMemo, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 
 import type { LiveTree } from "../api";
 import { TREE_GROUPS, filterTree, sensorNumber, treeText } from "../monitor";
@@ -21,7 +21,9 @@ const KIND_WORD: Record<string, string> = {
   Other: "Other",
 };
 
-export function SensorTree({ tree }: { tree: LiveTree }) {
+// Redrawn only when a new tree arrives (the page keeps the same object for
+// the same tree), not on every poll.
+export const SensorTree = memo(function SensorTree({ tree }: { tree: LiveTree }) {
   const [text, setText] = useState("");
   const [group, setGroup] = useState("all");
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
@@ -165,4 +167,4 @@ export function SensorTree({ tree }: { tree: LiveTree }) {
       )}
     </section>
   );
-}
+});

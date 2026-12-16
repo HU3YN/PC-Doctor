@@ -3,7 +3,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LivePage } from "./LivePage";
+import { ApiError, type LiveTree } from "../api";
+import { EMPTY_HISTORY, type History } from "../monitor";
+import { HISTORIES_KEPT, LivePage, keepHistory, livePollEvery, sameTree } from "./LivePage";
 
 const VIEW = {
   id: "s1",
@@ -98,5 +100,70 @@ describe("LivePage", () => {
     await screen.findByText("Bench 2");
     // jsdom has no WebGL2: the page says so plainly.
     expect(screen.getByText(/WebGL2 is not available here/)).toBeInTheDocument();
+  });
+
+  it("keeps the page and keeps asking when a poll fails", async () => {
+    let fail = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/meta")) return new Response(JSON.stringify({ limits: {} }), { status: 200 });
+        if (fail) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify(VIEW), { status: 200 });
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/live/s1"]}>
+          <Routes>
+            <Route path="/live/:id" element={<LivePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Bench 2");
+    fail = true;
+    // The next poll fails: the readings and the rest of the page stay (a
+    // load test in progress would have been thrown away before).
+    expect(await screen.findByText(/The newest readings did not arrive/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText("Bench 2")).toBeInTheDocument();
+    expect(tile("CPU temperature")).toHaveClass("warning");
+    expect(screen.getByText(/The page keeps trying/)).toBeInTheDocument();
+  });
+});
+
+describe("live polling", () => {
+  it("polls every second, slower while failing, and stops only for good reasons", () => {
+    expect(livePollEvery(false, null)).toBe(1000);
+    expect(livePollEvery(false, new TypeError("Failed to fetch"))).toBe(5000);
+    expect(livePollEvery(false, new ApiError("The server failed", 502))).toBe(5000);
+    expect(livePollEvery(false, new ApiError("Not found", 404))).toBe(false);
+    expect(livePollEvery(false, new ApiError("Signed out", 401))).toBe(false);
+    expect(livePollEvery(true, null)).toBe(false);
+  });
+});
+
+describe("kept histories", () => {
+  it("keeps only the sessions looked at most recently", () => {
+    const kept = new Map<string, History>();
+    for (let i = 0; i < 10; i += 1) keepHistory(`s${i}`, EMPTY_HISTORY, kept);
+    expect(kept.size).toBe(HISTORIES_KEPT);
+    keepHistory("s7", EMPTY_HISTORY, kept); // looked at again: kept
+    keepHistory("s10", EMPTY_HISTORY, kept);
+    expect([...kept.keys()]).toEqual(["s9", "s7", "s10"]);
+  });
+});
+
+describe("same tree", () => {
+  const tree = (value: number): LiveTree => ({
+    t: 4,
+    hardware: [{ name: "CPU", kind: "Cpu", sensors: [{ name: "Package", type: "Temperature", value, unit: "°C", min: 40, max: 80, avg: 60 }] }],
+  });
+
+  it("tells a repeated tree from a new one", () => {
+    expect(sameTree(tree(70), tree(70))).toBe(true);
+    expect(sameTree(tree(70), tree(71))).toBe(false);
+    expect(sameTree(tree(70), { ...tree(70), t: 6 })).toBe(false);
   });
 });
