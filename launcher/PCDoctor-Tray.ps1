@@ -187,6 +187,10 @@ function Start-Server {
     $info.CreateNoWindow = $true
     $script:server = [System.Diagnostics.Process]::Start($info)
     Set-Content -LiteralPath $pidFile -Value $script:server.Id -Encoding ASCII
+    # Live sessions live in the server's memory: a monitor that was sending
+    # to the server before this start now sends to a session that is gone
+    # (it stops sending at the first 404), and its live page no longer opens.
+    if ($script:monitorRun) { $script:monitorRun.orphaned = $true }
     $script:startedAt = Get-Date
     $script:state = 'starting'
 }
@@ -353,12 +357,27 @@ function Switch-Lan {
             'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
         if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
     }
+    if (-not (Confirm-ServerRestart)) { return }
     $script:settings.lan = -not $script:settings.lan
     Save-Settings
     Stop-Server
     Start-Server
     Set-Tip 'PC Doctor - restarting'
     Update-Menu
+}
+
+function Confirm-ServerRestart {
+    # The LAN switch restarts the server. A running monitor's live session
+    # is in the server's memory and ends with it; an upload in progress
+    # fails. Say so first.
+    $what = @()
+    if ($script:monitorRun -and -not $script:monitorRun.orphaned) { $what += 'The monitor keeps running, but its live page ends: stop it (Q in its window) and start it again afterwards. A load test it runs is still sent.' }
+    if ($script:checkRun -and $script:checkRun.upload) { $what += 'The result being sent now does not arrive: its zip opens afterwards, to drop on the Runs page.' }
+    if (-not $what) { return $true }
+    $answer = [System.Windows.Forms.MessageBox]::Show(
+        "PC Doctor restarts its server for this.`n`n$($what -join "`n`n")`n`nGo on?",
+        'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
+    return ($answer -eq [System.Windows.Forms.DialogResult]::Yes)
 }
 
 function Switch-Startup {
@@ -384,10 +403,22 @@ function Show-Window {
     if (-not $script:window) { return }
     $script:window.Show()
     $script:window.WindowState = [System.Windows.Forms.FormWindowState]::Normal
+    Set-WindowFit
     # Bring it in front even when another program has the focus.
     $script:window.TopMost = $true
     $script:window.Activate()
     $script:window.TopMost = $false
+}
+
+function Confirm-Quit {
+    # Quitting stops the server: a check or test still running cannot send
+    # its result, and a running monitor's live page ends.
+    if (-not $script:checkRun -and -not $script:monitorRun) { return $true }
+    $answer = [System.Windows.Forms.MessageBox]::Show(
+        "A check, test or the monitor is still running.`n`nQuit anyway? Its result is not sent to PC Doctor (the zip stays in app\collector\runs, to drop on the Runs page later), and the monitor's live page ends. The monitor keeps running until you press Q in its window.",
+        'Quit PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning,
+        [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+    return ($answer -eq [System.Windows.Forms.DialogResult]::Yes)
 }
 
 function Exit-Tray {
@@ -410,11 +441,19 @@ $collectorDir = Join-Path $bundle 'app\collector'
 $collectorRuns = Join-Path $collectorDir 'runs'
 $script:checkRun = $null
 
+function Test-CheckBusy {
+    # One check, test or upload at a time ($script:checkRun). Asked again
+    # after every question: the timer keeps ticking while a question is
+    # open, and the monitor's load test result can take $script:checkRun
+    # meanwhile (a new run would have replaced it, and its result was never
+    # sent).
+    if (-not $script:checkRun) { return $false }
+    [System.Windows.Forms.MessageBox]::Show('A check or test is already running, or its result is being sent. Its window shows how far it is.', 'PC Doctor') | Out-Null
+    return $true
+}
+
 function Start-Check([string]$Mode) {
-    if ($script:checkRun) {
-        [System.Windows.Forms.MessageBox]::Show('A check is already running. Its window shows how far it is.', 'PC Doctor') | Out-Null
-        return
-    }
+    if (Test-CheckBusy) { return }
     $arguments = '-Mode Quick -NonInteractive'
     $limit = 15
     if ($Mode -eq 'Capture') {
@@ -438,10 +477,11 @@ function Start-Check([string]$Mode) {
             'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
         return
     }
+    if (Test-CheckBusy) { return }
     $before = @()
     if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
     Start-Process -FilePath (Join-Path $collectorDir 'PCDoctor.cmd') -ArgumentList $arguments -WorkingDirectory $collectorDir
-    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null }
+    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'check' }
     Write-LauncherLog "check started: $arguments"
     Update-Menu
 }
@@ -449,6 +489,8 @@ function Start-Check([string]$Mode) {
 function Watch-Check {
     $job = $script:checkRun
     if (-not $job) { return }
+    $what = 'The check'
+    if ($job.kind -eq 'memory') { $what = 'The memory test' } elseif ($job.kind -eq 'stress') { $what = 'The load test' }
     if ($job.kind -eq 'memory' -and -not $job.upload -and $script:ui) { $script:ui.checkNote.Text = Get-MemoryTestNote }
     if ($job.upload) {
         if (-not $job.upload.task.IsCompleted) { return }
@@ -467,23 +509,40 @@ function Watch-Check {
         } else {
             $why = if ($task.Status -eq 'RanToCompletion') { "the server answered $([int]$task.Result.StatusCode)" } else { "$($task.Exception.InnerException.Message)" }
             Write-LauncherLog "check upload failed: $why"
-            $script:lastCheck = 'The check ran, but sending it to PC Doctor failed. Drop its zip on the Runs page instead.'
+            $script:lastCheck = "$what ran, but sending it to PC Doctor failed. Drop its zip on the Runs page instead."
             Start-Process explorer.exe -ArgumentList "/select,`"$($job.zip)`""
         }
         Update-Menu
         return
     }
-    if (((Get-Date) - $job.started).TotalMinutes -gt $job.limit) {
-        Write-LauncherLog 'check gave up: no result zip appeared'
+    $gaveUp = ((Get-Date) - $job.started).TotalMinutes -gt $job.limit
+    if (-not $gaveUp -and $job.kind -eq 'memory' -and -not $job.zip) {
+        # The memory test rewrites its progress file every 2 seconds and
+        # deletes it just before it writes its zip. Its window closed (or
+        # never got past the start) leaves no zip: without this the buttons
+        # stayed off for the whole limit, 3 or 10 hours. Signs of life: the
+        # file written since the start. None for 15 minutes from the start
+        # (the Windows question, reading the specs, preparing), or for 5
+        # minutes after the last one, and it is over.
+        $progress = Get-Item -LiteralPath $memoryProgressFile -Force -ErrorAction SilentlyContinue
+        if ($progress -and $progress.LastWriteTime -gt $job.lastSign) { $job.lastSign = $progress.LastWriteTime; $job.seen = $true }
+        $quiet = ((Get-Date) - $job.lastSign).TotalMinutes
+        $gaveUp = ($job.seen -and $quiet -gt 5) -or (-not $job.seen -and $quiet -gt 15)
+    }
+    if ($gaveUp) {
+        Write-LauncherLog "check gave up ($($job.kind)): no result zip appeared"
         $script:checkRun = $null
-        $script:lastCheck = 'The check did not finish (no result appeared). Its window may say why.'
+        $script:lastCheck = "$what did not finish (no result appeared). Its window may say why."
         Update-Menu
         return
     }
     if (-not $job.zip) {
         if (-not (Test-Path -LiteralPath $collectorRuns)) { return }
+        # Each kind takes only its own zips: a memory test that finished
+        # after it was given up must not become the next check's result.
         $new = Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' |
             Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $job.started.AddSeconds(-5) -and $_.Name -notlike 'PCDoctor-stress-*' } |
+            Where-Object { ($job.kind -eq 'memory') -eq ($_.Name -like 'PCDoctor-memtest-*') } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if ($new) { $job.zip = $new.FullName }
         return
@@ -580,10 +639,7 @@ function Start-WindowsMemoryDiagnostic {
 }
 
 function Start-MemoryTest {
-    if ($script:checkRun) {
-        [System.Windows.Forms.MessageBox]::Show('A check is already running. Its window shows how far it is.', 'PC Doctor') | Out-Null
-        return
-    }
+    if (Test-CheckBusy) { return }
     $choice = Show-MemoryTestChoice
     if (-not $choice) { return }
     if ($choice -eq 'Boot') { Start-WindowsMemoryDiagnostic; return }
@@ -600,6 +656,7 @@ function Start-MemoryTest {
             'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
         return
     }
+    if (Test-CheckBusy) { return }
     $before = @()
     if (Test-Path -LiteralPath $collectorRuns) { $before = @(Get-ChildItem -LiteralPath $collectorRuns -Filter '*.zip' | ForEach-Object { $_.FullName }) }
     Remove-Item -LiteralPath $memoryProgressFile -Force -ErrorAction SilentlyContinue
@@ -607,7 +664,7 @@ function Start-MemoryTest {
     Start-Process -FilePath $launcher -ArgumentList $arguments -WorkingDirectory $collectorDir
     # Generous limits: a slow PC with a lot of RAM takes long.
     $limit = $(if ($choice -eq 'Standard') { 600 } else { 180 })
-    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'memory' }
+    $script:checkRun = @{ before = $before; started = Get-Date; limit = $limit; zip = $null; size = -1; upload = $null; kind = 'memory'; lastSign = Get-Date }
     Write-LauncherLog "memory test started: $arguments"
     Update-Menu
 }
@@ -657,6 +714,8 @@ function Save-EventLogs {
 # test the monitor finishes is saved as a run in the collector's runs folder
 # (PCDoctor-stress-*.zip), which is uploaded from here like a check.
 $script:monitorRun = $null
+# Two lines at most, as the window must fit a 150% screen.
+$script:monitorIdleNote = 'Monitor: live temperatures, clocks and power in your browser. CPU load test: every thread at full load, checked for errors.'
 
 function New-LiveSession([string]$Label) {
     # Only this window has the key, and the server takes it only from this PC.
@@ -708,12 +767,18 @@ function Show-LoadTestDialog {
     $power.Margin = (New-Pad 3 2 0 12)
     $buttons = New-Object System.Windows.Forms.FlowLayoutPanel
     $buttons.AutoSize = $true
+    # Sized for the screen: a plain Button is 75 x 23 pixels at any DPI, and
+    # its 10 pt text did not fit at 125% or 150%.
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text = 'Start'
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $ok.AutoSize = $true
+    $ok.MinimumSize = New-Object System.Drawing.Size((Px 96), (Px 32))
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text = 'Cancel'
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $cancel.AutoSize = $true
+    $cancel.MinimumSize = New-Object System.Drawing.Size((Px 96), (Px 32))
     $buttons.Controls.Add($ok)
     $buttons.Controls.Add($cancel)
     foreach ($control in @($intro, $lengthLabel, $length, $cpu, $power, $buttons)) { $panel.Controls.Add($control) }
@@ -721,7 +786,7 @@ function Show-LoadTestDialog {
     $form.AcceptButton = $ok
     $form.CancelButton = $cancel
     try {
-        if ($form.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return $null }
+        if ($form.ShowDialog($script:window) -ne [System.Windows.Forms.DialogResult]::OK) { return $null }
         return @{ Seconds = 60 * $minutes[$length.SelectedIndex]; Kind = $(if ($power.Checked) { 'Power' } else { 'Cpu' }) }
     } finally { $form.Dispose() }
 }
@@ -731,7 +796,10 @@ function Start-Monitor {
     # $null to ask. $Extra: more arguments for the monitor (the CI check).
     param([string]$Test = '', [int]$Seconds = 300, $Temps = $null, [string]$Extra = '')
     if ($script:monitorRun) {
-        if ($Test) {
+        if ($script:monitorRun.orphaned) {
+            # Its session ended with the server it was opened on.
+            [System.Windows.Forms.MessageBox]::Show('PC Doctor restarted its server, so the running monitor''s live page ended. Press Q in the monitor''s window to stop it, then start it again here.', 'PC Doctor') | Out-Null
+        } elseif ($Test) {
             [System.Windows.Forms.MessageBox]::Show('The monitor is already running. Press L in its window for a CPU load test, or P for a power test.', 'PC Doctor') | Out-Null
         } else {
             Start-Process "$script:url/live/$($script:monitorRun.session)"
@@ -797,10 +865,7 @@ function Start-Monitor {
 function Start-LoadTest {
     # One check, test or upload at a time ($script:checkRun); the monitor
     # itself is tracked on its own ($script:monitorRun), one at a time.
-    if ($script:checkRun) {
-        [System.Windows.Forms.MessageBox]::Show('A check or test is already running. Its window shows how far it is.', 'PC Doctor') | Out-Null
-        return
-    }
+    if (Test-CheckBusy) { return }
     if ($script:monitorRun) {
         [System.Windows.Forms.MessageBox]::Show('The monitor is already running. Press L in its window for a CPU load test, or P for a power test.', 'PC Doctor') | Out-Null
         return
@@ -926,8 +991,9 @@ function Update-Menu {
         $script:ui.monitor.Enabled = $running
         $script:ui.monitor.Text = if ($monitoring) { 'Show the live page' } else { 'Monitor this PC' }
         $script:ui.loadTest.Enabled = $running -and -not $checking
-        $script:ui.monitorNote.Text = if ($monitoring) { 'The monitor runs in its own window: press L there for a CPU load test, P for a power test, Q to stop. Its readings are on the Monitor page in your browser.' }
-            else { 'Monitor this PC: live temperatures, loads, clocks and power in your browser, every second. CPU load test: every CPU thread at full load, every result checked for errors, then a diagnosis.' }
+        $script:ui.monitorNote.Text = if ($monitoring -and $script:monitorRun.orphaned) { 'PC Doctor restarted, so the monitor''s live page ended. Press Q in its window, then start it again.' }
+            elseif ($monitoring) { 'The monitor runs in its own window: L there for a CPU load test, P for a power test, Q to stop.' }
+            else { $script:monitorIdleNote }
         $script:ui.checkNote.Text = if ($checking -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
             elseif ($checking -and $script:checkRun.kind -eq 'memory') { Get-MemoryTestNote }
             elseif ($checking -and $script:checkRun.kind -eq 'stress') { 'The load test is done. Sending its result to PC Doctor ...' }
@@ -1039,8 +1105,10 @@ function New-Window {
     $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedSingle
     $form.MaximizeBox = $false
     $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
-    $form.AutoSize = $true
-    $form.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+    # Sized to what it shows by Set-WindowFit (not AutoSize, which let it run
+    # off the bottom of a 150% screen with no way to reach Quit): taller
+    # than the screen, it scrolls.
+    $form.AutoScroll = $true
     $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
     $form.BackColor = New-Colour 21 19 17
     $form.ForeColor = New-Colour 243 236 226
@@ -1072,8 +1140,20 @@ function New-Window {
     $ui.capture.add_Click({ Invoke-Safely { Start-Check 'Capture' } })
     $ui.checkRow.Controls.Add($ui.quick)
     $ui.checkRow.Controls.Add($ui.capture)
+    # Memory test and Save event logs side by side, as the window must fit a
+    # 150% screen (1080 pixels high, less the taskbar).
+    $ui.toolsRow = New-Object System.Windows.Forms.FlowLayoutPanel
+    $ui.toolsRow.AutoSize = $true
+    $ui.toolsRow.Margin = (New-Pad 0 0 0 0)
     $ui.memory = New-Button 'Memory test' $false
+    $ui.memory.Width = Px 186
     $ui.memory.add_Click({ Invoke-Safely { Start-MemoryTest } })
+    $ui.eventLogs = New-Button 'Save event logs' $false
+    $ui.eventLogs.Width = Px 186
+    $ui.eventLogs.Margin = (New-Pad 8 0 0 8)
+    $ui.eventLogs.add_Click({ Invoke-Safely { Save-EventLogs } })
+    $ui.toolsRow.Controls.Add($ui.memory)
+    $ui.toolsRow.Controls.Add($ui.eventLogs)
     $ui.monitorRow = New-Object System.Windows.Forms.FlowLayoutPanel
     $ui.monitorRow.AutoSize = $true
     $ui.monitorRow.Margin = (New-Pad 0 0 0 0)
@@ -1086,13 +1166,13 @@ function New-Window {
     $ui.loadTest.add_Click({ Invoke-Safely { Start-LoadTest } })
     $ui.monitorRow.Controls.Add($ui.monitor)
     $ui.monitorRow.Controls.Add($ui.loadTest)
-    $ui.monitorNote = New-Text 'Monitor this PC: live temperatures, loads, clocks and power in your browser, every second. CPU load test: every CPU thread at full load, every result checked for errors, then a diagnosis.' 9 $true
+    $ui.monitorNote = New-Text $script:monitorIdleNote 9 $true
     $ui.checkNote = New-Text 'Check this PC: about a minute, for crashes, shutdowns and failing drives. Game capture: 5 minutes while you play, for stutter and heat.' 9 $true
     $ui.folderWarn = New-Text '' 9 $false
     $ui.folderWarn.ForeColor = New-Colour 255 196 92
     $ui.folderWarn.Visible = [bool]$script:openFolder
     if ($script:openFolder) {
-        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC, Game capture, the memory test and the monitor will not run."
+        $ui.folderWarn.Text = "Other accounts on this PC can change the files in $script:openFolder. Quit, move the PCDoctor folder into your own folders (for example Documents) and start it from there. Until then Check this PC, Game capture, the memory test, Save event logs and the monitor will not run."
     }
     $ui.restart = New-Button 'Start it again' $false
     $ui.restart.add_Click({ Invoke-Safely { Start-Server; Set-Tip 'PC Doctor - starting'; Update-Menu } })
@@ -1126,20 +1206,17 @@ function New-Window {
     $removeLink.ActiveLinkColor = New-Colour 255 123 107
     $removeLink.add_LinkClicked({ Invoke-Safely { Remove-PCDoctor } })
     $ui.quit = New-Button 'Quit PC Doctor' $false
-    $ui.quit.add_Click({ Invoke-Safely { Exit-Tray } })
+    $ui.quit.add_Click({ Invoke-Safely { if (Confirm-Quit) { Exit-Tray } } })
     $hint = New-Text 'Closing this window keeps PC Doctor running. Start PC Doctor again (the desktop shortcut) to bring it back, or Quit to stop it.' 9 $true
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.memory, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.toolsRow, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
-    # "Save event logs" goes under the check buttons and their note.
-    $ui.eventLogs = New-Button 'Save event logs' $false
-    $ui.eventLogs.add_Click({ Invoke-Safely { Save-EventLogs } })
-    $panel.Controls.Add($ui.eventLogs)
-    $panel.Controls.SetChildIndex($ui.eventLogs, $panel.Controls.GetChildIndex($ui.checkNote) + 1)
+    # Shown or hidden lines (the address, the warnings) change its size.
+    $panel.add_SizeChanged({ Set-WindowFit })
     # Closing the window hides it; only Quit (or Windows shutting down)
     # stops PC Doctor.
     $form.add_FormClosing({
@@ -1150,6 +1227,31 @@ function New-Window {
         })
     $script:ui = $ui
     $script:window = $form
+    $script:panel = $panel
+    Set-WindowFit
+}
+
+function Set-WindowFit {
+    # The window as large as what it shows, but never taller than the
+    # screen's working area (above the taskbar): then it scrolls, with room
+    # for the scroll bar so nothing is cut off at the side.
+    $form = $script:window
+    $panel = $script:panel
+    if (-not $form -or -not $panel) { return }
+    try {
+        $area = [System.Windows.Forms.Screen]::FromControl($form).WorkingArea
+        $want = $panel.GetPreferredSize([System.Drawing.Size]::Empty)
+        $frameWidth = $form.Width - $form.ClientSize.Width
+        $frameHeight = $form.Height - $form.ClientSize.Height
+        $width = $want.Width + $frameWidth
+        $height = $want.Height + $frameHeight
+        if ($height -gt $area.Height) {
+            $height = $area.Height
+            $width += [System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth
+        }
+        if ($form.Width -ne $width -or $form.Height -ne $height) { $form.Size = New-Object System.Drawing.Size($width, $height) }
+        if ($form.Visible -and $form.Bottom -gt $area.Bottom) { $form.Top = [Math]::Max($area.Top, $area.Bottom - $form.Height) }
+    } catch { Write-LauncherLog "window size: $($_.Exception.Message)" }
 }
 
 function New-Tray {
@@ -1183,7 +1285,7 @@ function New-Tray {
     $folder.add_Click({ Invoke-Safely { Start-Process explorer.exe -ArgumentList "`"$homeDir`"" } })
     [void]$menu.Items.Add('-')
     $quit = $menu.Items.Add('Quit PC Doctor')
-    $quit.add_Click({ Invoke-Safely { Exit-Tray } })
+    $quit.add_Click({ Invoke-Safely { if (Confirm-Quit) { Exit-Tray } } })
     $script:icon.ContextMenuStrip = $menu
     # A click on the icon shows the window.
     $script:icon.add_MouseClick({
@@ -1314,7 +1416,7 @@ if ($Check) {
         # it would wait (and keep CI's step open) for ever.
         Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($collectorDir) } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-        if (-not $script:lastCheck -or $script:lastCheck -like 'The check*') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
+        if (-not $script:lastCheck -or $script:lastCheck -like 'The *') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
         Write-Host "check this PC: $script:lastCheck"
         Write-LauncherLog "check: Check this PC done: $script:lastCheck"
         # "CPU load test", end to end: the monitor runs (not elevated in CI)
@@ -1334,7 +1436,7 @@ if ($Check) {
             try { Stop-Process -Id $script:monitorRun.process.Id -Force -ErrorAction SilentlyContinue } catch { }
             $script:monitorRun = $null
         }
-        if (-not $script:lastCheck -or $script:lastCheck -like 'The check*') { $failures.Add("the CPU load test did not give a diagnosis: '$script:lastCheck'") }
+        if (-not $script:lastCheck -or $script:lastCheck -like 'The *') { $failures.Add("the CPU load test did not give a diagnosis: '$script:lastCheck'") }
         Write-Host "CPU load test: $script:lastCheck"
         $linkRoot = Join-Path $homeDir 'shortcut-check'
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null

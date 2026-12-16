@@ -148,7 +148,10 @@ def test_scripts_are_ascii(path):
         "Open PC Doctor",
         "Check this PC",
         "Game capture",
+        "Memory test",
         "Save event logs",
+        "Monitor this PC",
+        "CPU load test",
         "Let other PCs and phones",
         "Start PC Doctor when I sign in to Windows",
         "Open the data folder",
@@ -191,3 +194,100 @@ def test_the_monitor_runs_elevated_only_from_a_safe_folder_and_opens_the_page_he
     assert "-notlike 'PCDoctor-stress-*'" in _function("Watch-Check")
     assert "PCDoctor-stress-*.zip" in _function("Watch-Monitor")
     assert "Monitor this PC" in README and "CPU load test" in README
+
+
+def test_update_menu_only_touches_controls_the_window_has():
+    """Setting .Text or .Enabled on a control New-Window never made throws
+    (and Invoke-Safely only logs it), which left the window half updated."""
+    made = set(re.findall(r"\$ui\.(\w+) = ", _function("New-Window")))
+    used = set(re.findall(r"\$script:ui\.(\w+)", TRAY)) - {"Count"}
+    assert used <= made, used - made
+    items = set(re.findall(r"\$script:items\.(\w+) = ", _function("New-Tray")))
+    assert set(re.findall(r"\$script:items\.(\w+)", _function("Update-Menu"))) <= items
+
+
+def test_every_run_says_what_kind_it_is():
+    """Watch-Check picks the zip and the words by kind: a run without one
+    took memory test zips as a check's result."""
+    runs = re.findall(r"\$script:checkRun = @\{[^}]*\}", TRAY)
+    assert len(runs) == 3
+    assert all("kind = '" in run for run in runs), runs
+    watch = _function("Watch-Check")
+    assert "-notlike 'PCDoctor-stress-*'" in watch
+    assert "($job.kind -eq 'memory') -eq ($_.Name -like 'PCDoctor-memtest-*')" in watch
+
+
+def test_a_new_run_never_replaces_one_taken_while_a_question_was_open():
+    """The timer ticks while a question is open, and Watch-Monitor can hand a
+    load test's zip to $script:checkRun meanwhile. Asked again after the last
+    question, just before the run starts."""
+    for name in ("Start-Check", "Start-MemoryTest"):
+        body = _function(name)
+        assert body.count("if (Test-CheckBusy) { return }") == 2, name
+        last_busy = body.rindex("Test-CheckBusy")
+        last_question = max(
+            body.rindex("MessageBox]::Show"), body.find("Show-MemoryTestChoice")
+        )
+        assert last_question < last_busy < body.index("Start-Process -FilePath"), name
+    assert "Test-CheckBusy" in _function("Start-LoadTest")
+
+
+def test_a_memory_test_whose_window_closed_does_not_lock_the_buttons_for_hours():
+    watch = _function("Watch-Check")
+    assert "$memoryProgressFile" in watch and "LastWriteTime -gt $job.lastSign" in watch
+    assert "lastSign = Get-Date" in _function("Start-MemoryTest")
+
+
+def test_failures_are_seen_by_the_ci_check():
+    """The -Check counts a lastCheck that starts with 'The ' as a failure,
+    so every failure text must start that way (a verdict starts OK, WARNING
+    or CRITICAL)."""
+    texts = re.findall(r'\$script:lastCheck = ([\'"])(.*?)\1', TRAY)
+    failures = [text for _, text in texts if not text.startswith("$(")]
+    assert failures
+    for text in failures:
+        assert text.startswith(("The ", "$what ")), text
+    assert re.search(r"\$what = 'The check'", TRAY)
+    assert TRAY.count("$script:lastCheck -like 'The *'") == 2
+    assert "-like 'The check*'" not in TRAY
+
+
+def test_a_server_restart_tells_about_the_running_monitor():
+    """Live sessions are in the server's memory: after a restart the running
+    monitor's session is gone. The LAN switch asks first, and the window no
+    longer opens the dead live page."""
+    assert "$script:monitorRun.orphaned = $true" in _function("Start-Server")
+    lan = _function("Switch-Lan")
+    assert lan.index("Confirm-ServerRestart") < lan.index("Stop-Server")
+    assert "$script:monitorRun.orphaned" in _function("Start-Monitor")
+    assert "$script:monitorRun.orphaned" in _function("Update-Menu")
+
+
+def test_quit_asks_while_something_runs():
+    assert TRAY.count("if (Confirm-Quit) { Exit-Tray }") == 2
+    assert "Invoke-Safely { Exit-Tray }" not in TRAY
+
+
+def test_the_window_fits_the_screen():
+    """Grown by AutoSize, the window ran off a 150% screen with no way to
+    reach Quit: it is sized to the screen's working area and scrolls."""
+    window = _function("New-Window")
+    assert "$form.AutoSize = $true" not in window
+    assert "$form.AutoScroll = $true" in window
+    assert "$panel.add_SizeChanged({ Set-WindowFit })" in window
+    assert "WorkingArea" in _function("Set-WindowFit")
+    assert "Set-WindowFit" in _function("Show-Window")
+    # Memory test and Save event logs share a row, as the check buttons do.
+    assert "$ui.toolsRow.Controls.Add($ui.memory)" in window
+    assert "$ui.toolsRow.Controls.Add($ui.eventLogs)" in window
+
+
+def test_plain_buttons_are_sized_for_the_screen():
+    """A Button made without New-Button is 75 x 23 pixels at any DPI: its
+    text was cut off at 125% and 150%."""
+    for name in re.findall(
+        r"\$(\w+) = New-Object System\.Windows\.Forms\.Button\b", TRAY
+    ):
+        if name == "button":  # New-Button sizes it with Px
+            continue
+        assert f"${name}.AutoSize = $true" in TRAY, name

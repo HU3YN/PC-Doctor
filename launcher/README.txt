@@ -8,7 +8,8 @@ START
   1. Unzip the whole folder somewhere it can stay, inside your own folders
      (for example Documents). Not straight into C:\, onto a second drive
      or onto a USB stick: there other accounts on this PC could change its
-     files, so PC Doctor warns and Check this PC will not run.
+     files, so PC Doctor warns, and Check this PC and the tests will
+     not run.
   2. Double-click "PC Doctor.cmd".
      Windows may warn that the file came from the internet. Choose Run
      (or More info > Run anyway). The files are not code-signed.
@@ -66,10 +67,13 @@ THE PC DOCTOR WINDOW
                                      The address to type on them is shown.
                                      The first time, Windows Firewall asks
                                      about Python: allow it on private
-                                     networks only.
+                                     networks only. Switching it restarts
+                                     PC Doctor: a running monitor's live
+                                     page ends (start the monitor again).
     - Start PC Doctor when I sign in to Windows
     - Open the data folder / Open the log
-    - Quit PC Doctor
+    - Quit PC Doctor                 asks first while a check, test or
+                                     the monitor is still running
     - Remove PC Doctor from this PC...
   Closing the window keeps PC Doctor running in the background. Start PC
   Doctor again (the desktop shortcut) to bring the window back. There is
