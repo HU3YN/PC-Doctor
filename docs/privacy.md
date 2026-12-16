@@ -380,6 +380,23 @@ to make it.
 - **A guest's version** ("Print this result" on a private link) has the
   diagnosis only: no shop details, no customer, no notes, no work log.
 
+## Job board and check-in slip
+
+- **The job board** (Board in the menu) shows each work-log entry's stage
+  (checked in, diagnosing, waiting for parts, waiting for the customer, ready
+  for pickup, picked up) and since when it has been there (`stage`,
+  `stage_since` on `work_log`). Neither holds anything about the customer.
+  The board shows the title, the device, the job number, how long the job has
+  been in, and the linked run's verdict; never the customer's name. Master
+  only, like the rest of the work log. The stage and its time are in the
+  work-log export and come back on import.
+- **The check-in slip and claim tag** print from an entry in the browser,
+  with the same print styles as the service report: job number, date in, the
+  machine, the symptoms and the shop's details. The customer's name is printed
+  only if it was already saved with a service report; otherwise the slip has a
+  line to write it on by hand, and what is written on paper is never stored.
+  Nothing is sent anywhere to print it.
+
 ## The copy left by the PostgreSQL upgrade
 
 The move from PostgreSQL 16 to 19 (December 2026) copies the database into a

@@ -10,7 +10,7 @@ from typing import Any
 from pcdoctor_analysis.model import CATEGORIES
 
 from ..models import WorkLogEntry
-from ..schemas import DEVICE_TYPES, STATUSES
+from ..schemas import DEVICE_TYPES, STAGES, STATUSES
 
 EXPORT_FIELDS = [
     "occurred_on",
@@ -27,6 +27,8 @@ EXPORT_FIELDS = [
     "error_codes",
     "reference",
     "minutes_spent",
+    "stage",
+    "stage_since",
 ]
 
 
@@ -73,6 +75,8 @@ def to_markdown(entries: list[WorkLogEntry]) -> str:
             CATEGORIES.get(entry.category, entry.category),
             DEVICE_TYPES.get(entry.device_type, entry.device_type),
         ]
+        if entry.stage and entry.stage != "picked_up":
+            facts.append(STAGES.get(entry.stage, entry.stage))
         if entry.device:
             facts.append(entry.device)
         if entry.minutes_spent:

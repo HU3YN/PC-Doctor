@@ -25,7 +25,26 @@ DEVICE_TYPES: dict[str, str] = {
     "other": "Other",
 }
 
+# Where the machine is in the shop (the job board, web/src/pages/BoardPage.tsx).
+# The status above is how the job ended; the stage is where the device is.
+STAGES: dict[str, str] = {
+    "checked_in": "Checked in",
+    "diagnosing": "Diagnosing",
+    "waiting_parts": "Waiting for parts",
+    "waiting_customer": "Waiting for the customer",
+    "ready": "Ready for pickup",
+    "picked_up": "Picked up",
+}
+# A job that has sat in one stage (other than picked up) longer than this is
+# marked on the board.
+STUCK_DAYS = 3
+# Picked-up jobs stay on the board this long, then only the work log has them.
+PICKED_UP_SHOWN_DAYS = 7
+
 Status = Literal["open", "fixed", "not_fixed"]
+Stage = Literal[
+    "checked_in", "diagnosing", "waiting_parts", "waiting_customer", "ready", "picked_up"
+]
 DeviceType = Literal["gaming_pc", "workstation", "server", "laptop", "office_pc", "other"]
 
 
@@ -88,6 +107,8 @@ class WorkLogBrief(BaseModel):
     error_codes: list[str]
     is_demo: bool
     run_id: str | None
+    stage: str = "checked_in"
+    stage_since: datetime | None = None
 
 
 class SimilarCase(BaseModel):
@@ -157,6 +178,9 @@ class WorkLogFields(BaseModel):
     reference: str = Field(default="", max_length=80)
     minutes_spent: int | None = Field(default=None, ge=0, le=100000)
     run_id: str | None = None
+    # Left out: an edit keeps the stage it had; a new entry starts checked in
+    # when it is open and picked up when it is already fixed or not fixed.
+    stage: Stage | None = None
 
     @field_validator("*", mode="before")
     @classmethod
@@ -284,6 +308,46 @@ class ShopSettings(BaseModel):
         if len(lines) > 6:
             raise ValueError("Use 6 lines or fewer.")
         return "\n".join(lines)
+
+
+class StageMove(BaseModel):
+    """Move a job to another stage on the board."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stage: Stage
+
+    @field_validator("stage", mode="before")
+    @classmethod
+    def _drop_nul(cls, value: object) -> object:
+        return _no_nul(value) if isinstance(value, str) else value
+
+
+class BoardCard(BaseModel):
+    """One job on the board. Never the customer's name (docs/privacy.md)."""
+
+    id: int
+    title: str
+    device: str
+    reference: str
+    occurred_on: date
+    status: str
+    stage: str
+    stage_since: datetime | None
+    age_days: int  # since the day the job came in
+    days_in_stage: int
+    stuck: bool  # in this stage longer than stuck_days
+    is_demo: bool
+    run_id: str | None
+    run_label: str | None = None
+    run_verdict: str | None = None  # ok, warning or critical
+
+
+class Board(BaseModel):
+    stages: dict[str, str]
+    stuck_days: int
+    picked_up_shown_days: int
+    cards: list[BoardCard]
 
 
 class WorkLogList(BaseModel):

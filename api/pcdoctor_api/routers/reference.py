@@ -20,7 +20,15 @@ from ..config import Settings, get_settings
 from ..db import get_db
 from ..deps import Master, MaybeAccount
 from ..models import Finding, Run, WorkLogEntry
-from ..schemas import DEVICE_TYPES, STATUSES, DemoResult, SimilarCase, WorkLogBrief
+from ..schemas import (
+    DEVICE_TYPES,
+    STAGES,
+    STATUSES,
+    STUCK_DAYS,
+    DemoResult,
+    SimilarCase,
+    WorkLogBrief,
+)
 from ..services import demo as demo_service
 from ..services.similarity import Query as SimilarityQuery
 from ..services.similarity import find_similar
@@ -67,6 +75,8 @@ def meta(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, Any]
         "rules_version": RULES_VERSION,
         "categories": CATEGORIES,
         "statuses": STATUSES,
+        "stages": STAGES,
+        "stuck_days": STUCK_DAYS,
         "device_types": DEVICE_TYPES,
         "limits": {name: getattr(thresholds, name) for name in SHOWN_LIMITS},
         "rules": [

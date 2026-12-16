@@ -7,7 +7,7 @@ None of it is real: no real machine, no real customer, no real measurement.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from pcdoctor_analysis import synth
 from sqlalchemy import select
@@ -174,7 +174,18 @@ def load_demo(db: Session, settings: Settings) -> tuple[int, int]:
     for days_ago, fields in DEMO_ENTRIES:
         if fields["title"] in existing:
             continue
-        db.add(WorkLogEntry(occurred_on=today - timedelta(days=days_ago), is_demo=True, **fields))
+        occurred_on = today - timedelta(days=days_ago)
+        # On the job board: finished jobs were picked up on the day; the open
+        # one is on the bench.
+        db.add(
+            WorkLogEntry(
+                occurred_on=occurred_on,
+                is_demo=True,
+                stage="diagnosing" if fields["status"] == "open" else "picked_up",
+                stage_since=datetime.combine(occurred_on, time(12), UTC),
+                **fields,
+            )
+        )
         entries += 1
     db.commit()
     return runs, entries

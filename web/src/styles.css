@@ -2754,3 +2754,97 @@ ul.tight li + li {
     display: inline;
   }
 }
+
+/* Job board (pages/BoardPage.tsx): one column per stage on a wide screen;
+   on a phone the columns stack into one list grouped by stage, and stages
+   with no jobs are left out. */
+.board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(168px, 1fr));
+  gap: var(--s-3);
+  overflow-x: auto;
+  padding-bottom: var(--s-2);
+}
+.board-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.board-col-title {
+  font-size: var(--text-md);
+  margin: 0;
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--line);
+}
+.board-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.job-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-3);
+  background: var(--panel);
+  border-radius: var(--radius-field);
+  box-shadow: var(--panel-edge);
+  border-left: 3px solid transparent;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.job-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* In one stage too long: a mark down the edge and the words, never colour alone. */
+.job-card.stuck {
+  border-left-color: var(--warning);
+}
+.job-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-2);
+}
+.job-run {
+  text-decoration: none;
+}
+.job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-2);
+  color: var(--muted);
+}
+.job-stuck {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warning);
+  font-weight: 600;
+}
+.job-stuck svg {
+  width: 14px;
+  height: 14px;
+}
+.job-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin-top: var(--s-1);
+}
+@media (max-width: 760px) {
+  .board {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-6);
+    overflow-x: visible;
+  }
+  .board-col.empty-col {
+    display: none;
+  }
+}

@@ -170,6 +170,13 @@ class WorkLogEntry(Base):
     customer: Mapped[str] = mapped_column(String(200), default="", server_default="")
     customer_note: Mapped[str] = mapped_column(Text, default="", server_default="")
 
+    # The job board: where the machine is in the shop (schemas.STAGES), and
+    # since when, so a job stuck in one stage stands out.
+    stage: Mapped[str] = mapped_column(
+        String(20), default="checked_in", server_default="checked_in", index=True
+    )
+    stage_since: Mapped[datetime | None] = mapped_column(UTCDateTime, default=utcnow)
+
     run: Mapped[Run | None] = relationship(back_populates="work_log_entries")
 
 

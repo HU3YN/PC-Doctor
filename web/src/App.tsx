@@ -7,6 +7,7 @@ import { ErrorNotice, Gone, Loading } from "./components/Bits";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { slideTo, useNavIndicator } from "./components/Motion";
 import { AccountPage } from "./pages/AccountPage";
+import { BoardPage } from "./pages/BoardPage";
 import { LoginPage, SetupPage } from "./pages/AuthPages";
 import { DeadPcPage } from "./pages/DeadPcPage";
 import { GetCollectorPage } from "./pages/GetCollectorPage";
@@ -33,6 +34,7 @@ const CompareReportPage = lazy(() =>
 const DeviceTestsPage = lazy(() =>
   import("./pages/DeviceTestsPage").then((m) => ({ default: m.DeviceTestsPage })),
 );
+const ClaimTagPage = lazy(() => import("./pages/ClaimTagPage").then((m) => ({ default: m.ClaimTagPage })));
 const InboxPage = lazy(() => import("./pages/InboxPage").then((m) => ({ default: m.InboxPage })));
 
 function Footer({ master }: { master: boolean }) {
@@ -197,6 +199,7 @@ export function App() {
               <NavLink to="/" end>
                 Runs
               </NavLink>
+              <NavLink to="/board">Board</NavLink>
               <NavLink to="/worklog">Work log</NavLink>
               <NavLink to="/inbox">Photos{waiting > 0 ? ` (${waiting})` : ""}</NavLink>
               <NavLink to="/live">Monitor</NavLink>
@@ -263,6 +266,8 @@ export function App() {
             <Route path="/worklog/new" element={<WorkLogFormPage />} />
             <Route path="/worklog/:id" element={<WorkLogEntryPage />} />
             <Route path="/worklog/:id/edit" element={<WorkLogFormPage />} />
+            <Route path="/worklog/:id/tag" element={<ClaimTagPage />} />
+            <Route path="/board" element={<BoardPage />} />
             <Route path="/inbox" element={<InboxPage />} />
             <Route path="/lookup" element={<LookupPage />} />
             <Route path="/wont-start" element={<DeadPcPage />} />

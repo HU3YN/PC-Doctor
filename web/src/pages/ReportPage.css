@@ -216,13 +216,41 @@
   font-size: 12.5px;
 }
 
+/* The check-in slip and claim tag (ClaimTagPage.tsx): write-in lines for
+   pen, a large job number, and a dashed cut line above the tag. */
+.tag-number {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.tag-line {
+  height: 26px;
+  border-bottom: 1px solid var(--control-border);
+}
+.tag-sign {
+  margin-top: 18px;
+}
+.tag-cut {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 2px dashed var(--control-border);
+  break-inside: avoid;
+}
+.tag-stub {
+  display: grid;
+  grid-template-columns: 10em minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
 @media (max-width: 640px) {
   .report-sheet {
     padding: 20px 16px;
   }
   .report-head,
   .report-two,
-  .report-who {
+  .report-who,
+  .tag-stub {
     display: flex;
     flex-direction: column;
   }
@@ -281,6 +309,12 @@
   .report-kv,
   .report-head {
     break-inside: avoid;
+  }
+  .tag-number {
+    font-size: 16pt;
+  }
+  .tag-line {
+    height: 8mm;
   }
   .report-fine,
   .report-muted,

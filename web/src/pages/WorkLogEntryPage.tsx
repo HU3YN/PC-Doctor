@@ -1,7 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api";
+import { DEFAULT_STAGES } from "../board";
 import { Chips, ErrorNotice, Icon, Loading, SimilarCases, StatusBadge } from "../components/Bits";
 import { formatDate, formatMinutes } from "../format";
 import { deleteLater } from "../components/Undo";
@@ -24,6 +25,14 @@ export function WorkLogEntryPage() {
   const entry = useQuery({ queryKey: ["entry", entryId], queryFn: () => api.entry(entryId) });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const data = entry.data;
+  const move = useMutation({
+    mutationFn: (stage: string) => api.moveStage(entryId, stage),
+    onSuccess: (saved) => {
+      client.setQueryData(["entry", entryId], saved);
+      void client.invalidateQueries({ queryKey: ["board"] });
+      void client.invalidateQueries({ queryKey: ["worklog"] });
+    },
+  });
   const similar = useQuery({
     queryKey: ["similar-to", entryId],
     enabled: Boolean(data),
@@ -84,6 +93,9 @@ export function WorkLogEntryPage() {
         </div>
         <div className="row">
           <StatusBadge status={data.status} />
+          <Link className="btn" to={`/worklog/${data.id}/tag`}>
+            Check-in slip
+          </Link>
           {data.run_id && (
             <Link className="btn" to={`/runs/${data.run_id}/report?entry=${data.id}`}>
               Service report
@@ -101,6 +113,7 @@ export function WorkLogEntryPage() {
         </div>
       </div>
 
+      <ErrorNotice error={move.error} />
       {data.privacy_warnings.length > 0 && (
         <div className="notice warn">
           <Icon name="warning" />
@@ -114,6 +127,31 @@ export function WorkLogEntryPage() {
       <div className="two-col">
         <div className="stack-24">
           <dl className="kv">
+            {data.stage && (
+              <>
+                <dt>
+                  <label htmlFor="entry-stage">Stage</label>
+                </dt>
+                <dd>
+                  <select
+                    id="entry-stage"
+                    className="w-auto"
+                    value={data.stage}
+                    disabled={move.isPending}
+                    onChange={(event) => move.mutate(event.target.value)}
+                  >
+                    {Object.entries(meta.data?.stages ?? DEFAULT_STAGES).map(([key, name]) => (
+                      <option key={key} value={key}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>{" "}
+                  <Link to="/board" className="small">
+                    Job board
+                  </Link>
+                </dd>
+              </>
+            )}
             <dt>Kind of fault</dt>
             <dd>{meta.data?.categories[data.category] ?? data.category}</dd>
             <dt>Machine</dt>

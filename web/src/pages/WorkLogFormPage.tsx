@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, type RunDetail, type WorkLogEntry, type WorkLogInput } from "../api";
+import { DEFAULT_STAGES } from "../board";
 import { ErrorNotice, Icon, Loading, SimilarCases } from "../components/Bits";
 import { splitList, today } from "../format";
 import { useDebounced } from "../useDebounced";
@@ -26,6 +27,8 @@ interface FormState {
   reference: string;
   minutes_spent: string;
   run_id: string | null;
+  /** "" = not chosen: a new open job is checked in, a closed one picked up. */
+  stage: string;
 }
 
 const EMPTY: FormState = {
@@ -44,6 +47,7 @@ const EMPTY: FormState = {
   reference: "",
   minutes_spent: "",
   run_id: null,
+  stage: "",
 };
 
 function fromEntry(entry: WorkLogEntry): FormState {
@@ -63,6 +67,7 @@ function fromEntry(entry: WorkLogEntry): FormState {
     reference: entry.reference,
     minutes_spent: entry.minutes_spent === null ? "" : String(entry.minutes_spent),
     run_id: entry.run_id,
+    stage: entry.stage ?? "",
   };
 }
 
@@ -103,6 +108,7 @@ function toInput(form: FormState): WorkLogInput {
     reference: form.reference,
     minutes_spent: minutes === "" ? null : Number(minutes),
     run_id: form.run_id,
+    ...(form.stage ? { stage: form.stage } : {}),
   };
 }
 
@@ -266,6 +272,17 @@ export function WorkLogFormPage() {
                   {Object.entries(meta.data?.statuses ?? {}).map(([key, name]) => (
                     <option key={key} value={key} title={name}>
                       {name.split(" - ")[0]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Stage
+                <select value={form.stage} onChange={set("stage")}>
+                  {form.stage === "" && <option value="">Set from the status</option>}
+                  {Object.entries(meta.data?.stages ?? DEFAULT_STAGES).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
                     </option>
                   ))}
                 </select>

@@ -59,6 +59,36 @@ export interface WorkLogBrief {
   error_codes: string[];
   is_demo: boolean;
   run_id: string | null;
+  /** Where the machine is in the shop (the job board). Older servers leave it out. */
+  stage?: string;
+  stage_since?: string | null;
+}
+
+/** One job on the board. Never the customer's name. */
+export interface BoardCard {
+  id: number;
+  title: string;
+  device: string;
+  reference: string;
+  occurred_on: string;
+  status: string;
+  stage: string;
+  stage_since: string | null;
+  age_days: number;
+  days_in_stage: number;
+  stuck: boolean;
+  is_demo: boolean;
+  run_id: string | null;
+  run_label: string | null;
+  run_verdict: string | null;
+}
+
+export interface Board {
+  /** In board order, key to name. */
+  stages: Record<string, string>;
+  stuck_days: number;
+  picked_up_shown_days: number;
+  cards: BoardCard[];
 }
 
 export interface WorkLogEntry extends WorkLogBrief {
@@ -108,6 +138,8 @@ export interface WorkLogInput {
   reference: string;
   minutes_spent: number | null;
   run_id: string | null;
+  /** Left out: an edit keeps the stage the entry has. */
+  stage?: string;
 }
 
 export interface SimilarCase {
@@ -472,6 +504,9 @@ export interface Meta {
   rules_version: string;
   categories: Record<string, string>;
   statuses: Record<string, string>;
+  /** Job board stages, in order (older servers leave them out). */
+  stages?: Record<string, string>;
+  stuck_days?: number;
   device_types: Record<string, string>;
   /** The analyzer's limits, by Thresholds field name (cpu_temp_warn_c ...). */
   limits?: Record<string, number>;
@@ -805,6 +840,9 @@ export const api = {
   entry: (id: number) => request<WorkLogEntry>(`/api/worklog/${part(id)}`),
   saveReport: (id: number, input: ServiceReportInput) =>
     request<WorkLogEntry>(`/api/worklog/${part(id)}/report`, json("PATCH", input)),
+  board: () => request<Board>("/api/worklog/board"),
+  moveStage: (id: number, stage: string) =>
+    request<WorkLogEntry>(`/api/worklog/${part(id)}/stage`, json("PATCH", { stage })),
   shopSettings: () => request<ShopSettings>("/api/settings/shop"),
   saveShopSettings: (input: ShopSettings) => request<ShopSettings>("/api/settings/shop", json("PUT", input)),
   createEntry: (input: WorkLogInput) => request<WorkLogEntry>("/api/worklog", json("POST", input)),

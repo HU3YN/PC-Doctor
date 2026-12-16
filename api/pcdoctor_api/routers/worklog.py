@@ -2,24 +2,30 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from pcdoctor_analysis.model import CATEGORIES
 from pydantic import ValidationError
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
 
-from ..db import get_db
+from ..db import get_db, utcnow
 from ..deps import DbId, require_master
 from ..models import Run, WorkLogEntry
 from ..schemas import (
+    PICKED_UP_SHOWN_DAYS,
+    STAGES,
+    STUCK_DAYS,
+    Board,
+    BoardCard,
     ImportResult,
     ServiceReportFields,
     SimilarCase,
     SimilarQuery,
+    StageMove,
     WorkLogBrief,
     WorkLogCreate,
     WorkLogList,
@@ -64,8 +70,61 @@ def apply(db: Session, entry: WorkLogEntry, fields: WorkLogCreate | WorkLogUpdat
         raise HTTPException(status_code=422, detail="The linked run does not exist.")
     data = fields.model_dump()
     data["occurred_on"] = data["occurred_on"] or date.today()
+    stage = data.pop("stage")
     for name, value in data.items():
         setattr(entry, name, value)
+    if stage is None:
+        # Not sent (an older form or export): keep the stage the entry has.
+        stage = entry.stage or ("checked_in" if entry.status == "open" else "picked_up")
+    set_stage(entry, stage)
+
+
+def set_stage(entry: WorkLogEntry, stage: str) -> None:
+    if stage != entry.stage or entry.stage_since is None:
+        entry.stage = stage
+        entry.stage_since = utcnow()
+
+
+def days_between(start: datetime | date | None, now: datetime) -> int:
+    if start is None:
+        return 0
+    if isinstance(start, datetime):
+        return max(0, (now - start).days)
+    return max(0, (now.date() - start).days)
+
+
+def card(entry: WorkLogEntry, now: datetime) -> BoardCard:
+    in_stage = days_between(entry.stage_since, now)
+    run = entry.run
+    return BoardCard(
+        id=entry.id,
+        title=entry.title,
+        device=entry.device,
+        reference=entry.reference,
+        occurred_on=entry.occurred_on,
+        status=entry.status,
+        stage=entry.stage,
+        stage_since=entry.stage_since,
+        age_days=days_between(entry.occurred_on, now),
+        days_in_stage=in_stage,
+        stuck=entry.stage != "picked_up" and in_stage > STUCK_DAYS,
+        is_demo=entry.is_demo,
+        run_id=entry.run_id,
+        run_label=(run.label or run.headline) if run else None,
+        run_verdict=run.verdict if run else None,
+    )
+
+
+def parse_stage_since(value: object) -> datetime | None:
+    """The time a job entered its stage, from an export. Missing is fine."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError("not a date and time")
+    when = datetime.fromisoformat(value)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return min(when, utcnow())  # never in the future
 
 
 def searchable_text(entry: WorkLogEntry) -> str:
@@ -91,6 +150,7 @@ def list_entries(
     q: Annotated[str, Query(max_length=200, description="Words that must all appear")] = "",
     category: str | None = None,
     status: str | None = None,
+    stage: str | None = None,
     device_type: str | None = None,
     code: Annotated[
         str | None, Query(max_length=40, description="An error code, e.g. 0x124")
@@ -103,6 +163,8 @@ def list_entries(
         query = query.where(WorkLogEntry.category == category)
     if status:
         query = query.where(WorkLogEntry.status == status)
+    if stage:
+        query = query.where(WorkLogEntry.stage == stage)
     if device_type:
         query = query.where(WorkLogEntry.device_type == device_type)
     entries = list(
@@ -121,6 +183,26 @@ def list_entries(
 
         entries = [e for e in entries if matches(e)]
     return WorkLogList(items=[out(e) for e in entries[offset : offset + limit]], total=len(entries))
+
+
+@router.get("/board", response_model=Board)
+def board(db: Db) -> Board:
+    """Jobs by stage, oldest first in each. Picked-up jobs stay a few days."""
+    now = utcnow()
+    shown_since = now - timedelta(days=PICKED_UP_SHOWN_DAYS)
+    entries = db.scalars(
+        select(WorkLogEntry)
+        .options(selectinload(WorkLogEntry.run))
+        .where(or_(WorkLogEntry.stage != "picked_up", WorkLogEntry.stage_since >= shown_since))
+        .order_by(WorkLogEntry.occurred_on, WorkLogEntry.id)
+    ).all()
+    cards = [card(e, now) for e in entries]
+    return Board(
+        stages=STAGES,
+        stuck_days=STUCK_DAYS,
+        picked_up_shown_days=PICKED_UP_SHOWN_DAYS,
+        cards=cards,
+    )
 
 
 @router.post("", response_model=WorkLogOut, status_code=201)
@@ -192,6 +274,13 @@ def import_entries(document: dict[str, Any], db: Db) -> ImportResult:
         if not isinstance(raw, dict):
             raise HTTPException(status_code=400, detail=f"Entry {number} is not an object.")
         try:
+            stage_since = parse_stage_since(raw.get("stage_since"))
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Entry {number}: stage_since: not a date and time.",
+            ) from None
+        try:
             fields = WorkLogCreate.model_validate({**raw, "run_id": None})
         except ValidationError as error:
             message = error.errors()[0]
@@ -206,6 +295,8 @@ def import_entries(document: dict[str, Any], db: Db) -> ImportResult:
             continue
         entry = WorkLogEntry()
         apply(db, entry, fields)
+        if stage_since is not None:
+            entry.stage_since = stage_since
         db.add(entry)
         existing.add(key)
         imported += 1
@@ -238,6 +329,16 @@ def save_report(entry_id: DbId, fields: ServiceReportFields, db: Db) -> WorkLogO
         if value is not None:
             setattr(entry, name, value)
     entry.is_demo = False
+    db.commit()
+    db.refresh(entry)
+    return out(entry)
+
+
+@router.patch("/{entry_id}/stage", response_model=WorkLogOut)
+def move_stage(entry_id: DbId, move: StageMove, db: Db) -> WorkLogOut:
+    """Move a job on the board. The status (fixed or not) is left as it is."""
+    entry = get_entry(db, entry_id)
+    set_stage(entry, move.stage)
     db.commit()
     db.refresh(entry)
     return out(entry)

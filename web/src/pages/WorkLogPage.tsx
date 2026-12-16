@@ -45,6 +45,9 @@ export function WorkLogPage() {
           </p>
         </div>
         <div className="row">
+          <Link className="btn quiet" to="/board">
+            Job board
+          </Link>
           <a className="btn quiet" href="/api/worklog/export?format=md" download>
             Export notes (.md)
           </a>
