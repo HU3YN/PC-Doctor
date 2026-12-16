@@ -1411,6 +1411,211 @@ Describe 'Get-PCDoctorRestartPending' {
     }
 }
 
+Describe 'Repair safety: firmware and Secure Boot' {
+    It 'names the firmware type' {
+        ConvertTo-PCDoctorFirmwareName 1 | Should -Be 'legacy'
+        ConvertTo-PCDoctorFirmwareName 2 | Should -Be 'uefi'
+        ConvertTo-PCDoctorFirmwareName 0 | Should -BeNullOrEmpty
+        ConvertTo-PCDoctorFirmwareName $null | Should -BeNullOrEmpty
+    }
+
+    It 'reads Secure Boot from the registry, off on legacy BIOS, $null when unreadable' {
+        Mock -ModuleName PCDoctorCollector Get-ItemProperty { [pscustomobject]@{ UEFISecureBootEnabled = 1 } }
+        Get-PCDoctorSecureBoot -Firmware 'uefi' | Should -BeTrue
+        Get-PCDoctorSecureBoot -Firmware 'legacy' | Should -BeFalse
+        Mock -ModuleName PCDoctorCollector Get-ItemProperty { [pscustomobject]@{ UEFISecureBootEnabled = 0 } }
+        Get-PCDoctorSecureBoot -Firmware 'uefi' | Should -BeFalse
+        Mock -ModuleName PCDoctorCollector Get-ItemProperty { throw 'no such key' }
+        Get-PCDoctorSecureBoot -Firmware 'uefi' | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Repair safety: BitLocker' {
+    It 'reads a drive from Win32_EncryptableVolume without its volume ID' {
+        $volume = [pscustomobject]@{ DriveLetter = 'c:'; ProtectionStatus = 1; VolumeType = 0; DeviceID = '\\?\Volume{1234}\'; PersistentVolumeID = '{abcd}' }
+        $drive = ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 1 -Percent 100
+        $drive.drive | Should -Be 'C:'
+        $drive.system | Should -BeTrue
+        $drive.encrypted | Should -BeTrue
+        $drive.protection | Should -Be 'on'
+        $drive.conversion | Should -Be 'encrypted'
+        $drive.percent_encrypted | Should -Be 100
+        (ConvertTo-Json -InputObject $drive) | Should -Not -Match 'Volume\{|abcd'
+    }
+
+    It 'tells suspended, off, locked and in-progress apart' {
+        $volume = [pscustomobject]@{ DriveLetter = 'D:'; ProtectionStatus = 0; VolumeType = 1 }
+        $suspended = ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 1 -Percent $null
+        $suspended.protection | Should -Be 'suspended'
+        $suspended.system | Should -BeFalse
+        (ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 0 -Percent 0).protection | Should -Be 'off'
+        (ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 0 -Percent 0).encrypted | Should -BeFalse
+        $encrypting = ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 2 -Percent 40
+        $encrypting.conversion | Should -Be 'encrypting'
+        $encrypting.encrypted | Should -BeTrue
+        $locked = [pscustomobject]@{ DriveLetter = 'E:'; ProtectionStatus = 2; VolumeType = 1 }
+        (ConvertTo-PCDoctorBitLockerDrive -Volume $locked -ConversionStatus $null -Percent $null).protection | Should -Be 'locked'
+        (ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 9 -Percent 250).percent_encrypted | Should -BeNullOrEmpty
+    }
+
+    It 'skips a volume without a drive letter' {
+        $volume = [pscustomobject]@{ DriveLetter = $null; ProtectionStatus = 1; VolumeType = 1 }
+        ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 1 -Percent 100 | Should -BeNullOrEmpty
+    }
+
+    It 'maps Explorer''s BitLocker property, unknown values to $null rather than off' {
+        (ConvertFrom-PCDoctorBitLockerShellValue -Value 1 -Drive 'C:').protection | Should -Be 'on'
+        (ConvertFrom-PCDoctorBitLockerShellValue -Value 2 -Drive 'C:').encrypted | Should -BeFalse
+        (ConvertFrom-PCDoctorBitLockerShellValue -Value 5 -Drive 'C:').protection | Should -Be 'suspended'
+        (ConvertFrom-PCDoctorBitLockerShellValue -Value 6 -Drive 'C:').protection | Should -Be 'locked'
+        (ConvertFrom-PCDoctorBitLockerShellValue -Value 8 -Drive 'C:').encrypted | Should -BeTrue
+        $unknown = ConvertFrom-PCDoctorBitLockerShellValue -Value $null -Drive 'd:'
+        $unknown.drive | Should -Be 'D:'
+        $unknown.encrypted | Should -BeNullOrEmpty
+        $unknown.protection | Should -BeNullOrEmpty
+        ConvertFrom-PCDoctorBitLockerShellValue -Value 1 -Drive 'C:\Users' | Should -BeNullOrEmpty
+    }
+
+    It 'lists fixed drives from WMI, leaves removable ones out, and falls back when WMI is refused' {
+        Mock -ModuleName PCDoctorCollector Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0; ConversionStatus = 1; EncryptionPercentage = 100 } }
+        Mock -ModuleName PCDoctorCollector Get-CimInstance {
+            @(
+                [pscustomobject]@{ DriveLetter = 'C:'; ProtectionStatus = 1; VolumeType = 0; ConversionStatus = 1 },
+                [pscustomobject]@{ DriveLetter = 'F:'; ProtectionStatus = 1; VolumeType = 2; ConversionStatus = 1 }
+            )
+        } -ParameterFilter { $Namespace -like '*MicrosoftVolumeEncryption' }
+        $result = Get-PCDoctorBitLocker
+        $result.source | Should -Be 'wmi'
+        @($result.drives).Count | Should -Be 1
+        $result.drives[0].drive | Should -Be 'C:'
+        $result.drives[0].protection | Should -Be 'on'
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'Access denied' }
+        Get-PCDoctorBitLocker | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Repair safety: TPM' {
+    It 'finds the version in either way Windows writes it' {
+        ConvertTo-PCDoctorTpmVersion '2.0, 0, 1.38' | Should -Be '2.0'
+        ConvertTo-PCDoctorTpmVersion '1.2, 2, 3' | Should -Be '1.2'
+        ConvertTo-PCDoctorTpmVersion 'Trusted Platform Module 2.0' | Should -Be '2.0'
+        ConvertTo-PCDoctorTpmVersion 'something 12.05' | Should -BeNullOrEmpty
+        ConvertTo-PCDoctorTpmVersion $null | Should -BeNullOrEmpty
+    }
+
+    It 'is ready only when on, activated and owned' {
+        $ready = ConvertTo-PCDoctorTpm -Tpm ([pscustomobject]@{ IsEnabled_InitialValue = $true; IsActivated_InitialValue = $true; IsOwned_InitialValue = $true; SpecVersion = '2.0, 0, 1.59' })
+        $ready.present | Should -BeTrue
+        $ready.ready | Should -BeTrue
+        $ready.version | Should -Be '2.0'
+        $off = ConvertTo-PCDoctorTpm -Tpm ([pscustomobject]@{ IsEnabled_InitialValue = $false; IsActivated_InitialValue = $true; IsOwned_InitialValue = $true; SpecVersion = '2.0, 0, 1.59' })
+        $off.ready | Should -BeFalse
+        $none = ConvertTo-PCDoctorTpm -Tpm $null
+        $none.present | Should -BeFalse
+    }
+
+    It 'falls back to Device Manager without administrator rights' {
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'Access denied' } -ParameterFilter { $Namespace -like '*MicrosoftTpm' }
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { @([pscustomobject]@{ Name = 'Trusted Platform Module 2.0' }) } -ParameterFilter { $ClassName -eq 'Win32_PnPEntity' }
+        $tpm = Get-PCDoctorTpm
+        $tpm.present | Should -BeTrue
+        $tpm.ready | Should -BeNullOrEmpty
+        $tpm.version | Should -Be '2.0'
+        $tpm.source | Should -Be 'devices'
+    }
+}
+
+Describe 'Repair safety: activation' {
+    It 'names the licence status and keeps no key' {
+        $licensed = ConvertTo-PCDoctorActivation -LicenseStatus 1 -GraceMinutes 0 -Edition 'Professional'
+        $licensed.status | Should -Be 'licensed'
+        $licensed.license_status | Should -Be 1
+        $licensed.grace_days | Should -BeNullOrEmpty
+        $licensed.edition | Should -Be 'Professional'
+        $grace = ConvertTo-PCDoctorActivation -LicenseStatus 3 -GraceMinutes 43200 -Edition $null
+        $grace.status | Should -Be 'grace'
+        $grace.grace_days | Should -Be 30
+        (ConvertTo-PCDoctorActivation -LicenseStatus 5 -GraceMinutes 0 -Edition 'Core').status | Should -Be 'notification'
+        (ConvertTo-PCDoctorActivation -LicenseStatus 0 -GraceMinutes 0 -Edition 'Core').status | Should -Be 'unlicensed'
+        (ConvertTo-PCDoctorActivation -LicenseStatus 4 -GraceMinutes 0 -Edition 'Core').status | Should -Be 'non_genuine'
+        $unknown = ConvertTo-PCDoctorActivation -LicenseStatus 'abc' -GraceMinutes 'x' -Edition ''
+        $unknown.status | Should -BeNullOrEmpty
+        $unknown.license_status | Should -BeNullOrEmpty
+        $unknown.edition | Should -BeNullOrEmpty
+    }
+
+    It 'asks only for the status and the grace period' {
+        Mock -ModuleName PCDoctorCollector Get-ItemProperty { [pscustomobject]@{ EditionID = 'Professional' } }
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { @([pscustomobject]@{ LicenseStatus = 1; GracePeriodRemaining = 0 }) }
+        $result = Get-PCDoctorActivation
+        $result.status | Should -Be 'licensed'
+        Should -Invoke -ModuleName PCDoctorCollector Get-CimInstance -ParameterFilter {
+            (@($Property) -join ',') -eq 'LicenseStatus,GracePeriodRemaining'
+        }
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'timed out' }
+        (Get-PCDoctorActivation).status | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Repair safety: System Restore and the Windows drive' {
+    It 'reads WMI dates with their offset' {
+        $time = ConvertFrom-PCDoctorWmiDate '20261210143005.123456-060'
+        $time.ToString('yyyy-MM-ddTHH:mm:ss') | Should -Be '2026-12-10T15:30:05'
+        $time.Kind | Should -Be 'Utc'
+        (ConvertFrom-PCDoctorWmiDate '20261210143005.000000+000').Hour | Should -Be 14
+        ConvertFrom-PCDoctorWmiDate 'yesterday' | Should -BeNullOrEmpty
+        ConvertFrom-PCDoctorWmiDate '20261399143005.000000+000' | Should -BeNullOrEmpty
+        ConvertFrom-PCDoctorWmiDate $null | Should -BeNullOrEmpty
+    }
+
+    It 'counts restore points and dates the newest, without their descriptions' {
+        $points = @(
+            [pscustomobject]@{ CreationTime = '20261201100000.000000+000'; Description = 'Installed Example' },
+            [pscustomobject]@{ CreationTime = '20261211100000.000000+000'; Description = 'Windows Update' }
+        )
+        $now = [datetime]::SpecifyKind([datetime]'2026-12-16T10:00:00', 'Utc')
+        $read = ConvertTo-PCDoctorRestorePoints -Points $points -Now $now
+        $read.restore_points | Should -Be 2
+        $read.newest_restore_point | Should -Be '2026-12-11T10:00:00Z'
+        $read.newest_age_days | Should -Be 5
+        (ConvertTo-Json -InputObject $read) | Should -Not -Match 'Example|Update'
+        $empty = ConvertTo-PCDoctorRestorePoints -Points @() -Now $now
+        $empty.restore_points | Should -Be 0
+        $empty.newest_age_days | Should -BeNullOrEmpty
+    }
+
+    It 'says on or off from the flag and the policy, points only when they can be read' {
+        Mock -ModuleName PCDoctorCollector Get-ItemProperty { [pscustomobject]@{ RPSessionInterval = 1 } } -ParameterFilter { $Name -eq 'RPSessionInterval' }
+        Mock -ModuleName PCDoctorCollector Get-ItemProperty { throw 'no policy' } -ParameterFilter { $Name -eq 'DisableSR' }
+        Mock -ModuleName PCDoctorCollector Get-CimInstance { throw 'Access denied' }
+        $restore = Get-PCDoctorSystemRestore
+        $restore.enabled | Should -BeTrue
+        $restore.points_read | Should -BeFalse
+        $restore.restore_points | Should -BeNullOrEmpty
+        Mock -ModuleName PCDoctorCollector Get-ItemProperty { [pscustomobject]@{ DisableSR = 1 } } -ParameterFilter { $Name -eq 'DisableSR' }
+        (Get-PCDoctorSystemRestore).enabled | Should -BeFalse
+    }
+}
+
+Describe 'Repair safety: console lines' {
+    It 'names encrypted drives and a Windows that is not activated' {
+        $safety = [ordered]@{
+            bitlocker  = [ordered]@{ source = 'wmi'; drives = @(
+                    [ordered]@{ drive = 'C:'; encrypted = $true; protection = 'on' },
+                    [ordered]@{ drive = 'D:'; encrypted = $false; protection = 'off' }
+                ) }
+            activation = [ordered]@{ status = 'notification' }
+        }
+        $lines = Format-PCDoctorSafetyLines -Safety $safety
+        $lines.Count | Should -Be 2
+        $lines[0] | Should -Match 'BitLocker is on for C:\.'
+        $lines[1] | Should -Match 'not activated'
+        (Format-PCDoctorSafetyLines -Safety $null).Count | Should -Be 0
+        $quiet = [ordered]@{ bitlocker = $null; activation = [ordered]@{ status = 'licensed' } }
+        (Format-PCDoctorSafetyLines -Safety $quiet).Count | Should -Be 0
+    }
+}
+
 Describe 'Reading this PC' {
     It 'reads specs without names or serial numbers' {
         $specs = Get-PCDoctorSpecs
@@ -1426,6 +1631,20 @@ Describe 'Reading this PC' {
         $json = ConvertTo-Json -InputObject $specs -Depth 8
         $json | Should -Not -Match ([regex]::Escape($env:COMPUTERNAME))
         $json | Should -Not -Match '(?i)serial'
+    }
+
+    It 'reads the repair safety facts without keys or names' {
+        $safety = Get-PCDoctorSafety
+        $safety.elevated | Should -BeOfType [bool]
+        $safety.Contains('bitlocker') | Should -BeTrue
+        $safety.Contains('activation') | Should -BeTrue
+        $safety.firmware | Should -BeIn @('uefi', 'legacy', $null)
+        $safety.system_restore.Contains('enabled') | Should -BeTrue
+        $safety.system_drive.free_bytes | Should -BeGreaterThan 0
+        $json = ConvertTo-Json -InputObject $safety -Depth 8
+        $json | Should -Not -Match ([regex]::Escape($env:COMPUTERNAME))
+        $json | Should -Not -Match '\d{6}-\d{6}-\d{6}'
+        $json | Should -Not -Match '(?i)recovery|product_?key|volume\{'
     }
 
     It 'reads events and disks in the documented shape' {

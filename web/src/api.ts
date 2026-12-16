@@ -307,6 +307,41 @@ export interface CaptureFacts {
   };
   /** A network test run's numbers. */
   network_test?: NetworkTestFacts;
+  /** Collector 1.0.9 quick check and capture: what to know before working on the PC. */
+  safety?: SafetyFacts;
+}
+
+/** One fixed drive's encryption (specs.json safety.bitlocker). */
+export interface SafetyDrive {
+  drive: string;
+  system?: boolean | null;
+  encrypted?: boolean | null;
+  /** "on", "off", "suspended" or "locked"; null when not read. */
+  protection?: string | null;
+  conversion?: string | null;
+  percent_encrypted?: number | null;
+}
+
+/** Repair safety facts (specs.json safety, collector 1.0.9). */
+export interface SafetyFacts {
+  elevated?: boolean | null;
+  bitlocker?: { source?: "wmi" | "shell" | string | null; drives: SafetyDrive[] } | null;
+  tpm?: { present?: boolean | null; ready?: boolean | null; version?: string | null } | null;
+  firmware?: "uefi" | "legacy" | string | null;
+  secure_boot?: boolean | null;
+  activation?: {
+    /** licensed, unlicensed, grace, notification or non_genuine. */
+    status?: string | null;
+    grace_days?: number | null;
+    edition?: string | null;
+  } | null;
+  system_restore?: {
+    enabled?: boolean | null;
+    points_read?: boolean | null;
+    restore_points?: number | null;
+    newest_age_days?: number | null;
+  } | null;
+  system_drive?: { drive?: string | null; free_bytes?: number | null; size_bytes?: number | null } | null;
 }
 
 /** One ping target of a network test: the router or a public host. */

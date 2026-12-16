@@ -17,7 +17,8 @@ ends (see "CPU temperature" below). It works from a USB stick, with no internet,
 3. Choose:
    - **Quick health check** (well under a minute: 4 seconds on the owner's
      PC, 2026-11-15): specs, crash and hardware events from the last 30
-     days, disk health.
+     days, disk health, and what to know before a repair (BitLocker,
+     activation, System Restore, TPM and Secure Boot; from 1.0.9).
    - **Performance capture** (5 minutes): the same, plus frame times and
      sensor readings while a game or stress test runs. Start the game first.
      If nothing is running, the collector says so and waits (see below).

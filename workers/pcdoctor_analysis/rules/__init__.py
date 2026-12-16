@@ -61,6 +61,7 @@ def _load() -> None:
         memtest,
         network,
         performance,
+        safety,
         storage,
         stress,
         system,

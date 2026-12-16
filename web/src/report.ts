@@ -81,6 +81,9 @@ export function testsRun(run: RunDetail): string[] {
     if (errors !== null) parts.push(errors === 0 ? "no data errors" : plural(errors, "data error"));
     tests.push(`Disk test: ${parts.filter(Boolean).join(", ")}`);
   }
+  if (run.capture_facts?.safety) {
+    tests.push("Before the repair: drive encryption (BitLocker), Windows activation, System Restore, TPM and Secure Boot");
+  }
   const network = run.capture_facts?.network_test;
   if (run.mode === "network_test" || network) {
     const seconds = num(network?.seconds);

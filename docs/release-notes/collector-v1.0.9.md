@@ -37,6 +37,21 @@ Fixes from an independent review of 1.0.8 (2026-12-15).
   Quit and the switch to the local network no longer fail when the server
   process has already ended.
 
+## New: checks before a repair
+
+The quick check and the capture now read what a technician must know before
+touching the PC, and the run page shows it at the top under "Before you
+start": BitLocker or device encryption per fixed drive (get the recovery key
+before a BIOS update or a motherboard, TPM or drive change), the TPM, UEFI
+or legacy BIOS and Secure Boot, Windows activation, System Restore and its
+newest restore point, and free space on the Windows drive. The console says
+straight away when a drive is encrypted or Windows is not activated. Without
+administrator rights some of it falls back to what a normal user can read
+(restore points and TPM readiness are then not read). No recovery key,
+product key or volume ID is read or kept. Three new checks:
+`safety.bitlocker_on` (a note), `safety.windows_not_activated` (a warning; a
+grace period is a note) and `safety.no_restore_point` (a note).
+
 ## New: a memory test
 
 - `MemoryTest.cmd` (and the Memory test button in the PC Doctor window)

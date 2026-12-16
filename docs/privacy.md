@@ -90,6 +90,7 @@ capture and is not installed.
 | Devices Device Manager shows with a problem: problem code and device class, and the device name only for hardware classes such as graphics, disks and network (from 1.0.7). Names of Bluetooth, audio, phone, printer and input devices are not kept: people name those | Windows (CIM, `Win32_PnPEntity`) | Missing drivers, devices Windows stopped |
 | Page file: managed by Windows or not, how many, total size; no file paths (from 1.0.7) | Windows (CIM, `Win32_PageFileUsage`) | A page file turned off makes programs crash when RAM fills |
 | Whether Windows is waiting for a restart to finish updates: yes or no only (from 1.0.8) | Two registry keys Windows Update and component servicing set | A restart that is due is a common reason a PC acts oddly |
+| Before a repair (from 1.0.9, quick check and capture): for each fixed drive its letter and whether BitLocker or device encryption is on, off or suspended; whether a TPM is there, ready and its version; UEFI or legacy BIOS and whether Secure Boot is on; whether Windows is activated (the status and grace period only) and its edition name; whether System Restore is on, how many restore points there are and the age of the newest; free space on the Windows drive. **Never** the BitLocker recovery key or its ID, volume IDs, the product key or any part of it, restore point descriptions, or the account that signs in | Windows (CIM: `Win32_EncryptableVolume`, `Win32_Tpm`, `SoftwareLicensingProduct`, `SystemRestore`, `Win32_LogicalDisk`; Explorer's BitLocker property and Device Manager without administrator rights; the registry's Secure Boot, System Restore and edition values) | So the technician gets the recovery key before a BIOS update or a hardware change, and knows about activation and restore points before starting |
 | Hardware events from the last 30 days: hardware errors (WHEA), unexpected shutdowns, blue-screen stop codes, thermal shutdowns, memory test results, disk errors, graphics driver resets, firmware speed limits | Windows System event log | Crashes and failing parts |
 | Frame times of **one** program during a capture | PresentMon | Stutter and frame rate |
 | Temperatures, loads, clock speeds, power, fan speed, memory use during a capture | LibreHardwareMonitor (if running), LibreHardwareMonitorLib through the temporary driver (if you allowed it), or Windows itself and `nvidia-smi` | Overheating, throttling, bottlenecks |
@@ -132,6 +133,7 @@ turn them on (from collector 1.0.9).
 
 - **No names.** Not the computer name, not user names, not the Windows owner.
 - **No serial numbers.** Not of the PC, the board, the disks or the memory.
+- **No keys.** Not the BitLocker recovery key or its ID, not the Windows product key or any part of it.
 - **No network identity.** No IP or MAC addresses, no Wi-Fi names (SSID) or access point addresses (BSSID), also not in the network test.
 - **No files.** No file names, folders, documents, or browser data.
 - **No list of what is installed, and only the drawing programs' names.**

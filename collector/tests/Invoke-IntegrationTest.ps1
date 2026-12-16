@@ -84,6 +84,8 @@ Assert-That ($specs.memory.modules -is [array]) 'specs: memory modules is a list
 Assert-That ($specs.gpu -is [array]) 'specs: gpu is a list'
 Assert-That ($specs.power_plan_guid -match '^[0-9a-f-]{36}$') 'specs: power plan GUID'
 Assert-That ($specs.os.caption -and $specs.os.build) 'specs: Windows caption and build'
+Assert-That ($specs.safety -and $specs.safety.system_drive.free_bytes -gt 0) 'specs: safety facts with free space on the Windows drive'
+Assert-That ($specs.safety.elevated -is [bool]) 'specs: safety says whether it ran as administrator'
 
 $events = Read-Json 'events.json'
 Assert-That ($events.window_days -eq 30) 'events: window_days'

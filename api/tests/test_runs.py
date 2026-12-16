@@ -656,3 +656,136 @@ def test_network_facts_of_the_wrong_type_become_null():
     wifi = facts["wifi"]
     assert wifi["read"] is None and wifi["roams"] is None and wifi["band"] is None
     assert wifi["channel"] == 6 and wifi["signal_pct"] == 1.5
+
+
+_SAFETY = {
+    "elevated": False,
+    "bitlocker": {
+        "source": "shell",
+        "drives": [
+            {
+                "drive": "c:",
+                "system": True,
+                "encrypted": True,
+                "protection": "on",
+                "conversion": "encrypted",
+                "percent_encrypted": None,
+                "recovery_key": "123456-123456-123456-123456-123456-123456-123456-123456",
+                "volume_id": "{1234-abcd}",
+            }
+        ],
+    },
+    "tpm": {"present": True, "ready": None, "version": "2.0", "source": "devices"},
+    "firmware": "uefi",
+    "secure_boot": True,
+    "activation": {
+        "status": "notification",
+        "license_status": 5,
+        "grace_days": None,
+        "edition": "Professional",
+        "product_key": "XXXXX-XXXXX-XXXXX-XXXXX-3V66T",
+    },
+    "system_restore": {
+        "enabled": True,
+        "points_read": False,
+        "restore_points": None,
+        "newest_restore_point": None,
+        "newest_age_days": None,
+    },
+    "system_drive": {"drive": "C:", "free_bytes": 41_000_000_000, "size_bytes": 476_000_000_000},
+}
+
+
+def test_capture_facts_carry_the_safety_facts_and_findings(client):
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    specs = json.loads(files["specs.json"])
+    specs["safety"] = _SAFETY
+    files["specs.json"] = json.dumps(specs).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    body = client.get(f"/api/runs/{run_id}").json()
+    safety = body["capture_facts"]["safety"]
+    assert safety["elevated"] is False
+    assert safety["bitlocker"]["source"] == "shell"
+    assert safety["bitlocker"]["drives"] == [
+        {
+            "drive": "C:",
+            "system": True,
+            "encrypted": True,
+            "protection": "on",
+            "conversion": "encrypted",
+            "percent_encrypted": None,
+        }
+    ]
+    assert safety["tpm"] == {"present": True, "ready": None, "version": "2.0"}
+    assert safety["firmware"] == "uefi" and safety["secure_boot"] is True
+    assert safety["activation"] == {
+        "status": "notification",
+        "grace_days": None,
+        "edition": "Professional",
+    }
+    assert safety["system_restore"]["enabled"] is True
+    assert safety["system_drive"]["free_bytes"] == 41_000_000_000
+    text = json.dumps(body["capture_facts"])
+    assert "123456" not in text and "3V66T" not in text and "abcd" not in text
+    codes = {f["code"] for f in body["findings"]}
+    assert {"safety.bitlocker_on", "safety.windows_not_activated"} <= codes
+
+
+def test_safety_facts_of_the_wrong_type_or_word_become_null():
+    from pcdoctor_api.routers.runs import safety_facts
+
+    assert safety_facts(None) == {} and safety_facts("on") == {} and safety_facts([]) == {}
+    facts = safety_facts(
+        {
+            "elevated": "yes",
+            "bitlocker": {
+                "source": "registry",
+                "drives": [
+                    {"drive": "C:", "encrypted": "true", "protection": "ON", "conversion": 1},
+                    {"drive": "C:\\Users\\Sam", "encrypted": True},
+                    {"drive": 3},
+                    "D:",
+                    {"drive": "E:", "percent_encrypted": 250, "system": 1},
+                ]
+                * 10,
+            },
+            "tpm": {"present": 1, "ready": "no", "version": "3.0"},
+            "firmware": "UEFI",
+            "secure_boot": "on",
+            "activation": {"status": "Licensed", "grace_days": -4, "edition": "Pro <b>"},
+            "system_restore": {
+                "enabled": 1,
+                "points_read": "yes",
+                "restore_points": "4",
+                "newest_age_days": float("nan"),
+            },
+            "system_drive": {"drive": "Windows", "free_bytes": -1, "size_bytes": True},
+        }
+    )
+    assert facts["elevated"] is None
+    assert facts["bitlocker"]["source"] is None
+    drives = facts["bitlocker"]["drives"]
+    assert len(drives) <= 26
+    assert {d["drive"] for d in drives} == {"C:", "E:"}
+    first = drives[0]
+    assert first["encrypted"] is None and first["protection"] is None
+    assert first["conversion"] is None
+    e = next(d for d in drives if d["drive"] == "E:")
+    assert e["percent_encrypted"] is None and e["system"] is None
+    assert facts["tpm"] == {"present": None, "ready": None, "version": None}
+    assert facts["firmware"] is None and facts["secure_boot"] is None
+    assert facts["activation"] == {"status": None, "grace_days": None, "edition": None}
+    restore = facts["system_restore"]
+    assert restore == {
+        "enabled": None,
+        "points_read": None,
+        "restore_points": None,
+        "newest_age_days": None,
+    }
+    assert facts["system_drive"] == {"drive": None, "free_bytes": None, "size_bytes": None}
+    junk_parts = safety_facts({"bitlocker": {"drives": "C:"}, "tpm": "yes", "activation": 1})
+    assert junk_parts["bitlocker"] is None and junk_parts["tpm"] is None
+    assert junk_parts["activation"] is None and junk_parts["system_restore"] is None

@@ -267,6 +267,123 @@ def _page_file(draw: st.DrawFn) -> Any:
     }
 
 
+def _words(*words: str) -> st.SearchStrategy[Any]:
+    """One of the words the collector writes, or something close to it."""
+    return _field(
+        st.one_of(
+            st.none(),
+            st.sampled_from(words),
+            st.sampled_from([w.upper() for w in words] + [" on", "", "Off"]),
+            st.text(max_size=12),
+        )
+    )
+
+
+_drive_letter = _field(
+    st.one_of(
+        st.sampled_from(["C:", "D:", "c:", "Z:", "C", "C:\\", "CD:", "\u00e9:", ""]),
+        st.text(max_size=4),
+    )
+)
+
+
+@st.composite
+def _safety_drive(draw: st.DrawFn) -> Any:
+    return {
+        "drive": draw(_drive_letter),
+        "system": draw(_flag),
+        "encrypted": draw(_flag),
+        "protection": draw(_words("on", "off", "suspended", "locked")),
+        "conversion": draw(
+            _words("encrypted", "decrypted", "encrypting", "decrypting")
+        ),
+        "percent_encrypted": draw(_field(st.one_of(st.none(), st.integers(-5, 300)))),
+    }
+
+
+@st.composite
+def safety(draw: st.DrawFn) -> Any:
+    """specs.json safety (collector 1.0.9): the repair safety facts."""
+    return {
+        "elevated": draw(_flag),
+        "bitlocker": draw(
+            st.one_of(
+                st.fixed_dictionaries(
+                    {
+                        "source": _words("wmi", "shell"),
+                        "drives": st.one_of(
+                            st.lists(_safety_drive(), max_size=30), junk
+                        ),
+                    }
+                ),
+                junk,
+            )
+        ),
+        "tpm": draw(
+            st.one_of(
+                st.fixed_dictionaries(
+                    {"present": _flag, "ready": _flag, "version": _words("2.0", "1.2")}
+                ),
+                junk,
+            )
+        ),
+        "firmware": draw(_words("uefi", "legacy")),
+        "secure_boot": draw(_flag),
+        "activation": draw(
+            st.one_of(
+                st.fixed_dictionaries(
+                    {
+                        "status": _words(
+                            "licensed",
+                            "unlicensed",
+                            "grace",
+                            "notification",
+                            "non_genuine",
+                        ),
+                        "license_status": _field(
+                            st.one_of(st.none(), st.integers(-1, 9))
+                        ),
+                        "grace_days": _hours,
+                        "edition": _words("Professional", "Core", "Enterprise"),
+                    }
+                ),
+                junk,
+            )
+        ),
+        "system_restore": draw(
+            st.one_of(
+                st.fixed_dictionaries(
+                    {
+                        "enabled": _flag,
+                        "points_read": _flag,
+                        "restore_points": _field(
+                            st.one_of(st.none(), st.integers(-2, 100))
+                        ),
+                        "newest_age_days": _hours,
+                    }
+                ),
+                junk,
+            )
+        ),
+        "system_drive": draw(
+            st.one_of(
+                st.fixed_dictionaries(
+                    {
+                        "drive": _drive_letter,
+                        "free_bytes": _field(
+                            st.one_of(st.none(), st.integers(-1, 2**60))
+                        ),
+                        "size_bytes": _field(
+                            st.one_of(st.none(), st.integers(-1, 2**60))
+                        ),
+                    }
+                ),
+                junk,
+            )
+        ),
+    }
+
+
 _mwh = _field(st.one_of(st.none(), st.integers(0, 600_000), st.floats(0, 600_000)))
 _day_text = _field(
     st.one_of(
@@ -759,6 +876,9 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
             document["page_file"] = draw(st.one_of(_page_file(), junk))
         if draw(st.booleans()):
             document["restart_pending"] = draw(_flag)
+        # Collector 1.0.9: the repair safety facts.
+        if draw(st.booleans()):
+            document["safety"] = draw(st.one_of(safety(), junk))
         if draw(st.booleans()):
             _as_dict(document, "os")["uptime_hours"] = draw(_hours)
         # Collector 1.0.9: Windows' battery report, and the WMI numbers beside it.

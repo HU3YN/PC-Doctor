@@ -7,7 +7,7 @@ says what it could not check.
 | File | Contents |
 |---|---|
 | `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, `disk_test` for a disk test run, `network_test` for a network test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
-| `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable), `battery_report` (from 1.0.9, laptops only: Windows' own battery report, see below) |
+| `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable), `safety` (from 1.0.9, quick check and capture only: what to know before a repair, see below), `battery_report` (from 1.0.9, laptops only: Windows' own battery report, see below) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
 | `events_all.json` | Optional, only with `-AllEvents` (from collector 1.0.9). `window_days`, `collected_at`, `logs`, `levels`, `max_events`, `truncated`, `events[]` (`time`, `log`, `provider`, `id`, `level`, `message`), `errors[]` |
 | `disks.json` | `physical_disks[]` (`name`, `media_type`, `bus_type`, `health_status`, `operational_status`, `size_bytes`, `firmware`, `reliability`, `number`) and `volumes[]` (`drive_letter`, `file_system`, `size_bytes`, `free_bytes`, `health_status`, `is_system`, `disk_number`: the `number` of the disk holding it, from 1.0.7) |
@@ -119,6 +119,37 @@ means the same as `null`.
 - `specs.json` `restart_pending` (added 2026-12-14, collector 1.0.8): `true`
   when Windows waits for a restart to finish installing updates, `false` when
   not, `null` when the registry could not be read.
+- `specs.json` `safety` (added 2026-12-16, collector 1.0.9): written by
+  `Collect-PCDoctor.ps1` (quick check and capture), not by the load, disk,
+  memory or network tests. Each part is read on its own and is `null` when it
+  could not be read; without administrator rights some parts fall back to
+  what a normal user can read. Fields: `elevated` (the collector ran as
+  administrator); `bitlocker` (`source`: `wmi` from Win32_EncryptableVolume
+  as administrator, or `shell` from Explorer's "BitLocker protection"
+  property; `drives`: at most 26 fixed drives, removable ones left out, each
+  `drive` (`C:`), `system` (holds Windows), `encrypted`, `protection` (`on`,
+  `off`, `suspended`: encrypted with the key in the clear until resumed,
+  `locked`), `conversion` (`encrypted`, `decrypted`, `encrypting`,
+  `decrypting`, `encryption_paused`, `decryption_paused`) and
+  `percent_encrypted` (WMI only); an unknown value is `null`, never `off`);
+  `tpm` (`present`, `ready`: on, activated and owned, `null` without
+  administrator rights, `version`: `2.0` or `1.2`, `source`: `wmi` or
+  `devices` for Device Manager); `firmware` (`uefi` or `legacy`, from
+  GetFirmwareType); `secure_boot` (Windows' `UEFISecureBootEnabled` flag;
+  `false` on legacy BIOS); `activation` (`status`: `licensed`, `unlicensed`,
+  `grace`, `notification`, `non_genuine`, or `null`; `license_status`, the
+  number behind it; `grace_days`, only in a grace period; `edition`, the
+  registry's `EditionID` such as `Professional` or `Core`); `system_restore`
+  (`enabled`, from Windows' `RPSessionInterval` flag, on when system
+  protection is on for at least one drive, `false` when turned off by policy;
+  `points_read`, whether the restore points could be listed, which needs
+  administrator rights; `restore_points`, how many; `newest_restore_point`
+  (UTC) and `newest_age_days`); `system_drive` (`drive`, `free_bytes`,
+  `size_bytes` of the Windows drive). Never collected: BitLocker recovery
+  keys or their IDs, volume IDs, product keys or any part of one, restore
+  point descriptions, the account that signs in. The API passes these field
+  by field to the run page (`capture_facts.safety`), with every value checked
+  for type and for the words above; anything else becomes `null`.
 - `specs.json` `battery_report` (added 2026-12-16, collector 1.0.9): only on
   a PC with a battery (WMI `BatteryStaticData` or `Win32_Battery`), where the
   collector loads `PCDoctorBattery.psm1` and runs

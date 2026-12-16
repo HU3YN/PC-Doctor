@@ -290,6 +290,16 @@ if ($null -ne $specs['battery'] -or @(Get-PCDoctorCim -ClassName 'Win32_Battery'
         if ($specs['battery_report'] -and $specs['battery_report']['error']) { Add-Warning ('Battery report: ' + $specs['battery_report']['error']) }
     } catch { Add-Warning 'Battery report: PCDoctorBattery.psm1 could not be loaded.' }
 }
+# What to know before working on the PC: drive encryption, TPM, Secure Boot,
+# activation, System Restore, free space (docs/run-format.md safety).
+Write-Step 'Checking drive encryption, activation and System Restore ...'
+try {
+    $specs['safety'] = Get-PCDoctorSafety
+    foreach ($line in (Format-PCDoctorSafetyLines -Safety $specs['safety'])) {
+        $log.Add(('{0}  {1}' -f (Get-Date).ToString('HH:mm:ss'), $line))
+        Write-Host "  ! $line" -ForegroundColor Yellow
+    }
+} catch { $log.Add("Safety checks: $($_.Exception.Message)") }
 Write-PCDoctorJson -Object $specs -Path (Join-Path $runDir 'specs.json')
 
 Write-Step "Reading hardware events from the last $EventDays days ..."

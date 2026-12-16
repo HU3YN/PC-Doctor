@@ -85,6 +85,13 @@ describe("testsRun", () => {
     ]);
   });
 
+  it("names the before-repair checks when the run has them", () => {
+    expect(testsRun(run({ mode: "quick", capture_facts: { safety: { secure_boot: true } } }))).toEqual([
+      "Quick health check: Windows, drives, event logs, drivers and temperatures",
+      "Before the repair: drive encryption (BitLocker), Windows activation, System Restore, TPM and Secure Boot",
+    ]);
+  });
+
   it("says power test and game capture", () => {
     const tests = testsRun(
       run({

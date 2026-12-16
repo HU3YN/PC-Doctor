@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 import time
 import zipfile
 from pathlib import PurePosixPath
@@ -336,6 +337,9 @@ def capture_facts(path: Any) -> dict[str, Any]:
     report = specs.get("battery_report")
     if isinstance(report, dict):
         facts["battery"] = _battery_facts(report)
+    safety = safety_facts(specs.get("safety"))
+    if safety:
+        facts["safety"] = safety
     capture = manifest.get("capture")
     capture = capture if isinstance(capture, dict) else {}
     overhead = capture.get("overhead")
@@ -496,6 +500,118 @@ def network_test_facts(test: Any) -> dict[str, Any]:
         else None,
         "wifi": _network_subset(wifi, _NETWORK_WIFI_KEYS) if isinstance(wifi, dict) else None,
     }
+
+
+# specs.json "safety" (collector 1.0.9): what to know before working on the
+# PC. Each value is checked for type and for the words the collector writes;
+# anything else becomes null, so a hand-made zip can neither show junk nor
+# smuggle text (a recovery key, say) onto the page.
+_PROTECTION_WORDS = frozenset(("on", "off", "suspended", "locked"))
+_CONVERSION_WORDS = frozenset(
+    ("decrypted", "encrypted", "encrypting", "decrypting")
+    + ("encryption_paused", "decryption_paused")
+)
+_ACTIVATION_WORDS = frozenset(("licensed", "unlicensed", "grace", "notification", "non_genuine"))
+_DRIVE_LETTER = re.compile(r"[A-Za-z]:")
+_EDITION = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")
+_TPM_VERSIONS = frozenset(("1.2", "2.0"))
+
+
+def _flag(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _word(value: Any, words: frozenset[str]) -> str | None:
+    return value if isinstance(value, str) and value in words else None
+
+
+def _letter(value: Any) -> str | None:
+    if isinstance(value, str) and _DRIVE_LETTER.fullmatch(value):
+        return value.upper()
+    return None
+
+
+def _count(value: Any, limit: float = _DISK_NUMBER_LIMIT) -> int | float | None:
+    number = _disk_number(value)
+    return number if number is not None and number <= limit else None
+
+
+def safety_facts(safety: Any) -> dict[str, Any]:
+    """The repair safety facts for the run page's "Before you start" box:
+    BitLocker per drive, TPM, Secure Boot, firmware, activation, System
+    Restore and free space on the Windows drive. {} when the run has none."""
+    if not isinstance(safety, dict):
+        return {}
+    body: dict[str, Any] = {"elevated": _flag(safety.get("elevated"))}
+    bitlocker = safety.get("bitlocker")
+    if isinstance(bitlocker, dict) and isinstance(bitlocker.get("drives"), list):
+        drives = []
+        for entry in bitlocker["drives"][:26]:
+            letter = _letter(entry.get("drive")) if isinstance(entry, dict) else None
+            if letter is None:
+                continue
+            drives.append(
+                {
+                    "drive": letter,
+                    "system": _flag(entry.get("system")),
+                    "encrypted": _flag(entry.get("encrypted")),
+                    "protection": _word(entry.get("protection"), _PROTECTION_WORDS),
+                    "conversion": _word(entry.get("conversion"), _CONVERSION_WORDS),
+                    "percent_encrypted": _count(entry.get("percent_encrypted"), 100),
+                }
+            )
+        body["bitlocker"] = {
+            "source": _word(bitlocker.get("source"), frozenset(("wmi", "shell"))),
+            "drives": drives,
+        }
+    else:
+        body["bitlocker"] = None
+    tpm = safety.get("tpm")
+    body["tpm"] = (
+        {
+            "present": _flag(tpm.get("present")),
+            "ready": _flag(tpm.get("ready")),
+            "version": _word(tpm.get("version"), _TPM_VERSIONS),
+        }
+        if isinstance(tpm, dict)
+        else None
+    )
+    body["firmware"] = _word(safety.get("firmware"), frozenset(("uefi", "legacy")))
+    body["secure_boot"] = _flag(safety.get("secure_boot"))
+    activation = safety.get("activation")
+    if isinstance(activation, dict):
+        edition = activation.get("edition")
+        body["activation"] = {
+            "status": _word(activation.get("status"), _ACTIVATION_WORDS),
+            "grace_days": _count(activation.get("grace_days"), 10000),
+            "edition": edition
+            if isinstance(edition, str) and _EDITION.fullmatch(edition)
+            else None,
+        }
+    else:
+        body["activation"] = None
+    restore = safety.get("system_restore")
+    body["system_restore"] = (
+        {
+            "enabled": _flag(restore.get("enabled")),
+            "points_read": _flag(restore.get("points_read")),
+            "restore_points": _count(restore.get("restore_points"), 100000),
+            "newest_age_days": _count(restore.get("newest_age_days"), 100000),
+        }
+        if isinstance(restore, dict)
+        else None
+    )
+    space = safety.get("system_drive")
+    body["system_drive"] = (
+        {
+            "drive": _letter(space.get("drive")),
+            "free_bytes": _count(space.get("free_bytes")),
+            "size_bytes": _count(space.get("size_bytes")),
+        }
+        if isinstance(space, dict)
+        else None
+    )
+    return body
 
 
 def detail(db: Session, run: Run) -> RunDetail:

@@ -768,6 +768,426 @@ function Get-PCDoctorSpecs {
     }
 }
 
+# ------------------------------------------------------------ repair safety
+# What a technician must know before touching the PC (docs/run-format.md
+# specs.json safety): drive encryption, the TPM, Secure Boot, the firmware
+# type, Windows activation, System Restore and free space on the Windows
+# drive. Read-only and quick. Several of these need administrator rights for
+# the full answer; without them each part falls back to what a normal user
+# can read, or to $null ("not read"). Deliberately NOT collected: BitLocker
+# recovery keys or their IDs, volume IDs, product keys, the account that
+# signs in.
+
+$script:FirmwareTypeSource = @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class PCDoctorFirmwareType {
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFirmwareType(out int firmwareType);
+
+    // 1 = legacy BIOS, 2 = UEFI, 0 = unknown.
+    public static int Read() {
+        int value;
+        if (!GetFirmwareType(out value)) { return 0; }
+        return value;
+    }
+}
+'@
+
+function ConvertTo-PCDoctorFirmwareName {
+    # GetFirmwareType's number as a word: 1 legacy, 2 uefi, else $null.
+    param($Value)
+    switch ([string]$Value) {
+        '1' { return 'legacy' }
+        '2' { return 'uefi' }
+        default { return $null }
+    }
+}
+
+function Get-PCDoctorFirmwareType {
+    try {
+        if (-not ('PCDoctorFirmwareType' -as [type])) { Add-PCDoctorType -Source $script:FirmwareTypeSource }
+        return (ConvertTo-PCDoctorFirmwareName ([PCDoctorFirmwareType]::Read()))
+    } catch { return $null }
+}
+
+function Get-PCDoctorRegistryValue {
+    # One registry value, or $null when the key or the value is missing or
+    # cannot be read.
+    param([string]$Key, [string]$Name)
+    try {
+        $item = Get-ItemProperty -LiteralPath $Key -Name $Name -ErrorAction Stop
+        return $item.$Name
+    } catch { return $null }
+}
+
+function Get-PCDoctorSecureBoot {
+    # Windows' own Secure Boot flag (readable without administrator rights,
+    # unlike Confirm-SecureBootUEFI). Legacy BIOS has no Secure Boot.
+    param([string]$Firmware)
+    if ($Firmware -eq 'legacy') { return $false }
+    $value = Get-PCDoctorRegistryValue -Key 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -Name 'UEFISecureBootEnabled'
+    if ($null -eq $value) { return $null }
+    try { return ([int]$value -eq 1) } catch { return $null }
+}
+
+# Win32_EncryptableVolume ConversionStatus as a word.
+$script:BitLockerConversion = @{
+    0 = 'decrypted'; 1 = 'encrypted'; 2 = 'encrypting'; 3 = 'decrypting'
+    4 = 'encryption_paused'; 5 = 'decryption_paused'
+}
+
+function ConvertTo-PCDoctorBitLockerDrive {
+    # One drive from Win32_EncryptableVolume (administrator rights): its
+    # letter, whether it holds Windows, whether it is encrypted and whether
+    # BitLocker protection is on, suspended (encrypted, but the key is in the
+    # clear until it is resumed) or off. Volume IDs are not kept.
+    param($Volume, $ConversionStatus, $Percent)
+    $letter = Get-PCDoctorTrimmed $Volume.DriveLetter
+    if (-not $letter -or $letter -notmatch '^[A-Za-z]:$') { return $null }
+    $conversion = $null
+    if ($null -ne $ConversionStatus) {
+        try { $conversion = $script:BitLockerConversion[[int]$ConversionStatus] } catch { $conversion = $null }
+    }
+    $encrypted = $null
+    if ($conversion) { $encrypted = ($conversion -ne 'decrypted') }
+    $protection = $null
+    switch ([string]$Volume.ProtectionStatus) {
+        '1' { $protection = 'on' }
+        '2' { $protection = 'locked' }
+        '0' {
+            if ($encrypted -eq $true) { $protection = 'suspended' }
+            elseif ($encrypted -eq $false) { $protection = 'off' }
+        }
+    }
+    $system = $null
+    if ($null -ne $Volume.VolumeType) { $system = ([string]$Volume.VolumeType -eq '0') }
+    $percentValue = $null
+    if ($null -ne $Percent) {
+        try { $percentValue = [int]$Percent } catch { $percentValue = $null }
+        if ($null -ne $percentValue -and ($percentValue -lt 0 -or $percentValue -gt 100)) { $percentValue = $null }
+    }
+    return [ordered]@{
+        drive             = $letter.ToUpperInvariant()
+        system            = $system
+        encrypted         = $encrypted
+        protection        = $protection
+        conversion        = $conversion
+        percent_encrypted = $percentValue
+    }
+}
+
+function ConvertFrom-PCDoctorBitLockerShellValue {
+    # Explorer's "BitLocker protection" property of a drive (readable without
+    # administrator rights): 1 on, 2 off, 3 encrypting, 4 decrypting,
+    # 5 suspended, 6 on and locked, 8 encrypted but waiting for activation
+    # (the key still in the clear). Empty or anything else: $null, not
+    # "off", since a wrong "off" is the costly mistake.
+    param($Value, [string]$Drive)
+    if ($Drive -notmatch '^[A-Za-z]:$') { return $null }
+    $encrypted = $null
+    $protection = $null
+    $conversion = $null
+    switch ([string]$Value) {
+        '1' { $encrypted = $true; $protection = 'on'; $conversion = 'encrypted' }
+        '2' { $encrypted = $false; $protection = 'off'; $conversion = 'decrypted' }
+        '3' { $encrypted = $true; $protection = 'on'; $conversion = 'encrypting' }
+        '4' { $encrypted = $true; $protection = 'off'; $conversion = 'decrypting' }
+        '5' { $encrypted = $true; $protection = 'suspended'; $conversion = 'encrypted' }
+        '6' { $encrypted = $true; $protection = 'locked'; $conversion = 'encrypted' }
+        '8' { $encrypted = $true; $protection = 'suspended'; $conversion = 'encrypted' }
+    }
+    return [ordered]@{
+        drive             = $Drive.ToUpperInvariant()
+        system            = $null
+        encrypted         = $encrypted
+        protection        = $protection
+        conversion        = $conversion
+        percent_encrypted = $null
+    }
+}
+
+function Get-PCDoctorBitLocker {
+    # Encryption per fixed drive. With administrator rights from
+    # Win32_EncryptableVolume; without, from Explorer's property. $null when
+    # neither could be read.
+    $drives = New-Object System.Collections.Generic.List[object]
+    try {
+        $volumes = @(Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -ErrorAction Stop)
+        foreach ($volume in $volumes) {
+            # 0 holds Windows, 1 a fixed data drive; 2 is removable (left out).
+            if ($null -ne $volume.VolumeType -and [string]$volume.VolumeType -eq '2') { continue }
+            $status = $volume.ConversionStatus
+            $percent = $null
+            try {
+                $reply = Invoke-CimMethod -InputObject $volume -MethodName 'GetConversionStatus' -ErrorAction Stop
+                if ($reply -and [string]$reply.ReturnValue -eq '0') {
+                    $status = $reply.ConversionStatus
+                    $percent = $reply.EncryptionPercentage
+                }
+            } catch { }
+            $drive = ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus $status -Percent $percent
+            if ($drive) { $drives.Add($drive) }
+            if ($drives.Count -ge 26) { break }
+        }
+        $system = $env:SystemDrive
+        foreach ($drive in $drives) {
+            if ($null -eq $drive['system'] -and $system) { $drive['system'] = ($drive['drive'] -eq $system.ToUpperInvariant()) }
+        }
+        return [ordered]@{ source = 'wmi'; drives = $drives.ToArray() }
+    } catch { }
+    try {
+        $shell = New-Object -ComObject Shell.Application
+        $fixed = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType = 3' -ErrorAction Stop)
+        $system = [string]$env:SystemDrive
+        foreach ($disk in $fixed) {
+            $letter = Get-PCDoctorTrimmed $disk.DeviceID
+            if (-not $letter -or $letter -notmatch '^[A-Za-z]:$') { continue }
+            $value = $null
+            try { $value = $shell.NameSpace($letter + '\').Self.ExtendedProperty('System.Volume.BitLockerProtection') } catch { $value = $null }
+            $drive = ConvertFrom-PCDoctorBitLockerShellValue -Value $value -Drive $letter
+            if (-not $drive) { continue }
+            $drive['system'] = ($drive['drive'] -eq $system.ToUpperInvariant())
+            $drives.Add($drive)
+            if ($drives.Count -ge 26) { break }
+        }
+        return [ordered]@{ source = 'shell'; drives = $drives.ToArray() }
+    } catch { return $null }
+}
+
+function ConvertTo-PCDoctorTpmVersion {
+    # "2.0, 0, 1.38" (Win32_Tpm SpecVersion) or "Trusted Platform Module 2.0"
+    # (Device Manager) -> "2.0". Anything else -> $null.
+    param($Text)
+    if ($null -eq $Text) { return $null }
+    $match = [regex]::Match([string]$Text, '(?<![\d.])(1\.2|2\.0)(?![\d])')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return $null
+}
+
+function ConvertTo-PCDoctorTpm {
+    # Win32_Tpm (administrator rights): present, ready (on, activated and
+    # owned, as Windows needs it for BitLocker) and the version. Maker IDs
+    # and keys are not kept.
+    param($Tpm)
+    if ($null -eq $Tpm) {
+        return [ordered]@{ present = $false; ready = $false; version = $null; source = 'wmi' }
+    }
+    $flags = @($Tpm.IsEnabled_InitialValue, $Tpm.IsActivated_InitialValue, $Tpm.IsOwned_InitialValue)
+    $ready = $null
+    if (@($flags | Where-Object { $null -eq $_ }).Count -eq 0) {
+        $ready = (@($flags | Where-Object { -not [bool]$_ }).Count -eq 0)
+    }
+    return [ordered]@{
+        present = $true
+        ready   = $ready
+        version = ConvertTo-PCDoctorTpmVersion $Tpm.SpecVersion
+        source  = 'wmi'
+    }
+}
+
+function Get-PCDoctorTpm {
+    # The TPM, from Win32_Tpm as administrator; without, whether Device
+    # Manager lists one (and its version from the name), readiness unknown.
+    try {
+        $tpm = @(Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -ErrorAction Stop) | Select-Object -First 1
+        return (ConvertTo-PCDoctorTpm -Tpm $tpm)
+    } catch { }
+    try {
+        $devices = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPClass = 'SecurityDevices'" -ErrorAction Stop)
+        $found = @($devices | Where-Object { [string]$_.Name -match 'Trusted Platform Module' })
+        if ($found.Count -eq 0) {
+            return [ordered]@{ present = $false; ready = $null; version = $null; source = 'devices' }
+        }
+        return [ordered]@{
+            present = $true
+            ready   = $null
+            version = ConvertTo-PCDoctorTpmVersion $found[0].Name
+            source  = 'devices'
+        }
+    } catch { return $null }
+}
+
+function ConvertTo-PCDoctorActivation {
+    # SoftwareLicensingProduct LicenseStatus for Windows: 0 unlicensed,
+    # 1 licensed, 2 initial grace, 3 extra grace (hardware changed),
+    # 4 non-genuine grace, 5 notification (not activated), 6 extended grace.
+    param($LicenseStatus, $GraceMinutes, [string]$Edition)
+    $code = $null
+    if ($null -ne $LicenseStatus) {
+        try { $code = [int]$LicenseStatus } catch { $code = $null }
+    }
+    $status = switch ($code) {
+        0 { 'unlicensed' }
+        1 { 'licensed' }
+        2 { 'grace' }
+        3 { 'grace' }
+        4 { 'non_genuine' }
+        5 { 'notification' }
+        6 { 'grace' }
+        default { $null }
+    }
+    $days = $null
+    if ($status -eq 'grace' -and $null -ne $GraceMinutes) {
+        try {
+            $minutes = [double]$GraceMinutes
+            if ($minutes -ge 0) { $days = [math]::Round($minutes / 1440.0, 1) }
+        } catch { $days = $null }
+    }
+    return [ordered]@{
+        status         = $status
+        license_status = $(if ($null -ne $status) { $code } else { $null })
+        grace_days     = $days
+        edition        = Get-PCDoctorTrimmed $Edition
+    }
+}
+
+function Get-PCDoctorActivation {
+    # Whether Windows is activated. Only the status and the grace period are
+    # read: never the product key or any part of it.
+    $edition = Get-PCDoctorRegistryValue -Key 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'EditionID'
+    if ($null -ne $edition) { $edition = Protect-PCDoctorText -Text ([string]$edition) -MaxLength 60 }
+    try {
+        $filter = "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL"
+        $products = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $filter -Property 'LicenseStatus', 'GracePeriodRemaining' -OperationTimeoutSec 30 -ErrorAction Stop)
+    } catch {
+        return (ConvertTo-PCDoctorActivation -LicenseStatus $null -GraceMinutes $null -Edition $edition)
+    }
+    if ($products.Count -eq 0) {
+        # No Windows licence with a key installed at all.
+        return (ConvertTo-PCDoctorActivation -LicenseStatus 0 -GraceMinutes $null -Edition $edition)
+    }
+    # More than one: the licensed one counts.
+    $best = @($products | Sort-Object -Property @{ Expression = { if ([string]$_.LicenseStatus -eq '1') { 0 } else { 1 } } }) | Select-Object -First 1
+    return (ConvertTo-PCDoctorActivation -LicenseStatus $best.LicenseStatus -GraceMinutes $best.GracePeriodRemaining -Edition $edition)
+}
+
+function ConvertFrom-PCDoctorWmiDate {
+    # A WMI date string ("20261210143005.123456-060": local time and its
+    # offset from UTC in minutes) -> [datetime] in UTC, or $null.
+    param($Text)
+    if ($null -eq $Text) { return $null }
+    if ($Text -is [datetime]) { return $Text.ToUniversalTime() }
+    $match = [regex]::Match([string]$Text, '^(\d{14})(?:\.\d{1,6})?([+-])(\d{1,4})$')
+    if (-not $match.Success) { return $null }
+    $local = [datetime]::MinValue
+    $styles = [System.Globalization.DateTimeStyles]::None
+    if (-not [datetime]::TryParseExact($match.Groups[1].Value, 'yyyyMMddHHmmss', $script:Invariant, $styles, [ref]$local)) { return $null }
+    $offset = [int]$match.Groups[3].Value
+    if ($match.Groups[2].Value -eq '-') { $offset = -$offset }
+    return [datetime]::SpecifyKind($local.AddMinutes(-$offset), [System.DateTimeKind]::Utc)
+}
+
+function ConvertTo-PCDoctorRestorePoints {
+    # The restore points' creation times -> how many and the newest, with
+    # its age in days at $Now. Descriptions are not kept (an installer or a
+    # person may have named one).
+    param($Points, [datetime]$Now)
+    $times = @()
+    foreach ($point in @($Points)) {
+        if ($null -eq $point) { continue }
+        $time = ConvertFrom-PCDoctorWmiDate $point.CreationTime
+        if ($null -ne $time) { $times += $time }
+    }
+    $newest = $null
+    $age = $null
+    if ($times.Count -gt 0) {
+        $newest = ($times | Sort-Object -Descending | Select-Object -First 1)
+        $age = [math]::Round(($Now.ToUniversalTime() - $newest).TotalDays, 1)
+        if ($age -lt 0) { $age = 0.0 }
+    }
+    return [ordered]@{
+        restore_points       = @($Points | Where-Object { $null -ne $_ }).Count
+        newest_restore_point = ConvertTo-PCDoctorIsoTime $newest
+        newest_age_days      = $age
+    }
+}
+
+function Get-PCDoctorSystemRestore {
+    # Whether System Restore (system protection) is on, from Windows' own
+    # flag (readable without administrator rights; on when it is on for at
+    # least one drive, which in practice is C:), or off by policy. The
+    # restore points themselves need administrator rights.
+    $enabled = $null
+    $interval = Get-PCDoctorRegistryValue -Key 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -Name 'RPSessionInterval'
+    if ($null -ne $interval) {
+        try { $enabled = ([int]$interval -ne 0) } catch { $enabled = $null }
+    }
+    $policy = Get-PCDoctorRegistryValue -Key 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore' -Name 'DisableSR'
+    if ($null -ne $policy) {
+        try { if ([int]$policy -eq 1) { $enabled = $false } } catch { }
+    }
+    $body = [ordered]@{
+        enabled              = $enabled
+        points_read          = $false
+        restore_points       = $null
+        newest_restore_point = $null
+        newest_age_days      = $null
+    }
+    try {
+        $points = @(Get-CimInstance -Namespace 'root/default' -ClassName 'SystemRestore' -ErrorAction Stop)
+        $read = ConvertTo-PCDoctorRestorePoints -Points $points -Now (Get-Date)
+        $body['points_read'] = $true
+        foreach ($key in @($read.Keys)) { $body[$key] = $read[$key] }
+    } catch { }
+    return $body
+}
+
+function Get-PCDoctorSystemDriveSpace {
+    # Free space on the Windows drive (C:): updates, restore points and a
+    # repair all need room.
+    $letter = [string]$env:SystemDrive
+    if ($letter -notmatch '^[A-Za-z]:$') { return $null }
+    $disk = (Get-PCDoctorCim -ClassName 'Win32_LogicalDisk' -Filter ("DeviceID = '{0}'" -f $letter)) | Select-Object -First 1
+    if (-not $disk) { return $null }
+    return [ordered]@{
+        drive      = $letter.ToUpperInvariant()
+        free_bytes = Get-PCDoctorNumberOrNull $disk.FreeSpace
+        size_bytes = Get-PCDoctorNumberOrNull $disk.Size
+    }
+}
+
+function Format-PCDoctorSafetyLines {
+    # What the technician should know before starting, for the console at the
+    # end of the specs step: encrypted drives (have the recovery key) and
+    # Windows not activated. Empty when there is nothing to say.
+    param($Safety)
+    $lines = @()
+    if ($null -eq $Safety) { return , $lines }
+    $locked = @()
+    $bitlocker = $Safety['bitlocker']
+    if ($bitlocker -and $bitlocker['drives']) {
+        foreach ($drive in @($bitlocker['drives'])) {
+            if ($drive -and $drive['encrypted'] -eq $true -and $drive['protection'] -ne 'off') { $locked += [string]$drive['drive'] }
+        }
+    }
+    if ($locked.Count -gt 0) {
+        $lines += ('BitLocker is on for {0}. Make sure the customer has the recovery key before a BIOS update or a motherboard, TPM or drive change.' -f ($locked -join ', '))
+    }
+    $activation = $Safety['activation']
+    if ($activation -and @('unlicensed', 'notification', 'non_genuine') -contains $activation['status']) {
+        $lines += 'Windows is not activated. Tell the customer before you start.'
+    }
+    return , $lines
+}
+
+function Get-PCDoctorSafety {
+    # specs.json "safety": each part read on its own, so one that fails
+    # leaves the others.
+    $firmware = Get-PCDoctorFirmwareType
+    return [ordered]@{
+        elevated       = [bool](Test-PCDoctorAdmin)
+        bitlocker      = Get-PCDoctorBitLocker
+        tpm            = Get-PCDoctorTpm
+        firmware       = $firmware
+        secure_boot    = Get-PCDoctorSecureBoot -Firmware $firmware
+        activation     = Get-PCDoctorActivation
+        system_restore = Get-PCDoctorSystemRestore
+        system_drive   = Get-PCDoctorSystemDriveSpace
+    }
+}
+
 # ----------------------------------------------------------------- events
 
 function Get-PCDoctorLevelName {

@@ -1419,6 +1419,32 @@ td .unit {
   overflow-wrap: anywhere;
 }
 
+/* "Before you start" (components/BeforeYouStart.tsx): a mark per row. */
+.safety-list dd {
+  display: flex;
+  gap: var(--s-2);
+  align-items: flex-start;
+}
+.safety-mark {
+  display: inline-flex;
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.safety-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.safety-mark.warn {
+  color: var(--warning);
+}
+.safety-mark.ok {
+  color: var(--good);
+}
+.before-start .notice {
+  margin: 0 0 var(--s-3);
+}
+
 /* ---------------------------------------------------------------- upload */
 
 .dropzone {
