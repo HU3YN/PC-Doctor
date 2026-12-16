@@ -153,9 +153,62 @@ export interface OverheadProcess {
   peak_working_set_mb?: number | null;
 }
 
+/** One period of the battery report's capacity history (mWh). */
+export interface BatteryPeriod {
+  start?: string | null;
+  end?: string | null;
+  design_capacity_mwh?: number | null;
+  full_charge_capacity_mwh?: number | null;
+}
+
+/** Windows' battery life estimates, in seconds. */
+export interface BatteryEstimate {
+  active_seconds_full_charge?: number | null;
+  active_seconds_design?: number | null;
+  standby_seconds_full_charge?: number | null;
+  standby_seconds_design?: number | null;
+  period_end?: string | null;
+}
+
+/** specs.json battery_report (collector 1.0.9): Windows' own battery report. */
+export interface BatteryReport {
+  error?: string | null;
+  report_time?: string | null;
+  design_capacity_mwh?: number | null;
+  full_charge_capacity_mwh?: number | null;
+  cycle_count?: number | null;
+  chemistry?: string | null;
+  capacity_history_periods?: number | null;
+  batteries?: {
+    model?: string | null;
+    manufacturer?: string | null;
+    chemistry?: string | null;
+    design_capacity_mwh?: number | null;
+    full_charge_capacity_mwh?: number | null;
+    cycle_count?: number | null;
+  }[];
+  capacity_history?: BatteryPeriod[];
+  capacity_history_first?: BatteryPeriod | null;
+  life_estimate?: BatteryEstimate | null;
+  life_estimate_since_install?: BatteryEstimate | null;
+  recent_usage?: {
+    entries?: number | null;
+    on_battery?: number | null;
+    on_ac?: number | null;
+    active?: number | null;
+    active_on_battery?: number | null;
+    sleep?: number | null;
+    other?: number | null;
+    first_day?: string | null;
+    last_day?: string | null;
+  } | null;
+}
+
 /** Optional facts from the collector's manifest and specs; old runs lack them. */
 export interface CaptureFacts {
   displays?: DisplayInfo[];
+  /** Laptops, collector 1.0.9 and later. */
+  battery?: BatteryReport;
   overhead?: {
     seconds?: number | null;
     logical_processors?: number | null;

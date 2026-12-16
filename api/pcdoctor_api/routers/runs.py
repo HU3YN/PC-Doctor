@@ -122,6 +122,42 @@ _OVERHEAD_KEYS = ("cpu_seconds", "avg_core_pct", "avg_total_pct", "peak_working_
 
 _FACT_STRING_LIMIT = 200
 _OTHER_PROGRAMS_LIMIT = 20
+_BATTERY_KEYS = (
+    "error",
+    "report_time",
+    "design_capacity_mwh",
+    "full_charge_capacity_mwh",
+    "cycle_count",
+    "chemistry",
+    "capacity_history_periods",
+)
+_BATTERY_ENTRY_KEYS = (
+    "model",
+    "manufacturer",
+    "chemistry",
+    "design_capacity_mwh",
+    "full_charge_capacity_mwh",
+    "cycle_count",
+)
+_BATTERY_PERIOD_KEYS = ("start", "end", "design_capacity_mwh", "full_charge_capacity_mwh")
+_BATTERY_ESTIMATE_KEYS = (
+    "active_seconds_full_charge",
+    "active_seconds_design",
+    "standby_seconds_full_charge",
+    "standby_seconds_design",
+    "period_end",
+)
+_BATTERY_USAGE_KEYS = (
+    "entries",
+    "on_battery",
+    "on_ac",
+    "active",
+    "active_on_battery",
+    "sleep",
+    "other",
+    "first_day",
+    "last_day",
+)
 
 
 def _scalar(value: Any) -> Any:
@@ -154,13 +190,43 @@ def _zip_json(archive: zipfile.ZipFile, wanted: str) -> dict[str, Any]:
     return {}
 
 
+def _battery_facts(report: dict[str, Any]) -> dict[str, Any]:
+    """specs.json battery_report (collector 1.0.9), field by field: the run
+    page's Battery section. At most 4 batteries and 13 history periods."""
+    body = _subset(report, _BATTERY_KEYS)
+    batteries = report.get("batteries")
+    body["batteries"] = (
+        [_subset(b, _BATTERY_ENTRY_KEYS) for b in batteries[:4] if isinstance(b, dict)]
+        if isinstance(batteries, list)
+        else []
+    )
+    history = report.get("capacity_history")
+    periods = [
+        _subset(p, _BATTERY_PERIOD_KEYS)
+        for p in (history[-12:] if isinstance(history, list) else [])
+        if isinstance(p, dict)
+    ]
+    first = report.get("capacity_history_first")
+    body["capacity_history_first"] = (
+        _subset(first, _BATTERY_PERIOD_KEYS) if isinstance(first, dict) else None
+    )
+    body["capacity_history"] = periods
+    for key in ("life_estimate", "life_estimate_since_install"):
+        part = report.get(key)
+        body[key] = _subset(part, _BATTERY_ESTIMATE_KEYS) if isinstance(part, dict) else None
+    usage = report.get("recent_usage")
+    body["recent_usage"] = _subset(usage, _BATTERY_USAGE_KEYS) if isinstance(usage, dict) else None
+    return body
+
+
 def capture_facts(path: Any) -> dict[str, Any]:
     """The few optional facts the run page shows beside the diagnosis: the
     screens, what the collector cost, the temperature driver, the load at the
-    start, where the sensors came from, and which program's frames were kept
+    start, where the sensors came from, which program's frames were kept
     (with the names of the other drawing programs, collector 1.0.1 and
-    later). Read from the stored zip, field by field, so nothing else (and
-    nothing identifying) leaves the server. Runs from older collectors lack
+    later), and the laptop battery report (collector 1.0.9). Read from the
+    stored zip, field by field, so nothing else (and nothing identifying)
+    leaves the server. Runs from older collectors lack
     them, and a missing or damaged file gives {}."""
     try:
         with zipfile.ZipFile(path) as archive:
@@ -174,6 +240,9 @@ def capture_facts(path: Any) -> dict[str, Any]:
         facts["displays"] = [
             _subset(d, _DISPLAY_KEYS) for d in displays[:16] if isinstance(d, dict)
         ]
+    report = specs.get("battery_report")
+    if isinstance(report, dict):
+        facts["battery"] = _battery_facts(report)
     capture = manifest.get("capture")
     capture = capture if isinstance(capture, dict) else {}
     overhead = capture.get("overhead")

@@ -54,7 +54,16 @@ def all_rules() -> list[Rule]:
 
 def _load() -> None:
     # Importing the modules runs their @rule decorators.
-    from . import events, memtest, performance, storage, stress, system, thermal  # noqa: F401
+    from . import (  # noqa: F401
+        battery,
+        events,
+        memtest,
+        performance,
+        storage,
+        stress,
+        system,
+        thermal,
+    )
 
 
 _CAUSE_ORDER = {

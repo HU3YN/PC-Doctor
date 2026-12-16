@@ -267,6 +267,82 @@ def _page_file(draw: st.DrawFn) -> Any:
     }
 
 
+_mwh = _field(st.one_of(st.none(), st.integers(0, 600_000), st.floats(0, 600_000)))
+_day_text = _field(
+    st.one_of(
+        st.none(),
+        st.sampled_from(["2026-06-01", "2026-12-15", "2026-02-30", "1-1-1", ""]),
+        st.dates().map(lambda d: d.isoformat()),
+    )
+)
+
+
+@st.composite
+def _battery_period(draw: st.DrawFn) -> Any:
+    return {
+        "start": draw(_day_text),
+        "end": draw(_day_text),
+        "design_capacity_mwh": draw(_mwh),
+        "full_charge_capacity_mwh": draw(_mwh),
+        "cycle_count": draw(_count),
+    }
+
+
+@st.composite
+def _battery_estimate(draw: st.DrawFn) -> Any:
+    return {
+        "active_seconds_full_charge": draw(_hours),
+        "active_seconds_design": draw(_hours),
+        "standby_seconds_full_charge": draw(_hours),
+        "standby_seconds_design": draw(_hours),
+        "period_end": draw(_day_text),
+    }
+
+
+@st.composite
+def _battery_report(draw: st.DrawFn) -> Any:
+    """specs.json battery_report (collector 1.0.9, PCDoctorBattery.psm1)."""
+    return {
+        "source": "powercfg /batteryreport",
+        "error": draw(_text),
+        "report_time": draw(_text),
+        "batteries": draw(
+            st.one_of(
+                st.lists(
+                    st.fixed_dictionaries(
+                        {
+                            "model": _text,
+                            "manufacturer": _text,
+                            "chemistry": _text,
+                            "design_capacity_mwh": _mwh,
+                            "full_charge_capacity_mwh": _mwh,
+                            "cycle_count": _count,
+                        }
+                    ),
+                    max_size=3,
+                ),
+                junk,
+            )
+        ),
+        "design_capacity_mwh": draw(_mwh),
+        "full_charge_capacity_mwh": draw(_mwh),
+        "cycle_count": draw(_count),
+        "chemistry": draw(_text),
+        "capacity_history": draw(
+            st.one_of(st.lists(_battery_period(), max_size=14), junk)
+        ),
+        "capacity_history_first": draw(st.one_of(_battery_period(), junk)),
+        "capacity_history_periods": draw(_count),
+        "life_estimate": draw(st.one_of(_battery_estimate(), junk)),
+        "life_estimate_since_install": draw(st.one_of(_battery_estimate(), junk)),
+        "recent_usage": draw(
+            st.one_of(
+                st.fixed_dictionaries({"entries": _count, "on_battery": _count}), junk
+            )
+        ),
+    }
+
+
 @st.composite
 def _display(draw: st.DrawFn) -> Any:
     entry = {
@@ -502,6 +578,22 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
             document["restart_pending"] = draw(_flag)
         if draw(st.booleans()):
             _as_dict(document, "os")["uptime_hours"] = draw(_hours)
+        # Collector 1.0.9: Windows' battery report, and the WMI numbers beside it.
+        if draw(st.booleans()):
+            document["battery_report"] = draw(st.one_of(_battery_report(), junk))
+        if draw(st.integers(0, 3)) == 0:
+            document["battery"] = draw(
+                st.one_of(
+                    st.fixed_dictionaries(
+                        {
+                            "design_capacity_mwh": _mwh,
+                            "full_charge_capacity_mwh": _mwh,
+                            "cycle_count": _count,
+                        }
+                    ),
+                    junk,
+                )
+            )
     elif name == "disks.json":
         disks = _as_list_of_dicts(
             document, "physical_disks", lambda: {"name": "Disk", "media_type": "SSD"}

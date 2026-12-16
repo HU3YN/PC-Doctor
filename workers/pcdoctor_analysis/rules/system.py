@@ -11,7 +11,9 @@ from typing import Any
 from ..loader import RunData, parse_time
 from ..model import Finding, Severity, Thresholds
 from ..presentmon import percentile
+from . import battery as battery_rules
 from . import rule
+from .battery import battery_facts, duration_text
 
 INBOX_DRIVER_DATE = (2006, 6, 21)
 POWER_SAVER_GUID = "a1841308-3541-4fab-bc81-f71556f20b4a"
@@ -598,41 +600,85 @@ def refresh_below_max(run: RunData, t: Thresholds) -> list[Finding] | None:
     "power.battery_worn",
     "power",
     "Laptop battery health",
-    "The laptop battery has lost a large part of its capacity.",
+    "The laptop battery has lost a large part of its capacity: a warning from 40% lost, a "
+    "note from 30%. With Windows' battery report it also gives the run time now against new.",
     "battery capacities from the collector",
 )
 def battery_worn(run: RunData, t: Thresholds) -> list[Finding] | None:
-    battery = run.specs.get("battery") if run.specs else None
-    if not isinstance(battery, dict):
+    facts = battery_facts(run)
+    if facts is None:
         return None
-    design = _number(battery.get("design_capacity_mwh"))
-    full = _number(battery.get("full_charge_capacity_mwh"))
-    if not design or full is None or design <= 0:
-        return None
+    design, full = facts.design_mwh, facts.full_mwh
     lost = max(0.0, 1.0 - full / design) * 100.0
-    if lost < t.battery_wear_warn_pct:
+    if lost < t.battery_wear_note_pct:
         return []
+    warning = lost >= t.battery_wear_warn_pct
+    summary = (
+        f"The battery now holds {full / 1000:.1f} Wh against {design / 1000:.1f} Wh when "
+        f"new - {lost:.0f}% of its capacity is gone."
+    )
+    if facts.runtime_now_s is not None and facts.runtime_design_s is not None:
+        summary += (
+            f" Windows estimates about {duration_text(facts.runtime_now_s)} with the screen on "
+            f"from a full charge now, against {duration_text(facts.runtime_design_s)} when it "
+            "was new."
+        )
+    elif facts.runtime_now_s is not None:
+        summary += (
+            f" Windows estimates about {duration_text(facts.runtime_now_s)} with the screen on "
+            "from a full charge."
+        )
+    if facts.cycles is not None:
+        summary += f" It has done {facts.cycles} charge cycles"
+        rated = t.battery_typical_rated_cycles
+        if facts.cycles >= rated:
+            summary += f"; many laptop batteries are rated for around {rated}."
+        else:
+            summary += "."
+    if warning:
+        summary += (
+            " Expect short run time, sudden shut-offs under load, and on some laptops "
+            "reduced CPU speed on battery."
+        )
+        next_checks = [
+            "Replace the battery: batteries are usually replaced once they hold under about "
+            "60-70% of their design capacity.",
+            "Check for swelling: a lifted trackpad or a case that no longer closes flat "
+            "means stop using it and replace it now.",
+            battery_rules.THROTTLE_CHECK,
+            battery_rules.CHARGE_LIMIT_CHECK,
+        ]
+    else:
+        summary += (
+            " Still usable, but it is getting close to the point where most people replace it."
+        )
+        next_checks = [
+            "Plan a replacement: batteries are usually replaced once they hold under about "
+            "60-70% of their design capacity.",
+            battery_rules.CHARGE_LIMIT_CHECK,
+            battery_rules.THROTTLE_CHECK,
+        ]
     return [
         Finding(
             code="power.battery_worn",
             category="power",
-            severity=Severity.WARNING,
+            severity=Severity.WARNING if warning else Severity.INFO,
             title=f"Battery has lost {lost:.0f}% of its capacity",
-            summary=(
-                f"The battery now holds {full / 1000:.1f} Wh against {design / 1000:.1f} Wh when "
-                f"new - {lost:.0f}% of its capacity is gone. Expect short run time, sudden "
-                "shut-offs under load, and on some laptops reduced CPU speed on battery."
-            ),
-            next_checks=[
-                "Replace the battery.",
-                "Check for swelling: a lifted trackpad or a case that no longer closes flat "
-                "means stop using it and replace it now.",
-            ],
+            summary=summary,
+            next_checks=next_checks,
             evidence={
                 "design_capacity_mwh": design,
                 "full_charge_capacity_mwh": full,
                 "capacity_lost_pct": round(lost, 1),
-                "cycle_count": battery.get("cycle_count"),
+                "cycle_count": facts.cycles,
+                "runtime_full_charge_s": (
+                    round(facts.runtime_now_s) if facts.runtime_now_s is not None else None
+                ),
+                "runtime_design_s": (
+                    round(facts.runtime_design_s) if facts.runtime_design_s is not None else None
+                ),
+                "battery_model": facts.model,
+                "from_battery_report": facts.from_report,
             },
         )
     ]

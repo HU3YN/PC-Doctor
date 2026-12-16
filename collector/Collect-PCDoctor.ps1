@@ -281,6 +281,15 @@ try {
 # ---- the checks every run does -----------------------------------------
 Write-Step 'Reading PC specs ...'
 $specs = Get-PCDoctorSpecs
+# Laptops only: Windows' own battery report (PCDoctorBattery.psm1, docs/run-format.md battery_report).
+if ($null -ne $specs['battery'] -or @(Get-PCDoctorCim -ClassName 'Win32_Battery').Count -gt 0) {
+    Write-Step 'Reading the Windows battery report ...'
+    try {
+        Import-Module (Join-Path $scriptDir 'PCDoctorBattery.psm1') -Force -DisableNameChecking -ErrorAction Stop
+        $specs['battery_report'] = Get-PCDoctorBatteryReport
+        if ($specs['battery_report'] -and $specs['battery_report']['error']) { Add-Warning ('Battery report: ' + $specs['battery_report']['error']) }
+    } catch { Add-Warning 'Battery report: PCDoctorBattery.psm1 could not be loaded.' }
+}
 Write-PCDoctorJson -Object $specs -Path (Join-Path $runDir 'specs.json')
 
 Write-Step "Reading hardware events from the last $EventDays days ..."

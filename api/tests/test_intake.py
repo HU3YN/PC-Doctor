@@ -49,6 +49,7 @@ def test_collector_download_is_a_ready_to_use_zip(client):
             "PCDoctor-collector/MemoryTest.cmd",
             "PCDoctor-collector/Test-PCDoctorMemory.ps1",
             "PCDoctor-collector/PCDoctorMemoryTest.psm1",
+            "PCDoctor-collector/PCDoctorBattery.psm1",
         } <= names
         assert not any("tests" in name for name in names)
         for cmd in ("PCDoctor.cmd", "MemoryTest.cmd"):

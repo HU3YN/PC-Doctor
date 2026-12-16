@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
 import { CaseCard, ErrorNotice, Gone, Icon, Loading, RunSkeleton, SeverityBadge, SimilarCases, TableWrap } from "../components/Bits";
+import { BatteryReport } from "../components/BatteryReport";
 import { CaptureFacts } from "../components/CaptureFacts";
 import { CompareWith } from "../components/CompareWith";
 import { RunCharts } from "../components/Charts";
@@ -813,6 +814,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           <SensorTable run={data} />
         </section>
       )}
+
+      <BatteryReport report={data.capture_facts?.battery} />
 
       <CaptureFacts facts={data.capture_facts} />
 

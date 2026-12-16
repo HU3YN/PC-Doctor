@@ -28,7 +28,7 @@ interface SeriesSpec {
 
 // Axis numbers in the muted text colour: Recharts would paint them in the
 // axis line's colour, which is too faint to read (1.9:1 on the panel).
-const AXIS_TICK = { fill: "var(--muted)" };
+export const AXIS_TICK = { fill: "var(--muted)" };
 
 /** An axis tick: a decimal only where the tick has one. formatNumber drops
  * decimals from 100 up, so ticks at 109.5 and 110 both read "110". */

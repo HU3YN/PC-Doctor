@@ -49,7 +49,11 @@ A rule answers one of three ways, and the dashboard shows which:
 | `os.long_uptime` | Windows / software | Windows has run for a week or more without a restart (a note, not a fault). | the last start time from the collector |
 | `os.restart_pending` | Windows / software | Windows is waiting for a restart to finish installing updates (a note, not a fault). | the restart flags Windows sets (collector 1.0.8) |
 | `display.refresh_below_max` | Peripheral / display | A screen runs at a much lower refresh rate than it can do. | the screens and their refresh rates from the collector |
-| `power.battery_worn` | Power / PSU | The laptop battery has lost a large part of its capacity. | battery capacities from the collector |
+| `power.battery_worn` | Power / PSU | The laptop battery has lost a large part of its capacity: a warning from 40% lost, a note from 30%. With Windows' battery report (collector 1.0.9) it also says the run time Windows estimates now against new, and the cycle count against the typical rating; next steps: replace below about 60-70% of design, check for swelling, a worn battery can slow the CPU on battery, check for a charge limit. | battery capacities from the collector (the battery report's when present, else WMI) |
+| `power.battery_wear_fast` | Power / PSU | The battery report's history shows the battery losing capacity faster than usual (3+ points of design a month over 4+ weeks); says when it would reach 60% at that rate. | the capacity history from Windows' battery report (collector 1.0.9) |
+| `power.battery_cycles_high` | Power / PSU | The battery has done 500+ charge cycles, around what many laptop batteries are rated for (hedged: ratings run from about 300 to 1000+), while it is not yet worn enough for `power.battery_worn` (a note). | the battery's cycle count (not every battery reports one) |
+| `power.battery_calibration` | Power / PSU | The full charge capacity rose by 5+ points of design from one period to the next (a battery does not regain capacity): calibrate the gauge before judging the battery (a note). A change of design capacity (another battery) is not counted. | the capacity history from Windows' battery report (collector 1.0.9) |
+| `power.battery_drain_high` | Power / PSU | The battery holds 80%+ of its design capacity but Windows estimates under 2.5 hours with the screen on from a full charge: something draws a lot of power (a note with what to check, including a charge limit). | battery health and Windows' battery life estimate (collector 1.0.9) |
 | `thermal.cpu_hot` | Thermal / cooling | The processor runs too hot under load. | CPU temperature from sensors |
 | `thermal.cpu_throttling` | Thermal / cooling | The processor slows itself down when it gets hot. | CPU temperature and CPU clock speed from sensors |
 | `thermal.gpu_hot` | Thermal / cooling | The graphics card runs too hot under load. | GPU temperature from sensors |
@@ -171,6 +175,11 @@ captures, recording the score before and after each change.
 | Unexpected shutdowns | any is a warning; 3+ in 30 days is critical | |
 | Slow refresh rate | a higher rate is offered that is 1.2x+ and 20 Hz+ above the current one | So 59 vs 60 Hz (the same mode) never fires. If Windows offers no higher rate but the screen's own list does, the finding points at the cable or port |
 | Long time since a restart | 7+ days (info only) | Fast Startup keeps Windows running across Shut down, so only Restart resets it |
+| Battery worn | 40%+ of design capacity lost is a warning, 30%+ a note | Shops usually replace a battery below about 60-70% of design |
+| Battery wearing fast | 3+ points of design capacity lost per 30 days, over at least 28 days of history; the latest figure is the median of the last three periods | Typical wear in normal use is well under 2 points a month; the median keeps one odd gauge reading from making or hiding a trend |
+| Battery cycles | 500+ (info only, and only while the battery is under 30% worn) | Many laptop batteries are rated for about 500 cycles to 80% of design; the real rating is on the maker's spec sheet |
+| Battery gauge jump | full charge up 5+ points of design between two periods with the same design capacity (info only) | Capacity only goes down; a rise is the gauge recalibrating |
+| Short run time | under 2.5 hours on a full charge, screen on, with the battery at 80%+ of design (info only) | Windows' estimate follows recent use, so it is a hint, not a measurement |
 | Old graphics driver | 18+ months (info only) | Windows' own built-in drivers are skipped: they are all dated 2006-06-21 |
 
 ## Adding a rule

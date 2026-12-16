@@ -7,7 +7,7 @@ says what it could not check.
 | File | Contents |
 |---|---|
 | `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
-| `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable) |
+| `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable), `battery_report` (from 1.0.9, laptops only: Windows' own battery report, see below) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
 | `events_all.json` | Optional, only with `-AllEvents` (from collector 1.0.9). `window_days`, `collected_at`, `logs`, `levels`, `max_events`, `truncated`, `events[]` (`time`, `log`, `provider`, `id`, `level`, `message`), `errors[]` |
 | `disks.json` | `physical_disks[]` (`name`, `media_type`, `bus_type`, `health_status`, `operational_status`, `size_bytes`, `firmware`, `reliability`, `number`) and `volumes[]` (`drive_letter`, `file_system`, `size_bytes`, `free_bytes`, `health_status`, `is_system`, `disk_number`: the `number` of the disk holding it, from 1.0.7) |
@@ -119,6 +119,39 @@ means the same as `null`.
 - `specs.json` `restart_pending` (added 2026-12-14, collector 1.0.8): `true`
   when Windows waits for a restart to finish installing updates, `false` when
   not, `null` when the registry could not be read.
+- `specs.json` `battery_report` (added 2026-12-16, collector 1.0.9): only on
+  a PC with a battery (WMI `BatteryStaticData` or `Win32_Battery`), where the
+  collector loads `PCDoctorBattery.psm1` and runs
+  `powercfg /batteryreport /output <file> /xml` from System32. The file goes
+  to a new folder (one only Administrators and SYSTEM can open when run as
+  administrator, else the user's Temp), is read with DTDs refused, no
+  resolver and a 16 MB cap, and is deleted. Missing on desktops and older
+  runs; `null` when the report lists no battery. Fields: `source`
+  (`powercfg /batteryreport`), `error` (`null`, or why the report could not be
+  made or read; the numbers are then `null`), `report_time` (UTC),
+  `batteries` (at most 4: `model` (the report's battery name, such as
+  `DELL 1VX1H93`), `manufacturer`, `chemistry` (such as `LiP`, `LION`),
+  `design_capacity_mwh`, `full_charge_capacity_mwh`, `cycle_count`),
+  `design_capacity_mwh` and `full_charge_capacity_mwh` (summed over the
+  batteries that have both), `cycle_count` (the highest; `null` when the
+  battery reports 0 or none), `chemistry` (the first battery's),
+  `capacity_history` (the report's last 12 periods, oldest first: `start`,
+  `end` (dates), `design_capacity_mwh`, `full_charge_capacity_mwh`,
+  `cycle_count`), `capacity_history_first` (the report's oldest period, when
+  it is not among those 12, for the long-term trend), `capacity_history_periods`
+  (how many periods the report had), `life_estimate` (the latest period with
+  an estimate: `active_seconds_full_charge`, `active_seconds_design`,
+  `standby_seconds_full_charge`, `standby_seconds_design`, `period_end`),
+  `life_estimate_since_install` (the same fields from the report's estimate
+  over all observed use) and `recent_usage` (counts only: `entries`,
+  `on_battery`, `on_ac`, `active`, `active_on_battery`, `sleep`, `other`,
+  `first_day`, `last_day`). Capacities outside 500 mWh to 500 Wh and
+  estimates over 31 days are `null`. Never kept: the battery's serial number
+  (read only to mask it if it is part of the name), the computer name and the
+  BIOS and system fields the report also holds. Microsoft does not document
+  the XML; the collector looks names up ignoring namespace and case, as an
+  attribute or a child element. The `power.battery_*` rules read it; the
+  run page shows it as "Battery".
 - `manifest.json` `capture.foreground` (added 2026-11-30): counts for the
   `game_foreground` column of `sensors.csv`: `samples_known` (cells that are
   `0` or `1`) and `samples_game_foreground` (cells that are `1`). The game is

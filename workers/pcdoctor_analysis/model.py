@@ -175,6 +175,14 @@ class Thresholds:
     # --- system
     gpu_driver_old_months: int = 18
     battery_wear_warn_pct: float = 40.0  # capacity lost versus design
+    battery_wear_note_pct: float = 30.0  # lost this much: a note to plan a replacement
+    # Laptop battery report (collector battery_report, rules/battery.py).
+    battery_wear_fast_pts_per_month: float = 3.0  # health points lost per 30 days
+    battery_wear_fast_min_days: float = 28.0  # history at least this long to judge a trend
+    battery_typical_rated_cycles: int = 500  # what many laptop batteries are rated for
+    battery_calibration_jump_pts: float = 5.0  # full charge rising this many points of design
+    battery_short_runtime_s: float = 9000.0  # Windows' estimate on a full charge
+    battery_healthy_pct: float = 80.0  # health at or above this counts as a good battery
     uptime_note_days: float = 7.0  # Windows running this long without a restart
     # A screen counts as running slow when a higher rate is offered that is at
     # least this many times, and this many Hz, above the current one (so 59 vs

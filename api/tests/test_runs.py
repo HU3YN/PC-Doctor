@@ -269,6 +269,41 @@ def test_capture_facts_cap_strings_and_null_non_finite_numbers(client):
     assert facts["overhead"]["seconds"] is None
 
 
+def test_capture_facts_battery_report_field_by_field(client):
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    specs = json.loads(files["specs.json"])
+    period = {"start": "2026-06-01", "end": "2026-06-08", "design_capacity_mwh": 57000}
+    specs["battery_report"] = {
+        "error": None,
+        "design_capacity_mwh": 57000,
+        "full_charge_capacity_mwh": 41000,
+        "cycle_count": 412,
+        "serial_number": "4711",
+        "batteries": [{"model": "DELL 1VX1H93", "serial": "4711"}] * 6,
+        "capacity_history": [dict(period, full_charge_capacity_mwh=50000 + i) for i in range(20)],
+        "capacity_history_first": dict(period, full_charge_capacity_mwh=57000),
+        "life_estimate": {"active_seconds_full_charge": 7800, "app": "x"},
+        "life_estimate_since_install": "junk",
+        "recent_usage": {"entries": 5, "on_battery": 3, "apps": ["game.exe"]},
+    }
+    files["specs.json"] = json.dumps(specs).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    battery = client.get(f"/api/runs/{run_id}").json()["capture_facts"]["battery"]
+    assert battery["full_charge_capacity_mwh"] == 41000 and battery["cycle_count"] == 412
+    assert "4711" not in json.dumps(battery)
+    assert len(battery["batteries"]) == 4 and battery["batteries"][0]["model"] == "DELL 1VX1H93"
+    assert len(battery["capacity_history"]) == 12
+    assert battery["capacity_history"][-1]["full_charge_capacity_mwh"] == 50019
+    assert battery["capacity_history_first"]["full_charge_capacity_mwh"] == 57000
+    assert battery["life_estimate"]["active_seconds_full_charge"] == 7800
+    assert "app" not in battery["life_estimate"]
+    assert battery["life_estimate_since_install"] is None
+    assert battery["recent_usage"]["entries"] == 5 and "apps" not in battery["recent_usage"]
+
+
 def test_capture_facts_frames_from_names_the_kept_and_the_other_programs(client):
     facts = _facts_for(
         client,

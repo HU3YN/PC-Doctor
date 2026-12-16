@@ -334,6 +334,11 @@ The normal run reads only the hardware events listed in
 
 ## What it reads
 
+On a laptop, a check also runs Windows' own battery report
+(`powercfg /batteryreport /xml`, through `PCDoctorBattery.psm1`), keeps the
+battery's numbers and deletes the report; the serial number and the
+computer name in it are never kept.
+
 Exactly what is listed in [docs/privacy.md](../docs/privacy.md) - and never a
 computer name, user name, serial number or file name. Every output file is
 plain text you can open in Notepad.
