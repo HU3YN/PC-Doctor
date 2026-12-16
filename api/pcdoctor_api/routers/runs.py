@@ -219,19 +219,15 @@ def _battery_facts(report: dict[str, Any]) -> dict[str, Any]:
     return body
 
 
-_DISK_TEST_KEYS = (
+_DISK_TEST_TEXT_KEYS = (
     "drive_letter",
-    "file_bytes",
-    "seconds_per_test",
     "media_type",
     "bus_type",
     "disk_name",
     "file_system",
-    "prepare_mb_per_s",
-    "verify_errors",
     "stop_reason",
-    "cleaned_up",
 )
+_DISK_TEST_NUMBER_KEYS = ("file_bytes", "seconds_per_test", "prepare_mb_per_s", "verify_errors")
 _DISK_TEST_NAMES = (
     "seq_read",
     "seq_write",
@@ -248,34 +244,71 @@ _DISK_RESULT_KEYS = (
     "iops",
     "latency_median_ms",
     "latency_p99_ms",
-    "completed",
 )
-_DISK_HEALTH_KEYS = (
-    "health_status",
+_DISK_HEALTH_NUMBER_KEYS = (
     "temperature_c",
     "wear_pct",
     "read_errors_uncorrected",
     "write_errors_uncorrected",
     "power_on_hours",
 )
+# Larger numbers lose digits in JavaScript (and 1e400 becomes Infinity).
+_DISK_NUMBER_LIMIT = 2**53
+
+
+def _disk_number(value: Any) -> int | float | None:
+    """A disk test count, size, speed or time: a finite number from 0 up, or
+    null (text, a boolean, a negative or a huge value from a damaged or
+    hostile zip would show as NaN, a negative speed or Infinity)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value if 0 <= value <= _DISK_NUMBER_LIMIT else None
+
+
+def _disk_numbers(source: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {k: _disk_number(source.get(k)) for k in keys}
+
+
+def _disk_flag(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _disk_text(value: Any) -> str | None:
+    return _scalar(value) if isinstance(value, str) else None
 
 
 def _disk_test_facts(test: dict[str, Any]) -> dict[str, Any]:
     """The disk test's numbers for the run page (manifest ``disk_test``)."""
-    body = _subset(test, _DISK_TEST_KEYS)
+    body: dict[str, Any] = {k: _disk_text(test.get(k)) for k in _DISK_TEST_TEXT_KEYS}
+    body.update(_disk_numbers(test, _DISK_TEST_NUMBER_KEYS))
+    body["cleaned_up"] = _disk_flag(test.get("cleaned_up"))
     results = test.get("results")
     results = results if isinstance(results, dict) else {}
     body["results"] = {
-        name: _subset(results[name], _DISK_RESULT_KEYS)
+        name: _disk_numbers(results[name], _DISK_RESULT_KEYS)
+        | {"completed": _disk_flag(results[name].get("completed"))}
         for name in _DISK_TEST_NAMES
         if isinstance(results.get(name), dict)
     }
     error = test.get("io_error")
-    body["io_error"] = (
-        _subset(error, ("test", "code", "message")) if isinstance(error, dict) else None
-    )
+    if isinstance(error, dict):
+        body["io_error"] = {
+            "test": _disk_text(error.get("test")),
+            "code": _disk_number(error.get("code")),
+            "message": _disk_text(error.get("message")),
+        }
+    else:
+        body["io_error"] = None
     health = test.get("health")
-    body["health"] = _subset(health, _DISK_HEALTH_KEYS) if isinstance(health, dict) else None
+    if isinstance(health, dict):
+        body["health"] = {
+            "health_status": _disk_text(health.get("health_status")),
+            **_disk_numbers(health, _DISK_HEALTH_NUMBER_KEYS),
+        }
+    else:
+        body["health"] = None
     return body
 
 

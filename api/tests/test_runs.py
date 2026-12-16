@@ -497,6 +497,55 @@ def test_capture_facts_carry_the_disk_test_numbers_field_by_field(client):
     assert any(f["code"] == "storage.disk_test_errors" for f in body["findings"])
 
 
+def test_disk_test_numbers_that_are_not_numbers_reach_the_page_as_null(client):
+    """A hostile zip: text, negative, boolean and huge values in the disk
+    test's number fields must not reach the run page, which would show NaN,
+    a negative speed or Infinity (JavaScript reads 1e400 as Infinity)."""
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["mode"] = "disk_test"
+    manifest["disk_test"] = {
+        "drive_letter": "D",
+        "file_bytes": "1 GB",
+        "seconds_per_test": -10,
+        "verify_errors": "many",
+        "prepare_mb_per_s": 10**400,
+        "cleaned_up": "yes",
+        "results": {
+            "seq_read": {
+                "mb_per_s": "fast",
+                "iops": -5,
+                "latency_median_ms": True,
+                "latency_p99_ms": 0.6,
+                "completed": 1,
+            },
+        },
+        "io_error": {"test": 5, "code": "23", "message": "Data error"},
+        "health": {"temperature_c": "hot", "wear_pct": 3, "power_on_hours": -1},
+    }
+    files["manifest.json"] = json.dumps(manifest).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    test = client.get(f"/api/runs/{run_id}").json()["capture_facts"]["disk_test"]
+    for key in (
+        "file_bytes",
+        "seconds_per_test",
+        "verify_errors",
+        "prepare_mb_per_s",
+        "cleaned_up",
+    ):
+        assert test[key] is None, key
+    row = test["results"]["seq_read"]
+    for key in ("mb_per_s", "iops", "latency_median_ms", "completed"):
+        assert row[key] is None, key
+    assert row["latency_p99_ms"] == 0.6
+    assert test["io_error"] == {"test": None, "code": None, "message": "Data error"}
+    assert test["health"]["temperature_c"] is None and test["health"]["wear_pct"] == 3
+    assert test["health"]["power_on_hours"] is None
+
+
 def test_a_network_test_run_is_diagnosed_and_its_numbers_shown(client):
     import json
 
