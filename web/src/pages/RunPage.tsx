@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { api, type Check, type Finding, type RunDetail, type Troubleshooting } from "../api";
@@ -572,6 +572,14 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   });
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState("");
+  // Saving or cancelling a rename removes the field that had the focus: give
+  // it back to the Rename button, or a keyboard user starts again at the top.
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing) renameButton.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
 
   // The collector (or the PC Doctor window) that uploaded this check opens
   // it once with ?sent=1: remember it like an upload from the drop box, then
@@ -685,6 +693,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
             <div className="row title-row">
               <h1>{data.label || "Unlabelled run"}</h1>
               <button
+                ref={renameButton}
                 className="btn quiet small"
                 onClick={() => {
                   setLabel(data.label);

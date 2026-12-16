@@ -28,18 +28,24 @@ export function UploadZone() {
     mutationFn: async (files: File[]) => {
       // Several files can be dropped at once; they are uploaded one by one.
       const results = [];
-      for (const file of files) results.push(await api.uploadRun(file));
-      return results;
-    },
-    onSuccess: (results) => {
-      void client.invalidateQueries({ queryKey: ["runs"] });
-      void client.invalidateQueries({ queryKey: ["stats"] });
-      // A guest's own checks, so a later check can be compared with them.
-      for (const result of results) {
+      for (const file of files) {
+        const result = await api.uploadRun(file);
+        // A guest's own checks, so a later check can be compared with them.
+        // Remembered at once: a later file that fails must not lose the link
+        // to one already stored.
         if (result.share_key) {
           rememberCheck({ key: result.share_key, at: result.run.captured_at ?? result.run.created_at });
         }
+        results.push(result);
       }
+      return results;
+    },
+    // Also after a failure: the files before the one that failed are stored.
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["runs"] });
+      void client.invalidateQueries({ queryKey: ["stats"] });
+    },
+    onSuccess: (results) => {
       const only = results.length === 1 ? results[0] : undefined;
       // A guest gets a private link to their one run; the master opens it by id.
       if (only) navigate(only.share_key ? `/r/${only.share_key}` : `/runs/${only.run.id}`);

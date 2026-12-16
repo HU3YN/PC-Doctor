@@ -139,8 +139,12 @@ def analyze_run(run: RunData, thresholds: Thresholds | None = None) -> AnalysisR
     else:
         verdict = "ok"
     checked = sum(1 for c in checks if c.status in ("passed", "found"))
-    if verdict == "ok":
-        headline = f"No faults found in {checked} checks"
+    if verdict == "ok" and checked == 0:
+        # A run with no readings the rules could use: "no faults" would read
+        # as a clean bill of health.
+        headline = "Nothing could be checked: the run has no readings to judge"
+    elif verdict == "ok":
+        headline = f"No faults found in {checked} check{'s' if checked != 1 else ''}"
     else:
         problems = [f for f in findings if f.severity.rank >= Severity.WARNING.rank]
         headline = problems[0].title

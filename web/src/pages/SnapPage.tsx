@@ -14,11 +14,14 @@ export function SnapPage() {
   const [sent, setSent] = useState(0);
   const link = useQuery({ queryKey: ["photo-link", token], queryFn: () => api.photoLink(token), retry: false });
   const send = useMutation({
+    // Counted one by one: when a later photo fails, the ones before it are
+    // on the master already and must not look unsent (and be sent twice).
     mutationFn: async (files: File[]) => {
-      for (const file of files) await api.sendPhoto(token, file);
-      return files.length;
+      for (const file of files) {
+        await api.sendPhoto(token, file);
+        setSent((total) => total + 1);
+      }
     },
-    onSuccess: (count) => setSent((total) => total + count),
   });
 
   if (link.isLoading) return <Loading what="Checking the link" />;

@@ -185,6 +185,20 @@ def test_healthy_sample_has_a_clean_verdict(tmp_path):
     assert result.counts == {"critical": 0, "warning": 0, "info": 1}
 
 
+def test_a_run_with_nothing_to_check_does_not_say_no_faults(tmp_path):
+    # A zip with only a manifest showed "No faults found in 0 checks", and a
+    # disk test with one check "No faults found in 1 checks".
+    (tmp_path / "manifest.json").write_text(json.dumps({"schema_version": 1, "mode": "quick"}))
+    headline = analyze_run_dir(tmp_path).headline
+    assert "No faults" not in headline and "Nothing could be checked" in headline
+    disk = {"drive_letter": "D", "verify_errors": 0, "results": {"seq_read": {"mb_per_s": 161.2}}}
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"schema_version": 1, "mode": "disk_test", "disk_test": disk})
+    )
+    result = analyze_run_dir(tmp_path)
+    assert result.verdict == "ok" and result.headline == "No faults found in 1 check"
+
+
 def test_overheat_headline_is_the_cause_not_the_stutter(tmp_path):
     synth.build("cpu_overheat").write(tmp_path)
     assert analyze_run_dir(tmp_path).headline.startswith("CPU running hot")

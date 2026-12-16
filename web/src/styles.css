@@ -122,6 +122,9 @@ h1 {
   line-height: var(--lh-xl);
   font-weight: 700;
   letter-spacing: -0.035em;
+  /* A run label with a stop code (WHEA_UNCORRECTABLE_ERROR) is one long
+     word: break it rather than push the page sideways on a phone. */
+  overflow-wrap: anywhere;
 }
 h2 {
   font-size: var(--text-lg);
