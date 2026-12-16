@@ -185,9 +185,21 @@ Write-Host 'Read-only: this changes nothing on this PC. It reads hardware and pe
 Write-Host '(One exception, only if you allow it: a capture can install a temperature driver and removes it afterwards.)'
 Write-Host ''
 
+# The monitor (Watch-PCDoctor.ps1) may be using the temperature driver in
+# another window: it holds a lock while it does. Then this capture leaves the
+# driver alone (no cleanup of "leftovers", no install or removal) and reads
+# without it. When this capture takes the lock, it keeps it until it ends, so
+# a monitor started meanwhile does the same.
+$driverLock = $null
+$driverBusy = $false
+if ($isAdmin) {
+    try { $driverLock = Enter-PCDoctorDriverLock } catch { $driverLock = $null }
+    $driverBusy = [bool]($driverLock -and $driverLock.Busy)
+}
+
 # A capture that was cut short (the window closed) can leave behind the
 # temperature driver it installed. Remove it now.
-if ($isAdmin -and (Test-PCDoctorPawnIOLeftBehind)) {
+if ($isAdmin -and -not $driverBusy -and (Test-PCDoctorPawnIOLeftBehind)) {
     Write-Step 'Removing the temperature driver (PawnIO) an earlier PC Doctor capture installed and could not remove ...'
     # The installer runs only from a secure copy that passed its checks;
     # otherwise PawnIO's own signed uninstaller and pnputil do it.
@@ -358,7 +370,7 @@ if ($Mode -eq 'Capture') {
         # the PawnIO driver - already on the PC, or installed now if allowed.
         $tempTools = $null
         $canFetch = $false
-        if (-not $NoTemperatureDriver) {
+        if (-not $NoTemperatureDriver -and -not $driverBusy) {
             $tempTools = Get-PCDoctorTemperatureTools -CollectorDir $scriptDir
             # A copy from git has the pins but not the files: they can be
             # fetched, but only once the person has said yes.
@@ -369,6 +381,7 @@ if ($Mode -eq 'Capture') {
         if ($tempTools -and $tempTools.Problem) { Add-Warning $tempTools.Problem; $tempTools = $null; $canFetch = $false }
         $noTemperatureReason = $null
         if ($NoTemperatureDriver) { $noTemperatureReason = 'it was switched off (-NoTemperatureDriver)' }
+        elseif ($driverBusy) { $noTemperatureReason = 'another PC Doctor window (the monitor) is using the temperature driver; stop it and check again for CPU temperature' }
         elseif (-not ($tempTools -or $canFetch)) { $noTemperatureReason = 'the temperature driver files are not in this folder (use the collector download from a release or a PC Doctor server)' }
         elseif ($onArm) { $noTemperatureReason = 'the temperature driver is for x64 PCs; this PC has an ARM processor' }
         elseif (-not $isAdmin) { $noTemperatureReason = 'reading it needs administrator rights: start PCDoctor.cmd and allow them' }

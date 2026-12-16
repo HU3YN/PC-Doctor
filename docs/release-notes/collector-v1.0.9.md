@@ -98,3 +98,5 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
   driver removal on a closed window were written without a Windows PC to
   hand; CI runs the unit tests, a 30-second load test and the PC Doctor
   window's own check on GitHub's Windows runner.
+- A capture started while the monitor uses the temperature driver leaves the
+  driver alone and reads without it, instead of removing it as a leftover.
