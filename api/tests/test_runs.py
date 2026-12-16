@@ -577,3 +577,33 @@ def test_a_network_test_run_is_diagnosed_and_its_numbers_shown(client):
     text = json.dumps(body["capture_facts"])
     for secret in ("192.168.1.1", "aa:bb:cc", "SmithFamilyNet"):
         assert secret not in text
+
+
+def test_network_facts_of_the_wrong_type_become_null():
+    # A hand-made zip with strings where numbers belong showed "NaN of NaN"
+    # on the run page, and true showed as 1.
+    from pcdoctor_api.routers.runs import network_test_facts
+
+    facts = network_test_facts(
+        {
+            "seconds": "abc",
+            "stopped_early": "no",
+            "gateway_found": 1,
+            "targets": [{"name": 5, "kind": "gateway", "sent": "30", "lost": 2, "median_ms": True}],
+            "dns": {"name": "www.msftconnecttest.com", "lookups": "5", "failed": 0},
+            "adapter": {"kind": "wifi", "link_speed_mbps": "fast", "driver_date": 2019},
+            "wifi": {"read": "false", "roams": "many", "band": 3, "channel": 6, "signal_pct": 1.5},
+        }
+    )
+    assert facts["seconds"] is None and facts["stopped_early"] is None
+    assert facts["gateway_found"] is None
+    target = facts["targets"][0]
+    assert target["name"] is None and target["sent"] is None and target["median_ms"] is None
+    assert target["kind"] == "gateway" and target["lost"] == 2
+    assert facts["dns"]["lookups"] is None and facts["dns"]["failed"] == 0
+    assert facts["dns"]["name"] == "www.msftconnecttest.com"
+    assert facts["adapter"]["link_speed_mbps"] is None and facts["adapter"]["driver_date"] is None
+    assert facts["adapter"]["kind"] == "wifi"
+    wifi = facts["wifi"]
+    assert wifi["read"] is None and wifi["roams"] is None and wifi["band"] is None
+    assert wifi["channel"] == 6 and wifi["signal_pct"] == 1.5

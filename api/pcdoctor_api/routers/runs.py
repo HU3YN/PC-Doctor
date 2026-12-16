@@ -415,6 +415,30 @@ _NETWORK_WIFI_KEYS = (
 )
 
 
+# The network facts' text and yes/no fields; every other one is a number.
+# A value of the wrong type (a string where a number belongs, say) becomes
+# null, so the run page never shows "NaN" for a hand-made zip.
+_NETWORK_TEXT_KEYS = frozenset(
+    ("name", "kind", "server", "description", "driver_version", "driver_date")
+    + ("driver_provider", "not_read_reason", "language", "band", "radio_type")
+)
+_NETWORK_FLAG_KEYS = frozenset(("read", "stopped_early", "gateway_found"))
+
+
+def _network_subset(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
+    body = _subset(source, keys)
+    for key, value in body.items():
+        if key in _NETWORK_TEXT_KEYS:
+            ok = isinstance(value, str)
+        elif key in _NETWORK_FLAG_KEYS:
+            ok = isinstance(value, bool)
+        else:
+            ok = isinstance(value, int | float) and not isinstance(value, bool)
+        if not ok:
+            body[key] = None
+    return body
+
+
 def network_test_facts(test: Any) -> dict[str, Any]:
     """The network test's numbers for the run page (collector
     Test-PCDoctorNetwork.ps1): per target loss and times, the DNS times, the
@@ -425,19 +449,19 @@ def network_test_facts(test: Any) -> dict[str, Any]:
     targets = test.get("targets")
     wifi = test.get("wifi")
     return {
-        "seconds": _scalar(test.get("seconds")),
-        "stopped_early": _scalar(test.get("stopped_early")),
-        "gateway_found": _scalar(test.get("gateway_found")),
-        "targets": [_subset(t, _NETWORK_TARGET_KEYS) for t in targets[:8] if isinstance(t, dict)]
+        **_network_subset(test, ("seconds", "stopped_early", "gateway_found")),
+        "targets": [
+            _network_subset(t, _NETWORK_TARGET_KEYS) for t in targets[:8] if isinstance(t, dict)
+        ]
         if isinstance(targets, list)
         else [],
-        "dns": _subset(test.get("dns"), _NETWORK_DNS_KEYS)
+        "dns": _network_subset(test.get("dns"), _NETWORK_DNS_KEYS)
         if isinstance(test.get("dns"), dict)
         else None,
-        "adapter": _subset(test.get("adapter"), _NETWORK_ADAPTER_KEYS)
+        "adapter": _network_subset(test.get("adapter"), _NETWORK_ADAPTER_KEYS)
         if isinstance(test.get("adapter"), dict)
         else None,
-        "wifi": _subset(wifi, _NETWORK_WIFI_KEYS) if isinstance(wifi, dict) else None,
+        "wifi": _network_subset(wifi, _NETWORK_WIFI_KEYS) if isinstance(wifi, dict) else None,
     }
 
 
