@@ -369,6 +369,55 @@ class FakeRedis:
     def delete(self, *keys):  # noqa: ANN001
         return sum(self.data.pop(key, None) is not None for key in keys)
 
+    # A transaction runs at once here; TxRedis below queues and checks it.
+    def watch(self, *keys):  # noqa: ANN001
+        pass
+
+    def multi(self):
+        pass
+
+    def reset(self):
+        pass
+
+
+class TxRedis(FakeRedis):
+    """FakeRedis with WATCH, MULTI and EXEC: writes after MULTI wait for
+    execute(), which refuses them if a watched key was written meanwhile."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.versions: dict = {}
+        self.watched: dict = {}
+        self.queue: list | None = None
+
+    def watch(self, *keys):  # noqa: ANN001
+        self.watched = {key: self.versions.get(key, 0) for key in keys}
+
+    def multi(self):
+        self.queue = []
+
+    def set(self, key, value, ex=None):  # noqa: ANN001
+        if self.queue is not None:
+            self.queue.append((key, value, ex))
+            return
+        self.versions[key] = self.versions.get(key, 0) + 1
+        super().set(key, value, ex)
+
+    def execute(self):
+        queue, self.queue = self.queue, None
+        changed = any(self.versions.get(k, 0) != v for k, v in self.watched.items())
+        self.watched = {}
+        if queue is None:
+            return []
+        if changed:
+            raise redis.exceptions.WatchError
+        for item in queue:
+            self.set(*item)
+        return []
+
+    def reset(self):
+        self.queue, self.watched = None, {}
+
 
 def test_the_redis_store_keeps_and_trims_samples(client, guest, monkeypatch):
     live.store = live.RedisStore(FakeRedis())
@@ -528,3 +577,92 @@ def test_the_launcher_opens_a_session_from_this_pc_with_its_key(client, monkeypa
     with TestClient(create_app(), client=("127.0.0.1", 50000)) as behind_proxy:
         assert behind_proxy.post("/api/live/launcher", json={}, headers=good).status_code == 403
     get_settings.cache_clear()
+
+
+def test_two_trees_at_once_both_count_with_redis(client, guest):
+    # Two batches at once on two API copies: both read the running figures,
+    # and the second write used to wipe out the first tree's figures.
+    fake = TxRedis()
+    store = live.RedisStore(fake)
+    live.store = store
+    session = open_session(client)
+    stats_key = store._key("treestats", session["id"])
+    real_get = fake.get
+    raced = []
+
+    def get(key):  # noqa: ANN001
+        value = real_get(key)
+        if key == stats_key and not raced:
+            raced.append(True)  # the other copy folds in a 95 degree tree first
+            stats = json.loads(value) if value else {}
+            live.update_tree_stats(stats, live.parse_tree(tree_line(9, 95.0)))
+            fake.set(stats_key, json.dumps(stats))
+        return value
+
+    fake.get = get
+    guest.post(session["samples_path"], content=ndjson(tree_line(10, 45.0)))
+    temp = client.get(f"/api/live/{session['id']}").json()["tree"]["hardware"][0]["sensors"][0]
+    assert (temp["min"], temp["max"], temp["avg"]) == (45.0, 95.0, 70.0)
+
+
+def test_hostile_values_are_rejected_not_a_server_error(client, guest):
+    # A number too big for a float, and lists or objects where a name is
+    # expected (unhashable), each used to raise and answer 500.
+    session = open_session(client)
+    huge = "1" + "0" * 400
+    lines = [
+        '{"type": "frame", "t": 1, "ms": HUGE}',
+        '{"type": "sensor", "t": HUGE, "values": {"cpu_temp_c": 50}}',
+        '{"type": "benchmark", "name": ["cpu"], "version": 1, "seconds": 5}',
+        '{"type": "benchmark", "name": "cpu", "version": 1, "seconds": HUGE}',
+        json.dumps(
+            {
+                **tree_line(1, 50.0),
+                "hardware": [{**tree_line(1, 50.0)["hardware"][0], "kind": ["Cpu"]}],
+            }
+        ),
+        json.dumps(
+            {
+                "type": "tree",
+                "t": 1,
+                "hardware": [
+                    {"name": "x", "sensors": [{"name": "s", "type": {"a": 1}, "value": 1}]}
+                ],
+            }
+        ),
+    ]
+    sent = guest.post(
+        session["samples_path"], content="\n".join(lines).replace("HUGE", huge).encode()
+    )
+    assert sent.status_code == 200, sent.text
+    # The tree with a list for its kind is kept, as "Other"; the rest are refused.
+    assert sent.json() == {"accepted": 1, "rejected": 5, "ended": False}
+    path = f"/api/live/{session['id']}/benchmark"
+    assert client.post(path, json={**GPU_RESULT, "name": ["cpu"]}).status_code == 400
+    bad = json.dumps(GPU_RESULT).replace('"seconds": 60', '"seconds": ' + huge)
+    assert huge in bad
+    answer = client.post(path, content=bad, headers={"content-type": "application/json"})
+    assert answer.status_code == 400
+
+
+def test_a_lone_surrogate_in_a_name_does_not_break_the_live_page(client, guest):
+    # "\\ud800" is valid JSON but cannot be written as UTF-8, so the master's
+    # Live page answered 500 for the rest of the session.
+    session = open_session(client)
+    line = json.dumps(tree_line(1, 50.0)).replace("AMD Ryzen", "AMD\\ud800 Ryzen")
+    assert "\\ud800" in line
+    benchmark = json.dumps({**GPU_RESULT, "type": "benchmark", "renderer": "GPU\udc00"})
+    sent = guest.post(session["samples_path"], content=(line + "\n" + benchmark).encode())
+    assert sent.json()["accepted"] == 2
+    seen = client.get(f"/api/live/{session['id']}")
+    assert seen.status_code == 200
+    assert seen.json()["tree"]["hardware"][0]["name"] == "AMD Ryzen 7 9800X3D"
+    assert seen.json()["benchmarks"][0]["renderer"] == "GPU"
+
+
+def test_a_sensor_name_with_a_newline_is_refused(client, guest):
+    session = open_session(client)
+    line = {"type": "sensor", "t": 1, "values": {"cpu_temp_c\n": 50, "gpu_temp_c": 60}}
+    guest.post(session["samples_path"], content=ndjson(line))
+    seen = client.get(f"/api/live/{session['id']}").json()
+    assert seen["sensors"] == [{"t": 1, "values": {"gpu_temp_c": 60}}]

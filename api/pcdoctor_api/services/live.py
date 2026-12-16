@@ -47,7 +47,7 @@ MAX_SENSOR_ROWS = 600  # ten minutes at one reading a second
 MAX_BATCH_BYTES = 512 * 1024
 MAX_BATCH_LINES = 5000
 MAX_SENSOR_VALUES = 32
-_SENSOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_SENSOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")  # fullmatch: "$" allows a final newline
 # The sensor tree: bounded however it is sent.
 MAX_TREE_SENSORS = 600  # in one tree; the rest of a longer one is left out
 MAX_TREE_HARDWARE = 64
@@ -65,7 +65,20 @@ TREE_TYPES = frozenset(
 )
 MAX_BENCHMARKS = 20  # results kept per session
 BENCHMARK_NAMES = frozenset({"gpu_webgl", "cpu"})
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# Control characters, and lone surrogates ("\ud800" is valid JSON but not
+# UTF-8: the master's Live page could not be sent back).
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+
+
+try:
+    from redis.exceptions import WatchError
+except ImportError:  # no redis package: only MemoryStore is used
+
+    class WatchError(Exception):  # type: ignore[no-redef]
+        """Stands in for redis.exceptions.WatchError."""
+
+
+TREE_WRITE_TRIES = 5  # RedisStore: attempts at folding in one tree when batches race
 
 
 class SampleError(ValueError):
@@ -89,7 +102,10 @@ class Batch:
 def _finite(value: Any, low: float, high: float) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # an integer too big for a float: 1 with 400 zeros
+        return None
     if not math.isfinite(number) or not low <= number <= high:
         return None
     return number
@@ -120,7 +136,9 @@ def parse_tree(item: dict[str, Any]) -> dict[str, Any] | None:
         name = _text(part.get("name"), MAX_TREE_NAME)
         if name is None:
             continue
-        kind = part.get("kind") if part.get("kind") in TREE_KINDS else "Other"
+        # Membership only for text: a list or object there is unhashable.
+        kind = part.get("kind")
+        kind = kind if isinstance(kind, str) and kind in TREE_KINDS else "Other"
         sensors: list[dict[str, Any]] = []
         for sensor in part["sensors"][: MAX_TREE_SENSORS * 2]:
             if len(sensors) >= room:
@@ -130,7 +148,12 @@ def parse_tree(item: dict[str, Any]) -> dict[str, Any] | None:
             sensor_name = _text(sensor.get("name"), MAX_TREE_NAME)
             kind_of = sensor.get("type")
             value = _finite(sensor.get("value"), -1e9, 1e9)
-            if sensor_name is None or kind_of not in TREE_TYPES or value is None:
+            if (
+                sensor_name is None
+                or not isinstance(kind_of, str)
+                or kind_of not in TREE_TYPES
+                or value is None
+            ):
                 continue
             unit = _text(sensor.get("unit"), MAX_TREE_UNIT) or ""
             sensors.append({"name": sensor_name, "type": kind_of, "value": value, "unit": unit})
@@ -147,7 +170,7 @@ def parse_benchmark(item: dict[str, Any]) -> dict[str, Any] | None:
     name = item.get("name")
     version = item.get("version")
     seconds = _finite(item.get("seconds"), 0, 24 * 3600)
-    if name not in BENCHMARK_NAMES or seconds is None:
+    if not isinstance(name, str) or name not in BENCHMARK_NAMES or seconds is None:
         return None
     if isinstance(version, bool) or not isinstance(version, int) or not 0 < version < 1000:
         return None
@@ -208,7 +231,7 @@ def parse_batch(body: bytes) -> Batch:
             values = {}
             for name, value in list(item["values"].items())[:MAX_SENSOR_VALUES]:
                 number = _finite(value, -1e6, 1e6)
-                if isinstance(name, str) and _SENSOR_NAME.match(name) and number is not None:
+                if isinstance(name, str) and _SENSOR_NAME.fullmatch(name) and number is not None:
                     values[name] = number
             if values:
                 batch.sensors.append((seconds, values))
@@ -471,17 +494,33 @@ class RedisStore:
         pipe.expire(counts, ttl)
         pipe.execute()
         if batch.tree is not None:
-            # Read, fold in, write back. Not atomic: one collector sends one
-            # tree every few seconds, so two writers at once is not expected,
-            # and the worst a race does is lose one tree's figures.
-            stats_key = self._key("treestats", session_id)
-            raw = self.redis.get(stats_key)
-            stats = json.loads(raw) if raw else {}
-            update_tree_stats(stats, batch.tree)
-            self.redis.set(self._key("tree", session_id), json.dumps(batch.tree), ex=ttl)
-            self.redis.set(stats_key, json.dumps(stats), ex=ttl)
+            self._fold_tree(session_id, batch.tree, ttl)
         self._push_benchmarks(session_id, batch.benchmarks, ttl)
         return self.get(session_id, with_samples=False)
+
+    def _fold_tree(self, session_id: str, tree: dict[str, Any], ttl: int) -> None:
+        """Read the running figures, fold the tree in, write them back, as one
+        optimistic transaction: if another API copy wrote them in between
+        (two batches at once behind a load balancer), start again from what
+        it wrote instead of overwriting its tree's figures."""
+        stats_key = self._key("treestats", session_id)
+        for _ in range(TREE_WRITE_TRIES):
+            pipe = self.redis.pipeline()
+            try:
+                pipe.watch(stats_key)
+                raw = pipe.get(stats_key)
+                stats = json.loads(raw) if raw else {}
+                update_tree_stats(stats, tree)
+                pipe.multi()
+                pipe.set(self._key("tree", session_id), json.dumps(tree), ex=ttl)
+                pipe.set(stats_key, json.dumps(stats), ex=ttl)
+                pipe.execute()
+                return
+            except WatchError:
+                continue
+            finally:
+                pipe.reset()
+        # Still busy after several tries: this tree's figures are left out.
 
     def _push_benchmarks(self, session_id: str, results: list[dict[str, Any]], ttl: int) -> None:
         if not results:
