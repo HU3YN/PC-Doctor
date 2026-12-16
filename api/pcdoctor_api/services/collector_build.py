@@ -62,6 +62,9 @@ COLLECTOR_FILES = (
     "Test-PCDoctorMemory.ps1",
     "PCDoctorMemoryTest.psm1",
     "PCDoctorBattery.psm1",  # the laptop battery report, loaded only on a laptop
+    "DiskTest.cmd",  # the disk speed and health test (Test-PCDoctorDisk.ps1)
+    "Test-PCDoctorDisk.ps1",
+    "PCDoctorDiskTest.psm1",
     "README.md",
     "PresentMon-LICENSE.txt",  # Intel's licence: it must travel with their program
     "temperature-tools.json",  # the pins: the collector checks the files against them

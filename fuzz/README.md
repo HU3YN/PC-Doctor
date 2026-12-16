@@ -34,7 +34,9 @@ junk): `specs.displays[]`, `memory.modules[].bank`,
 `.other_programs`, `.picked_by` and `.more_frames_elsewhere`, and from
 collector 1.0.7 and 1.0.8 `specs.device_problems`, `specs.page_file`,
 `specs.restart_pending`, `specs.os.uptime_hours` and
-`disks.volumes[].disk_number`. `json_file` mixes these in, so every
+`disks.volumes[].disk_number`, and from 1.0.9 `manifest.memory_test`,
+`manifest.stress_test` and `manifest.disk_test` (with its `results`,
+`io_error` and `health`). `json_file` mixes these in, so every
 loader test sees them. For the CSV files, `presentmon_modes_and_gaps` sets
 `PresentMode` to values like `Composed: Flip` and junk, puts frame gaps over
 1000 ms (and NaN, inf, negative) into the frame-time columns and cuts the

@@ -56,6 +56,7 @@ def _load() -> None:
     # Importing the modules runs their @rule decorators.
     from . import (  # noqa: F401
         battery,
+        disktest,
         events,
         memtest,
         performance,

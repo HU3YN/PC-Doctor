@@ -216,6 +216,63 @@ def _battery_facts(report: dict[str, Any]) -> dict[str, Any]:
         body[key] = _subset(part, _BATTERY_ESTIMATE_KEYS) if isinstance(part, dict) else None
     usage = report.get("recent_usage")
     body["recent_usage"] = _subset(usage, _BATTERY_USAGE_KEYS) if isinstance(usage, dict) else None
+_DISK_TEST_KEYS = (
+    "drive_letter",
+    "file_bytes",
+    "seconds_per_test",
+    "media_type",
+    "bus_type",
+    "disk_name",
+    "file_system",
+    "prepare_mb_per_s",
+    "verify_errors",
+    "stop_reason",
+    "cleaned_up",
+)
+_DISK_TEST_NAMES = (
+    "seq_read",
+    "seq_write",
+    "rand_read_qd1",
+    "rand_write_qd1",
+    "rand_read_qd32",
+    "rand_write_qd32",
+)
+_DISK_RESULT_KEYS = (
+    "block_bytes",
+    "queue_depth",
+    "seconds",
+    "mb_per_s",
+    "iops",
+    "latency_median_ms",
+    "latency_p99_ms",
+    "completed",
+)
+_DISK_HEALTH_KEYS = (
+    "health_status",
+    "temperature_c",
+    "wear_pct",
+    "read_errors_uncorrected",
+    "write_errors_uncorrected",
+    "power_on_hours",
+)
+
+
+def _disk_test_facts(test: dict[str, Any]) -> dict[str, Any]:
+    """The disk test's numbers for the run page (manifest ``disk_test``)."""
+    body = _subset(test, _DISK_TEST_KEYS)
+    results = test.get("results")
+    results = results if isinstance(results, dict) else {}
+    body["results"] = {
+        name: _subset(results[name], _DISK_RESULT_KEYS)
+        for name in _DISK_TEST_NAMES
+        if isinstance(results.get(name), dict)
+    }
+    error = test.get("io_error")
+    body["io_error"] = (
+        _subset(error, ("test", "code", "message")) if isinstance(error, dict) else None
+    )
+    health = test.get("health")
+    body["health"] = _subset(health, _DISK_HEALTH_KEYS) if isinstance(health, dict) else None
     return body
 
 
@@ -225,6 +282,7 @@ def capture_facts(path: Any) -> dict[str, Any]:
     start, where the sensors came from, which program's frames were kept
     (with the names of the other drawing programs, collector 1.0.1 and
     later), and the laptop battery report (collector 1.0.9). Read from the
+    later), and the disk test's numbers (collector 1.0.9). Read from the
     stored zip, field by field, so nothing else (and nothing identifying)
     leaves the server. Runs from older collectors lack
     them, and a missing or damaged file gives {}."""
@@ -304,6 +362,9 @@ def capture_facts(path: Any) -> dict[str, Any]:
     sensors = capture.get("sensors")
     if isinstance(sensors, dict) and isinstance(sensors.get("source"), str):
         facts["sensors_source"] = sensors["source"][:60]
+    disk_test = manifest.get("disk_test")
+    if isinstance(disk_test, dict):
+        facts["disk_test"] = _disk_test_facts(disk_test)
     return facts
 
 

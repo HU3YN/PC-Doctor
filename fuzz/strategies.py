@@ -446,6 +446,85 @@ def _memory_test(draw: st.DrawFn) -> Any:
     }
 
 
+_DISK_TESTS = (
+    "seq_read",
+    "seq_write",
+    "rand_read_qd1",
+    "rand_write_qd1",
+    "rand_read_qd32",
+    "rand_write_qd32",
+)
+_speed = _field(st.one_of(st.none(), st.floats(0, 1e7), st.integers(0, 10**7)))
+
+
+@st.composite
+def _disk_test_result(draw: st.DrawFn) -> Any:
+    return {
+        "block_bytes": draw(_field(st.sampled_from([4096, 1048576]))),
+        "queue_depth": draw(_field(st.sampled_from([1, 32]))),
+        "write": draw(_flag),
+        "random": draw(_flag),
+        "seconds": draw(_speed),
+        "ios": draw(_field(st.one_of(st.none(), st.integers(0, 2**40)))),
+        "bytes": draw(_field(st.one_of(st.none(), st.integers(0, 2**50)))),
+        "mb_per_s": draw(_speed),
+        "iops": draw(_speed),
+        "latency_median_ms": draw(_speed),
+        "latency_p99_ms": draw(_speed),
+        "latency_max_ms": draw(_speed),
+        "completed": draw(_flag),
+    }
+
+
+@st.composite
+def _disk_test(draw: st.DrawFn) -> Any:
+    """manifest.json "disk_test" (collector/Test-PCDoctorDisk.ps1)."""
+    names = draw(st.lists(st.sampled_from(_DISK_TESTS), unique=True, max_size=6))
+    return {
+        "drive_letter": draw(_field(st.sampled_from(["C", "D", "z", ""]))),
+        "file_bytes": draw(_field(st.one_of(st.none(), st.integers(0, 2**40)))),
+        "seconds_per_test": draw(_count),
+        "unbuffered": draw(_flag),
+        "media_type": draw(
+            _field(st.sampled_from(["SSD", "HDD", "Unspecified", "SCM"]))
+        ),
+        "bus_type": draw(
+            _field(st.sampled_from(["NVMe", "SATA", "USB", "RAID", "SAS"]))
+        ),
+        "disk_name": draw(_text),
+        "disk_number": draw(_disk_number),
+        "results": draw(
+            _field(
+                st.fixed_dictionaries(
+                    {name: st.one_of(_disk_test_result(), junk) for name in names}
+                )
+            )
+        ),
+        "verify_errors": draw(_field(st.one_of(st.none(), st.integers(0, 2**40)))),
+        "io_error": draw(
+            _field(
+                st.one_of(
+                    st.none(),
+                    st.fixed_dictionaries(
+                        {
+                            "test": st.one_of(st.sampled_from(_DISK_TESTS), _text),
+                            "code": st.one_of(st.sampled_from([23, 112, 1117]), _count),
+                            "message": _text,
+                        }
+                    ),
+                )
+            )
+        ),
+        "stop_reason": draw(_field(st.sampled_from([None, "stopped", "error"]))),
+        "cleaned_up": draw(_flag),
+        "health": draw(
+            st.one_of(
+                st.none(), st.dictionaries(st.text(max_size=20), json_value), junk
+            )
+        ),
+    }
+
+
 @st.composite
 def _temperature_driver(draw: st.DrawFn) -> Any:
     return {
@@ -640,6 +719,11 @@ def with_optional_fields(draw: st.DrawFn, name: str, document: Any) -> Any:
         # The PC Doctor memory test (collector 1.0.9).
         if draw(st.booleans()):
             document["memory_test"] = draw(st.one_of(_memory_test(), junk))
+        # The PC Doctor disk test (collector 1.0.9).
+        if draw(st.booleans()):
+            document["disk_test"] = draw(st.one_of(_disk_test(), junk))
+            if draw(st.booleans()):
+                document["mode"] = "disk_test"
     return document
 
 

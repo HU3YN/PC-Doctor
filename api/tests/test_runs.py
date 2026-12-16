@@ -457,3 +457,41 @@ def test_reanalyze_stops_at_the_time_limit(client, upload, monkeypatch):
         "missing": 0,
         "remaining": 2,
     }
+
+
+def test_capture_facts_carry_the_disk_test_numbers_field_by_field(client):
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["mode"] = "disk_test"
+    manifest["disk_test"] = {
+        "drive_letter": "D",
+        "file_bytes": 1073741824,
+        "media_type": "HDD",
+        "bus_type": "SATA",
+        "disk_name": "x" * 5000,
+        "verify_errors": 0,
+        "secret": "x",
+        "results": {
+            "seq_read": {"mb_per_s": 161.2, "iops": 161, "latency_p99_ms": float("inf"), "x": 1},
+            "rand_read_qd1": "junk",
+            "other": {"mb_per_s": 1},
+        },
+        "io_error": {"test": "seq_write", "code": 23, "message": "Data error", "path": "C:\\x"},
+        "health": {"temperature_c": 38, "wear_pct": None, "serial": "ABC"},
+    }
+    files["manifest.json"] = json.dumps(manifest).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    body = client.get(f"/api/runs/{run_id}").json()
+    test = body["capture_facts"]["disk_test"]
+    assert test["drive_letter"] == "D" and test["media_type"] == "HDD"
+    assert test["disk_name"] == "x" * 200 and "secret" not in test
+    assert set(test["results"]) == {"seq_read"}
+    assert test["results"]["seq_read"]["mb_per_s"] == 161.2
+    assert test["results"]["seq_read"]["latency_p99_ms"] is None
+    assert "x" not in test["results"]["seq_read"]
+    assert test["io_error"] == {"test": "seq_write", "code": 23, "message": "Data error"}
+    assert test["health"]["temperature_c"] == 38 and "serial" not in test["health"]
+    assert any(f["code"] == "storage.disk_test_errors" for f in body["findings"])

@@ -50,9 +50,12 @@ def test_collector_download_is_a_ready_to_use_zip(client):
             "PCDoctor-collector/Test-PCDoctorMemory.ps1",
             "PCDoctor-collector/PCDoctorMemoryTest.psm1",
             "PCDoctor-collector/PCDoctorBattery.psm1",
+            "PCDoctor-collector/DiskTest.cmd",
+            "PCDoctor-collector/Test-PCDoctorDisk.ps1",
+            "PCDoctor-collector/PCDoctorDiskTest.psm1",
         } <= names
         assert not any("tests" in name for name in names)
-        for cmd in ("PCDoctor.cmd", "MemoryTest.cmd"):
+        for cmd in ("PCDoctor.cmd", "MemoryTest.cmd", "DiskTest.cmd"):
             launcher = archive.read(f"PCDoctor-collector/{cmd}")
             assert b"\r\n" in launcher and b"\n" not in launcher.replace(b"\r\n", b"")  # CRLF only
 

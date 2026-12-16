@@ -75,6 +75,23 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
   has a "Save event logs" button that runs the collector with
   `-EventLogsOnly` (asks for the last 30 days or the whole logs first).
 
+## New: a disk speed and health test
+
+- `DiskTest.cmd` (`Test-PCDoctorDisk.ps1`) tests one drive: it writes a
+  new test file of its own (1 GB by default) in a new folder at the root of
+  the drive, past Windows' file cache, and times sequential reads and writes
+  (1 MiB) and random 4 KiB reads and writes at queue depth 1 and 32, giving
+  MB/s, IOPS and latency (median and 99th percentile). Every block read is
+  checked against what was written. The file is deleted on every exit,
+  even if the window is closed; existing files are never opened. It needs
+  three times the file plus 5 GB free.
+- The same run holds that drive's health (wear, temperature, error
+  counters, hours) and every disk's `disks.json`, as a check does. New
+  `disk_test` field in `manifest.json`; new rules `storage.slow_disk` (far
+  below what an NVMe SSD, SATA SSD or hard disk should do) and
+  `storage.disk_test_errors` (wrong data read back, or a hardware error).
+- No button in the PC Doctor window yet. Not yet run on a real PC.
+
 ## New: a live monitor and a CPU load test
 
 - A live monitor, `Watch-PCDoctor.ps1`: this PC's temperatures, loads,

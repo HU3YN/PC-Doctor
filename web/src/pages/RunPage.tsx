@@ -20,6 +20,7 @@ import { Words } from "../components/Words";
 import { UploadZone } from "../components/UploadZone";
 import { CopyLink } from "../components/CopyLink";
 import { EventLog } from "../components/EventLog";
+import { DiskTest } from "../components/DiskTest";
 
 function FindingRow({
   finding,
@@ -827,6 +828,7 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
 
       <BatteryReport report={data.capture_facts?.battery} />
 
+      <DiskTest test={data.capture_facts?.disk_test} />
       <CaptureFacts facts={data.capture_facts} />
 
       {data.has_event_log && (

@@ -220,11 +220,46 @@ export interface BatteryReport {
     other?: number | null;
     first_day?: string | null;
     last_day?: string | null;
+/** One timed test of the PC Doctor disk test. */
+export interface DiskTestResult {
+  block_bytes?: number | null;
+  queue_depth?: number | null;
+  seconds?: number | null;
+  mb_per_s?: number | null;
+  iops?: number | null;
+  latency_median_ms?: number | null;
+  latency_p99_ms?: number | null;
+  completed?: boolean | null;
+}
+
+/** The PC Doctor disk test (manifest disk_test, collector 1.0.9). */
+export interface DiskTestFacts {
+  drive_letter?: string | null;
+  file_bytes?: number | null;
+  seconds_per_test?: number | null;
+  media_type?: string | null;
+  bus_type?: string | null;
+  disk_name?: string | null;
+  file_system?: string | null;
+  prepare_mb_per_s?: number | null;
+  verify_errors?: number | null;
+  stop_reason?: string | null;
+  cleaned_up?: boolean | null;
+  results?: Record<string, DiskTestResult>;
+  io_error?: { test?: string | null; code?: number | null; message?: string | null } | null;
+  health?: {
+    health_status?: string | null;
+    temperature_c?: number | null;
+    wear_pct?: number | null;
+    read_errors_uncorrected?: number | null;
+    write_errors_uncorrected?: number | null;
+    power_on_hours?: number | null;
   } | null;
 }
 
 /** Optional facts from the collector's manifest and specs; old runs lack them. */
 export interface CaptureFacts {
+  disk_test?: DiskTestFacts;
   displays?: DisplayInfo[];
   /** Laptops, collector 1.0.9 and later. */
   battery?: BatteryReport;

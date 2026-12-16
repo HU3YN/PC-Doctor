@@ -30,6 +30,8 @@ COPY collector/PCDoctor.cmd collector/Collect-PCDoctor.ps1 collector/PCDoctorCol
      collector/PCDoctorMemoryTest.psm1 collector/PCDoctorBattery.psm1 \
      collector/Get-Tools.ps1 collector/Get-TemperatureTools.ps1 collector/README.md collector/PresentMon-LICENSE.txt \
      collector/temperature-tools.json collector/
+# The disk speed and health test (DiskTest.cmd, Test-PCDoctorDisk.ps1).
+COPY collector/DiskTest.cmd collector/Test-PCDoctorDisk.ps1 collector/PCDoctorDiskTest.psm1 collector/
 COPY collector/licences collector/licences
 # Intel's PresentMon, PawnIO's installer and LibreHardwareMonitorLib go inside
 # that download, so the zip this server offers is the same file as the release

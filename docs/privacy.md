@@ -43,6 +43,16 @@ check. Its "Windows memory test at next restart" choice only opens Windows'
 own Windows Memory Diagnostic; that result lands in the event log, where the
 next check reads it like any other memory test result.
 
+The disk test (`DiskTest.cmd`, `Test-PCDoctorDisk.ps1`, from 1.0.9)
+writes one test file of its own in a new folder at the root of the drive you
+choose, times reads and writes on it and deletes it; it never opens, reads or
+lists your files (it only looks at the drive root for empty folders an
+earlier disk test left, by their exact name). It reads the PC specs and disk
+health listed below, as a check does, and its result is only its own
+numbers: speeds, latencies, how many test blocks read back wrong, and any
+error Windows gave for a read or write of the test file. It sends nothing
+unless you send the result, the same way as a check.
+
 The collector download carries one program that is not ours: Intel's
 PresentMon, unmodified, in its `tools` folder. It is run from there during a
 capture and is not installed.

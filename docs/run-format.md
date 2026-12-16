@@ -6,7 +6,7 @@ says what it could not check.
 
 | File | Contents |
 |---|---|
-| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
+| `manifest.json` | What was collected, when, how. `schema_version`, `run_id`, `collector` (name, version), `started_at` / `finished_at` (UTC, ISO 8601), `mode` (`quick`, `capture`, `memory_test` for a memory test run, `disk_test` for a disk test run, or `stress` for a CPU load test from the monitor, from 1.0.9), `label`, `capture`, `event_window_days`, `is_admin`, `warnings` |
 | `specs.json` | `os`, `system` (manufacturer, model, `type`: desktop / laptop / server), `cpu[]`, `gpu[]`, `memory` (`total_bytes`, `slots_total`, `modules[]`: `slot`, `capacity_bytes`, `speed_mhz`, `configured_speed_mhz`, `manufacturer`, `part_number`, `type`, `form_factor`, `bank`), `motherboard`, `bios`, `power_plan`, `power_plan_guid`, `battery`, `device_problems` (from 1.0.7: `name`, kept only for hardware classes, `class`, `problem_code`; `null` when Windows could not list them), `page_file` (from 1.0.7: `automatic`, `files`, `total_mb`; no paths), `restart_pending` (from 1.0.8: `true` when Windows waits for a restart to finish updates, `null` when unreadable), `battery_report` (from 1.0.9, laptops only: Windows' own battery report, see below) |
 | `events.json` | `window_days`, `collected_at`, `events[]` (`time`, `provider`, `id`, `level`, `log`, `message`, `data`), `errors[]` |
 | `events_all.json` | Optional, only with `-AllEvents` (from collector 1.0.9). `window_days`, `collected_at`, `logs`, `levels`, `max_events`, `truncated`, `events[]` (`time`, `log`, `provider`, `id`, `level`, `message`), `errors[]` |
@@ -181,6 +181,41 @@ means the same as `null`.
   (from 1), `pattern`, `expected` and `read` as `0x` and 16 hex digits,
   `differing_bits` the same way, `bit_numbers`, and `offset`, the byte offset
   inside the test area; never a real address).
+- `manifest.json` `disk_test` (added 2026-12-16, collector 1.0.9): the
+  result of the disk test (`collector/Test-PCDoctorDisk.ps1`). Such a run
+  has `mode` `disk_test`, a `specs.json`, a `disks.json` (every disk's health,
+  as in a check) and no events or capture. `null` when the drive could not be
+  tested (too little free space, a network or CD drive, the test could not be
+  prepared; the reason is in `warnings`). Fields: `drive_letter` (one capital
+  letter), `file_bytes` (the test file), `seconds_per_test`, `unbuffered`
+  (always `true`: every read and write bypassed Windows' file cache and every
+  write went straight to the drive), `media_type`, `bus_type`, `disk_name`,
+  `disk_number` (from the disks.json entry of the disk that holds the drive
+  letter; `null` when that is not known, as for Storage Spaces or some USB
+  drives), `file_system`, `free_bytes_before`, `prepare_seconds` and
+  `prepare_mb_per_s` (writing the test file once, front to back, before the
+  tests), `prepare_completed`, `results` (one entry per planned test, `null`
+  when it did not run: `seq_read`, `seq_write` (1 MiB blocks, one at a time),
+  `rand_read_qd1`, `rand_write_qd1` (4 KiB at random 4 KiB-aligned places,
+  one at a time), `rand_read_qd32`, `rand_write_qd32` (the same with 32
+  threads, one request each; left out with `-NoQueueDepth32`); each has
+  `block_bytes`, `queue_depth`, `write`, `random`, `seconds` (how long it
+  really ran), `ios`, `bytes`, `mb_per_s` (decimal MB, 1,000,000 bytes, per
+  second), `iops`, `latency_median_ms`, `latency_p99_ms` (from bins about
+  2.5% wide), `latency_max_ms` and `completed` (ran its whole time)),
+  `verify_errors` (4 KiB blocks whose tag read back wrong: every block starts
+  with a tag made from its place in the file, and every read checks it),
+  `first_verify_error_offset` (byte offset in the test file, or `null`),
+  `io_error` (`null`, or `test`, `code` (the Windows error code, 0 when there
+  was none) and `message` (scrubbed like event text, at most 300
+  characters)), `stop_reason` (`null`, `stopped`, `error`), `cleaned_up`
+  (the test folder was removed; the file itself is always deleted by Windows
+  when it is closed) and `health` (`null`, or a copy of that disk's
+  `health_status`, `temperature_c`, `wear_pct`, `read_errors_uncorrected`,
+  `write_errors_uncorrected` and `power_on_hours` from disks.json). The
+  `storage.slow_disk` and `storage.disk_test_errors` rules read it; a field
+  of the wrong shape counts as missing. The run page shows it as a table
+  (`capture_facts.disk_test` of `GET /api/runs/{id}`, field by field).
 - `manifest.json` `capture.overhead` (added 2026-11-24): what the collector
   itself cost during the capture. `seconds` (the capture's actual length),
   `logical_processors`, then `collector`, `presentmon` and `temperature_reader`

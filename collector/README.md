@@ -243,6 +243,59 @@ on a real PC yet. `-MaxMegabytes 2048` tests less, for a quick look.
 .\Test-PCDoctorMemory.ps1 -BootTest                    # Windows Memory Diagnostic
 ```
 
+## Disk test
+
+Double-click **`DiskTest.cmd`** (there is no button for it in the PC Doctor
+window yet). Like `PCDoctor.cmd` it asks Windows for administrator rights
+(the drive's wear, temperature and error counters need them; the speed test
+also runs without). It lists the drives and asks which one to test (Enter
+for the Windows drive).
+
+What it does (`Test-PCDoctorDisk.ps1`, the test itself in C# in
+`PCDoctorDiskTest.psm1`, compiled when it starts; nothing is downloaded):
+
+- It reads the PC specs and every disk's health, as a check does (the same
+  functions), and shows the chosen drive's model, kind (SSD or hard disk,
+  NVMe, SATA or USB), temperature, wear, hours and error counters.
+- It refuses a drive with less free space than three times the test file
+  plus 5 GB (then only the health is in the run), a network drive and a
+  CD/DVD drive.
+- It creates a new folder `PCDoctor-disktest-<random>` at the root of the
+  drive and one new file in it (1 GB, `-SizeMB` to change), and writes the
+  file once. It never opens a file it did not create: the file is created
+  new (an existing one makes it stop), only ever reached through its own
+  handles afterwards, and opened so that Windows deletes it when it is
+  closed, so even closing the window or killing the process leaves no test
+  file. The empty folder is removed at the end, or by the next disk test.
+- Then six tests, 10 seconds each (`-Seconds`): sequential read and write in
+  1 MiB blocks, random 4 KiB reads and writes one at a time (QD1), and the
+  same with 32 at a time (QD32, one thread each; `-NoQueueDepth32` leaves
+  them out). Every read and write bypasses Windows' file cache and every
+  write goes straight to the drive, so the drive itself is measured; that
+  makes writes slower than a benchmark that lets the drive cache them. Each
+  test gives MB/s, IOPS and latency (median and 99th percentile).
+- Every 4 KiB block of the file starts with a tag made from its place in the
+  file, and every read checks it: a drive that returns the wrong data is
+  caught.
+- Q or Esc stops early; the result so far is kept.
+
+The result is a run (`manifest.json` with `disk_test`, see
+[docs/run-format.md](../docs/run-format.md), `specs.json`, `disks.json`) in
+the `runs` folder, as `PCDoctor-disktest-....zip`. It is sent only if the
+copy has a `send-to.txt` and you say yes, or with `-UploadUrl`; then the
+diagnosis opens in the browser. The diagnosis compares the speeds with what
+the slowest working drive of that kind does (`storage.slow_disk`), reports
+wrong data or a drive that refused a request (`storage.disk_test_errors`),
+and the usual health checks read `disks.json`. The run page shows the
+numbers in a "Disk test" table.
+
+```powershell
+.\Test-PCDoctorDisk.ps1 -Drive D
+.\Test-PCDoctorDisk.ps1 -Drive C -SizeMB 4096 -Seconds 20 -UploadUrl http://192.168.1.20:8080
+```
+
+It has not been run on a real PC yet (only in CI on GitHub's runner).
+
 ## The live monitor and the CPU load test
 
 `Watch-PCDoctor.ps1` (from 1.0.9) shows this PC's temperatures, loads,
