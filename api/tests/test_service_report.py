@@ -94,3 +94,43 @@ def test_the_customer_never_leaves_the_database(client):
     assert client.get("/api/worklog?q=zebedee").json()["total"] == 0
     similar = client.post("/api/worklog/similar", json={"text": "Zebedee Quux"}).json()
     assert similar == []
+
+
+def test_unknown_fields_are_refused_not_dropped(client):
+    client.put("/api/settings/shop", json={"name": "KT Electronics", "contact": "01234 567890"})
+    # A misspelt name used to save an empty shop over the real one.
+    assert client.put("/api/settings/shop", json={"nmae": "Shop"}).status_code == 422
+    assert client.get("/api/settings/shop").json()["name"] == "KT Electronics"
+    made = client.post("/api/worklog", json=entry()).json()
+    for body in ({"customr": "Sam"}, {"title": "Renamed"}, {"customer": "Sam", "notes": "x"}):
+        assert client.patch(f"/api/worklog/{made['id']}/report", json=body).status_code == 422
+    after = client.get(f"/api/worklog/{made['id']}").json()
+    assert after["customer"] == "" and after["title"] == made["title"]
+
+
+def test_a_nul_character_is_dropped_not_a_server_error(client):
+    # PostgreSQL refuses NUL in text and JSON: the save failed with a 500 there.
+    made = client.post("/api/worklog", json=entry()).json()
+    saved = client.patch(
+        f"/api/worklog/{made['id']}/report",
+        json={
+            "customer": "Sam\x00",
+            "customer_note": "Call\x00 back",
+            "fix": "\x00Fan",
+            "device": "HP\x00",
+        },
+    )
+    assert saved.status_code == 200
+    body = saved.json()
+    assert (body["customer"], body["customer_note"], body["fix"], body["device"]) == (
+        "Sam",
+        "Call back",
+        "Fan",
+        "HP",
+    )
+    shop = client.put(
+        "/api/settings/shop", json={"name": "KT\x00", "contact": "a\x00\nb", "footer": "\x00"}
+    )
+    assert shop.status_code == 200
+    assert shop.json() == {"name": "KT", "contact": "a\nb", "footer": ""}
+    assert client.get("/api/settings/shop").json() == shop.json()

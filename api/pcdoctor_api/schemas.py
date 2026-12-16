@@ -221,9 +221,18 @@ class WorkLogOut(WorkLogBrief):
     customer_note: str = ""
 
 
+def _no_nul(value: str) -> str:
+    """PostgreSQL cannot store a NUL character in text or JSON; it is never
+    meant to be in typed text, so it is dropped instead of failing the save."""
+    return value.replace("\x00", "")
+
+
 class ServiceReportFields(BaseModel):
     """What the service report page saves with a work-log entry. A field left
-    out is left as it is."""
+    out is left as it is; a field this does not know is refused, so a
+    misspelt name is not dropped without a word."""
+
+    model_config = ConfigDict(extra="forbid")
 
     customer: str | None = Field(default=None, max_length=200)
     device: str | None = Field(default=None, max_length=300)
@@ -233,16 +242,19 @@ class ServiceReportFields(BaseModel):
     @field_validator("customer", "device")
     @classmethod
     def _one_line(cls, value: str | None) -> str | None:
-        return None if value is None else re.sub(r"\s+", " ", value).strip()
+        return None if value is None else re.sub(r"\s+", " ", _no_nul(value)).strip()
 
     @field_validator("fix", "customer_note")
     @classmethod
     def _trim(cls, value: str | None) -> str | None:
-        return None if value is None else value.strip()
+        return None if value is None else _no_nul(value).strip()
 
 
 class ShopSettings(BaseModel):
-    """The shop's details printed at the top of a customer service report."""
+    """The shop's details printed at the top of a customer service report.
+    A field this does not know is refused: saving replaces all three."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(default="", max_length=120)
     contact: str = Field(default="", max_length=500)  # address, phone, email: a few lines
@@ -251,12 +263,14 @@ class ShopSettings(BaseModel):
     @field_validator("name")
     @classmethod
     def _one_line(cls, value: str) -> str:
-        return re.sub(r"\s+", " ", value).strip()
+        return re.sub(r"\s+", " ", _no_nul(value)).strip()
 
     @field_validator("contact", "footer")
     @classmethod
     def _lines(cls, value: str) -> str:
-        lines = [re.sub(r"[ \t]+", " ", line).strip() for line in value.strip().splitlines()]
+        lines = [
+            re.sub(r"[ \t]+", " ", line).strip() for line in _no_nul(value).strip().splitlines()
+        ]
         if len(lines) > 6:
             raise ValueError("Use 6 lines or fewer.")
         return "\n".join(lines)
