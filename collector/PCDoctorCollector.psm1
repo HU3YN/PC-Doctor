@@ -885,12 +885,60 @@ $script:AllEventsMax = 2000
 $script:AllEventsMaxBytes = 2500000
 $script:AllEventsMessageLength = 600
 
+# What Protect-PCDoctorText was not written for: it scrubs hardware events,
+# but the Application log is about programs and people, and its messages name
+# accounts, mail addresses, addresses on the network and web links (review
+# 2026-12-15). Account names: "DOMAIN\name", but not a registry key
+# ("HKLM\SOFTWARE") or a Windows account ("NT AUTHORITY\SYSTEM").
+$script:EventUrlPattern = '(?i)\b(?<scheme>https?|ftps?|wss?)://(?:[^\s/?#@"<>]*@)?(?<host>[^\s/?#"<>:@]+)(?::\d{1,5})?(?<rest>[/?#][^\s"<>]*)?'
+$script:EventEmailPattern = '(?i)[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}'
+$script:EventSidPattern = '(?i)\bS-1-(?:5-21|12-1)(?:-\d+)+'
+$script:EventIPv4Pattern = '(?<!(?i:version|ver)[\s:=]{0,3})(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w]|\.\d)'
+# Two colons in a row or a hex letter, so a clock time ("10:30:45") stays.
+$script:EventIPv6Pattern = '(?<![\w:])(?=[0-9A-Fa-f:]*(?:::|[A-Fa-f]))(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{1,4}(?:%\w+)?(?![\w:])'
+$script:EventAccountPattern = '(?:(?<![\w\\])<computer>|(?<![\w\\<>.$-])(?<domain>[A-Za-z][\w.-]{0,62}))\\(?!<)(?<name>(?>[^\s\\"<>|:;,/()\[\]]+))(?![\\\w])'
+# The domain is one word: "NT AUTHORITY" is matched as "AUTHORITY",
+# "Window Manager\DWM-1" as "Manager", "Font Driver Host\UMFD-0" as "Host".
+$script:EventDomainsKept = @('HKLM', 'HKCU', 'HKCR', 'HKU', 'HKCC', 'AUTHORITY', 'SERVICE', 'BUILTIN', 'APPPOOL', 'Manager', 'Host')
+
+function Protect-PCDoctorEventMessage {
+    # An event message for events_all.json: Protect-PCDoctorText, then
+    # account names, mail addresses, SIDs, IP addresses and web link paths.
+    # Scrubbed whole and cut only at the end, so a cut never leaves half an
+    # address behind.
+    param([string]$Text, [int]$MaxLength = 600)
+    $clean = Protect-PCDoctorText -Text $Text -MaxLength ([Math]::Max(4 * $MaxLength, 2400))
+    if (-not $clean) { return '' }
+    $clean = [regex]::Replace($clean, $script:EventUrlPattern, {
+            param($m)
+            $value = $m.Groups['scheme'].Value + '://' + $m.Groups['host'].Value
+            if ($m.Groups['rest'].Success) { $value += '/<path>' }
+            return $value
+        })
+    $clean = [regex]::Replace($clean, $script:EventEmailPattern, '<email>')
+    $clean = [regex]::Replace($clean, $script:EventSidPattern, '<sid>')
+    $clean = [regex]::Replace($clean, $script:EventIPv4Pattern, '<ip>')
+    $clean = [regex]::Replace($clean, $script:EventIPv6Pattern, '<ip>')
+    $clean = [regex]::Replace($clean, $script:EventAccountPattern, {
+            param($m)
+            $domain = $m.Groups['domain']
+            if ($domain.Success) {
+                if ($script:EventDomainsKept -contains $domain.Value -or $domain.Value -like 'HKEY_*') { return $m.Value }
+                return $domain.Value + '\<user>'
+            }
+            return '<computer>\<user>'
+        })
+    if ($clean.Length -gt $MaxLength) { $clean = $clean.Substring(0, $MaxLength) }
+    return $clean.Trim()
+}
+
 function ConvertTo-PCDoctorAllEvent {
     # One event log record -> the small object kept in events_all.json: no
-    # event data fields, only the message, scrubbed like every other text.
+    # event data fields, only the message, scrubbed like every other text
+    # and then some (Protect-PCDoctorEventMessage).
     param($Record)
     $message = ''
-    try { $message = Protect-PCDoctorText -Text ([string]$Record.Message) -MaxLength $script:AllEventsMessageLength } catch { }
+    try { $message = Protect-PCDoctorEventMessage -Text ([string]$Record.Message) -MaxLength $script:AllEventsMessageLength } catch { }
     return [ordered]@{
         time     = ConvertTo-PCDoctorIsoTime $Record.TimeCreated
         log      = Protect-PCDoctorText -Text ([string]$Record.LogName) -MaxLength 60

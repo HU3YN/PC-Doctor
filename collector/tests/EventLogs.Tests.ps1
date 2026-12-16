@@ -46,6 +46,47 @@ Describe 'ConvertTo-PCDoctorAllEvent' {
     }
 }
 
+Describe 'Protect-PCDoctorEventMessage' {
+    # Application log messages name accounts, mail addresses, network
+    # addresses and web links, which the hardware event scrubber left alone.
+    It 'removes mail addresses, web link paths and SIDs' {
+        $text = 'Sync failed for john.smith@contoso.com at https://contoso-my.sharepoint.com/personal/john_smith/Documents?id=1 for S-1-5-21-1004336348-1177238915-682003330-1001.'
+        $clean = Protect-PCDoctorEventMessage -Text $text
+        $clean | Should -Be 'Sync failed for <email> at https://contoso-my.sharepoint.com/<path> for <sid>.'
+        Protect-PCDoctorEventMessage -Text 'Run as S-1-5-18.' | Should -Be 'Run as S-1-5-18.'
+    }
+
+    It 'removes IPv4 and IPv6 addresses but keeps clock times and version numbers' {
+        $clean = Protect-PCDoctorEventMessage -Text 'Logon from 192.168.1.23 and fe80::1c2b:3d4e%12 at 10:30:45, module version: 1.2.3.4, build 10.0.19041.3636.'
+        $clean | Should -Be 'Logon from <ip> and <ip> at 10:30:45, module version: 1.2.3.4, build 10.0.19041.3636.'
+        Protect-PCDoctorEventMessage -Text 'ftp://user:secret@10.1.2.3:21/x' | Should -Be 'ftp://<ip>/<path>'
+    }
+
+    It 'removes the name in DOMAIN\name but keeps Windows accounts and registry keys' {
+        $clean = Protect-PCDoctorEventMessage -Text 'Account CONTOSO\alice, NT AUTHORITY\SYSTEM, Window Manager\DWM-1, HKLM\SOFTWARE, HKEY_LOCAL_MACHINE\SYSTEM, Microsoft.NET\Framework64\v4.0.'
+        $clean | Should -Be 'Account CONTOSO\<user>, NT AUTHORITY\SYSTEM, Window Manager\DWM-1, HKLM\SOFTWARE, HKEY_LOCAL_MACHINE\SYSTEM, Microsoft.NET\Framework64\v4.0.'
+    }
+
+    It 'names no other account on this PC' {
+        if ($env:COMPUTERNAME.Length -ge 3) {
+            $clean = Protect-PCDoctorEventMessage -Text "Profile of $env:COMPUTERNAME\otherperson was loaded."
+            $clean | Should -Be 'Profile of <computer>\<user> was loaded.'
+        }
+    }
+
+    It 'scrubs the whole message before it is cut, so no half address is left' {
+        $text = ('x' * 590) + ' bob.jones@example.org'
+        $clean = Protect-PCDoctorEventMessage -Text $text -MaxLength 600
+        $clean | Should -Not -Match 'bob'
+        $clean.Length | Should -BeLessOrEqual 600
+    }
+
+    It 'is what events_all.json keeps' {
+        $record = New-Record '2026-12-01T10:00:00Z' 'Application' 'Outlook' 63 3 'Mailbox carol@example.net from 10.0.0.7'
+        (ConvertTo-PCDoctorAllEvent $record).message | Should -Be 'Mailbox <email> from <ip>'
+    }
+}
+
 Describe 'Select-PCDoctorNewestEvents' {
     It 'keeps the newest first, up to the count' {
         $events = foreach ($day in 1..5) { [ordered]@{ time = ('2026-12-0{0}T00:00:00Z' -f $day); message = 'm' } }

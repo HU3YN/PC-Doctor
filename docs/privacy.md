@@ -80,9 +80,11 @@ turn them on (from collector 1.0.9).
   window, at most 2,000 (the newest), with time, log, source, id, level and
   the message. Each message goes through the same scrubber as other event
   text (file and folder paths become `<path>`, the computer name and the user
-  name are replaced) and is cut to 600 characters; no other event fields are
-  kept. The Application log is about programs, so this file names programs
-  and services that logged errors (for example `game.exe` crashing), and a
+  name are replaced), then also loses mail addresses, IP addresses, account
+  names (`DOMAIN\<user>`), account SIDs and the path of every web link, and
+  is cut to 600 characters; no other event fields are kept. The
+  Application log is about programs, so this file names programs and
+  services that logged errors (for example `game.exe` crashing), and a
   message can still hold words the scrubber does not know are personal (a
   network or printer name). It **is** part of the run, so it is uploaded with
   it and visible to whoever can open the run, including through its private
