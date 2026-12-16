@@ -22,6 +22,9 @@ from pcdoctor_api import logs
         ("/api/runs/0123abcd", "/api/runs/0123abcd"),
         ("/compare?ka=k3Jv9Qp_2xZr-7LmN0aBc&kb=Zz9Qp_2xZr-7LmN0aBcK", "/compare?<keys>"),
         ("/compare", "/compare"),
+        # The printable before and after page carries the same two keys.
+        ("/compare/report?ka=k3Jv9Qp_2xZr-7LmN0aBc&kb=Zz9Qp", "/compare/report?<keys>"),
+        ("/compare/report", "/compare/report"),
         (
             "/api/auth/oauth/google/callback?code=4/0AbcD&state=xyz",
             "/api/auth/oauth/google/callback?<code>",

@@ -3,11 +3,10 @@
 A guest's private link (/r/<key>, /api/shared/<key>), a phone's photo link
 (/snap/<token>, /api/photo-links/<token>) and a live session's samples
 address (/api/live/<token>/samples) carry the secret in the path, and a
-guest's before and after page (/compare?ka=<key>&kb=<key>) and the sign-in
-callback (?code=...&state=...) in the query.
-Anyone who
-can read the server's logs could otherwise open those runs. The same paths
-are redacted in nginx's log (web/nginx.conf).
+guest's before and after page (/compare?ka=<key>&kb=<key>, and its printable
+/compare/report) and the sign-in callback (?code=...&state=...) in the query.
+Anyone who can read the server's logs could otherwise open those runs. The
+same paths are redacted in nginx's log (web/nginx.conf).
 """
 
 from __future__ import annotations
@@ -20,7 +19,8 @@ _SECRETS = [
     (re.compile(r"^(/api/shared/|/r/|/api/photo-links/|/snap/)[^/?#]+"), r"\1<key>"),
     (re.compile(r"^/api/live/[^/?#]+/samples"), "/api/live/<token>/samples"),
     # Two private links in the query (review 2026-12-14): the whole query goes.
-    (re.compile(r"^/compare\?.*$"), "/compare?<keys>"),
+    # Also for the printable page, /compare/report?ka=...&kb=... (2026-12-16).
+    (re.compile(r"^(/compare[^?#]*)\?.*$"), r"\1?<keys>"),
     # The sign-in callback's one-time code and state (review 2026-12-15).
     (re.compile(r"^(/api/auth/oauth/[^/?#]+/callback)\?.*$"), r"\1?<code>"),
 ]
