@@ -107,43 +107,43 @@ $(New-SampleHistory)
 }
 
 Describe 'ConvertFrom-PCDoctorBatteryReportXml' {
-    BeforeAll { $report = ConvertFrom-PCDoctorBatteryReportXml -Xml $script:SampleXml }
+    BeforeAll { $script:report = ConvertFrom-PCDoctorBatteryReportXml -Xml $script:SampleXml }
 
     It 'reads the battery facts' {
-        $report.error | Should -BeNullOrEmpty
-        $report.design_capacity_mwh | Should -Be 57000
-        $report.full_charge_capacity_mwh | Should -Be 41000
-        $report.cycle_count | Should -Be 412
-        $report.chemistry | Should -Be 'LiP'
-        $report.report_time | Should -Be '2026-12-15T09:30:00Z'
-        @($report.batteries).Count | Should -Be 1
-        $report.batteries[0].model | Should -Be 'DELL 1VX1H93'
-        $report.batteries[0].manufacturer | Should -Be 'SMP'
+        $script:report.error | Should -BeNullOrEmpty
+        $script:report.design_capacity_mwh | Should -Be 57000
+        $script:report.full_charge_capacity_mwh | Should -Be 41000
+        $script:report.cycle_count | Should -Be 412
+        $script:report.chemistry | Should -Be 'LiP'
+        $script:report.report_time | Should -Be '2026-12-15T09:30:00Z'
+        @($script:report.batteries).Count | Should -Be 1
+        $script:report.batteries[0].model | Should -Be 'DELL 1VX1H93'
+        $script:report.batteries[0].manufacturer | Should -Be 'SMP'
     }
 
     It 'keeps the last 12 history periods, oldest first, and the very first one' {
-        $report.capacity_history_periods | Should -Be 14
-        @($report.capacity_history).Count | Should -Be 12
-        $report.capacity_history[0].full_charge_capacity_mwh | Should -Be 55100
-        $report.capacity_history[11].full_charge_capacity_mwh | Should -Be 41000
-        $report.capacity_history[11].start | Should -Be '2026-08-31'
-        $report.capacity_history[0].design_capacity_mwh | Should -Be 57000
-        $report.capacity_history_first.full_charge_capacity_mwh | Should -Be 57000
-        $report.capacity_history_first.start | Should -Be '2026-06-01'
+        $script:report.capacity_history_periods | Should -Be 14
+        @($script:report.capacity_history).Count | Should -Be 12
+        $script:report.capacity_history[0].full_charge_capacity_mwh | Should -Be 55100
+        $script:report.capacity_history[11].full_charge_capacity_mwh | Should -Be 41000
+        $script:report.capacity_history[11].start | Should -Be '2026-08-31'
+        $script:report.capacity_history[0].design_capacity_mwh | Should -Be 57000
+        $script:report.capacity_history_first.full_charge_capacity_mwh | Should -Be 57000
+        $script:report.capacity_history_first.start | Should -Be '2026-06-01'
     }
 
     It 'takes the latest period with an estimate, and the one since install' {
-        $report.life_estimate.active_seconds_full_charge | Should -Be 7800
-        $report.life_estimate.active_seconds_design | Should -Be 10800
-        $report.life_estimate.standby_seconds_full_charge | Should -Be 144000
-        $report.life_estimate.period_end | Should -Be '2026-12-14'
-        $report.life_estimate_since_install.active_seconds_full_charge | Should -Be 9600
-        $report.life_estimate_since_install.active_seconds_design | Should -Be 13500
-        $report.life_estimate_since_install.standby_seconds_design | Should -Be 266400
+        $script:report.life_estimate.active_seconds_full_charge | Should -Be 7800
+        $script:report.life_estimate.active_seconds_design | Should -Be 10800
+        $script:report.life_estimate.standby_seconds_full_charge | Should -Be 144000
+        $script:report.life_estimate.period_end | Should -Be '2026-12-14'
+        $script:report.life_estimate_since_install.active_seconds_full_charge | Should -Be 9600
+        $script:report.life_estimate_since_install.active_seconds_design | Should -Be 13500
+        $script:report.life_estimate_since_install.standby_seconds_design | Should -Be 266400
     }
 
     It 'counts recent usage without anything else' {
-        $usage = $report.recent_usage
+        $usage = $script:report.recent_usage
         $usage.entries | Should -Be 5
         $usage.on_battery | Should -Be 3
         $usage.on_ac | Should -Be 2
@@ -156,7 +156,7 @@ Describe 'ConvertFrom-PCDoctorBatteryReportXml' {
     }
 
     It 'never keeps the serial number or the computer name' {
-        $json = ConvertTo-Json -InputObject $report -Depth 8
+        $json = ConvertTo-Json -InputObject $script:report -Depth 8
         $json | Should -Not -Match '4711'
         $json | Should -Not -Match 'JOHNS-LAPTOP'
         $json | Should -Not -Match 'Latitude'
@@ -170,7 +170,7 @@ Describe 'ConvertFrom-PCDoctorBatteryReportXml' {
     }
 
     It 'writes JSON with arrays for the lists' {
-        $back = ConvertTo-Json -InputObject $report -Depth 8 | ConvertFrom-Json
+        $back = ConvertTo-Json -InputObject $script:report -Depth 8 | ConvertFrom-Json
         @($back.capacity_history).Count | Should -Be 12
         $back.batteries[0].cycle_count | Should -Be 412
     }

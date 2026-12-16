@@ -22,7 +22,7 @@ def upgrade() -> None:
     op.create_table(
         "settings",
         sa.Column("key", sa.String(length=64), primary_key=True),
-        sa.Column("value", sa.JSON().with_variant(postgresql.JSONB(), "postgresql")),
+        sa.Column("value", sa.JSON().with_variant(postgresql.JSONB(), "postgresql"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
     )
     with op.batch_alter_table("work_log") as batch:
