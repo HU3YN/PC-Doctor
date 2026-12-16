@@ -271,26 +271,43 @@ export function camera(eye: Vec3, fovY: number, aspect: number) {
   return { forward, right, up, viewProj, tan: Math.tan(fovY / 2) };
 }
 
+export const CANNOT_BUILD =
+  "This graphics card or its driver could not build the test's scene, so the test cannot run here. Updating the graphics driver may help; a very old card may not manage it at all.";
+
 function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
   const program = gl.createProgram();
+  const shaders: WebGLShader[] = [];
+  try {
+    linkInto(gl, program, vs, fs, shaders);
+  } catch (problem) {
+    gl.deleteProgram(program);
+    throw problem;
+  } finally {
+    // Attached shaders go with their program; the program keeps what it needs.
+    for (const shader of shaders) gl.deleteShader(shader);
+  }
+  return program;
+}
+
+function linkInto(gl: WebGL2RenderingContext, program: WebGLProgram, vs: string, fs: string, shaders: WebGLShader[]): void {
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vs],
     [gl.FRAGMENT_SHADER, fs],
   ] as const) {
     const shader = gl.createShader(type);
     if (!shader) throw new Error("The graphics card could not make a shader.");
+    shaders.push(shader);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-      throw new Error(`A shader did not compile: ${gl.getShaderInfoLog(shader) ?? "no details"}`);
+      throw new Error(`${CANNOT_BUILD} Details: ${gl.getShaderInfoLog(shader)?.trim() || "none given"}`);
     }
     gl.attachShader(program, shader);
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`The shaders did not link: ${gl.getProgramInfoLog(program) ?? "no details"}`);
+    throw new Error(`${CANNOT_BUILD} Details: ${gl.getProgramInfoLog(program)?.trim() || "none given"}`);
   }
-  return program;
 }
 
 /** The graphics card's name as the browser gives it (some browsers give only a generic one). */
@@ -331,6 +348,18 @@ export function createScene(canvas: HTMLCanvasElement): Scene {
   canvas.height = RENDER_HEIGHT;
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, powerPreference: "high-performance" });
   if (!gl) throw new Error("This browser cannot run WebGL2 here.");
+  try {
+    return buildScene(gl);
+  } catch (problem) {
+    // A shader that does not compile on this card, or no room for the
+    // off-screen image: give the context back now. The browser allows only
+    // a few at once, and each try at the test would otherwise keep one.
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    throw problem;
+  }
+}
+
+function buildScene(gl: WebGL2RenderingContext): Scene {
   const background = compile(gl, BACKGROUND_VS, BACKGROUND_FS);
   const crystals = compile(gl, CRYSTAL_VS, CRYSTAL_FS);
 

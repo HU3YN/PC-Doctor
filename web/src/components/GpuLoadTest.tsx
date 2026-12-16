@@ -91,8 +91,10 @@ export function GpuLoadTest({ sensorClock, onResult, watch }: GpuLoadTestProps) 
       canvas.current?.removeEventListener("webglcontextlost", lost);
       stopRef.current = null;
       const seconds = begun ? Math.min(total, (performance.now() - begun) / 1000) : 0;
-      // The canvas leaves the page with the test, which frees its context.
-      scene.dispose();
+      // Free everything and give the context back at once: the canvas
+      // leaving the page frees it only when the browser next cleans up, and
+      // browsers allow only about 16 contexts at a time.
+      scene.dispose(true);
       if (why === "left") return;
       const result = summarize(frames, seconds, total);
       setSummary({ ...result, completed, why });
@@ -352,9 +354,15 @@ export function GpuLoadTest({ sensorClock, onResult, watch }: GpuLoadTestProps) 
 }
 
 function Result({ summary, sent }: { summary: Summary & { completed: boolean; why?: string }; sent: string }) {
+  // The Stop button the keyboard was on is gone: move to the result instead
+  // of dropping focus to the top of the page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
     <div className="card stack-12">
-      <h3>{summary.completed ? "Result" : "Stopped early"}</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        {summary.completed ? "Result" : "Stopped early"}
+      </h3>
       {summary.why && <p>{summary.why}</p>}
       {summary.frames === 0 ? (
         <p className="muted">It stopped before the first frame was measured, so there is no result.</p>
@@ -368,8 +376,8 @@ function Result({ summary, sent }: { summary: Summary & { completed: boolean; wh
           </div>
           <p className="muted small prose">
             The score is how many times the scene was drawn per second, on average. It can only be compared with
-            other runs of this same test (version {TEST_VERSION}) for the same length, not with any other benchmark
-            or game.{summary.completed ? "" : " This run was stopped early, so its score is not comparable."} The
+            other runs of this same test (version {TEST_VERSION}) for the same length on a screen with the same
+            refresh rate (60 Hz, 144 Hz...), not with any other benchmark or game.{summary.completed ? "" : " This run was stopped early, so its score is not comparable."} The
             frame rate cannot go above the screen&apos;s refresh rate, so on a fast card the first steps all show
             the same FPS; the heavier steps tell cards apart.
           </p>

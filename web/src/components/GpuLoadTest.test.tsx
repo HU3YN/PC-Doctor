@@ -1,9 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const scene = vi.hoisted(() => ({
+  make: null as null | (() => unknown),
+}));
+
 vi.mock("../gpuScene", () => ({
   webgl2Available: () => true,
   createScene: () => {
+    if (scene.make) return scene.make();
     throw new Error("no graphics in tests");
   },
 }));
@@ -15,7 +20,10 @@ function motion(reduce: boolean) {
 }
 
 describe("GpuLoadTest", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    scene.make = null;
+  });
 
   it("warns in plain words before it starts, with a choice of length", () => {
     motion(false);
@@ -47,5 +55,26 @@ describe("GpuLoadTest", () => {
     fireEvent.click(screen.getByRole("button", { name: "Graphics load test" }));
     fireEvent.click(screen.getByRole("button", { name: "Start the test" }));
     expect(screen.getByRole("alert")).toHaveTextContent("no graphics in tests");
+  });
+
+  it("gives the graphics context back at once when stopped or left", () => {
+    motion(false);
+    const dispose = vi.fn();
+    scene.make = () => ({ frame: vi.fn(), ready: () => true, finish: vi.fn(), dispose, renderer: "Test card" });
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const { unmount } = render(<GpuLoadTest />);
+    fireEvent.click(screen.getByRole("button", { name: "Graphics load test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start the test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(dispose).toHaveBeenCalledWith(true);
+    // The keyboard lands on the result, not at the top of the page.
+    expect(screen.getByRole("heading", { name: "Stopped early" })).toHaveFocus();
+
+    dispose.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Run it again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start the test" }));
+    unmount();
+    expect(dispose).toHaveBeenCalledWith(true);
   });
 });
