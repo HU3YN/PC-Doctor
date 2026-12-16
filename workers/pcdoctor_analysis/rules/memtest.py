@@ -176,6 +176,17 @@ def memory_test_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
         lead += " (it gave memory back when other programs needed it)"
     elif stop == "error":
         lead += " (it stopped on an error of its own, so the rest was not tested)"
+    # Memory given back partway (another program needed it) may have missed
+    # steps; only what was kept to the end certainly went through them all.
+    given_back = _count(test.get("bytes_given_back"))
+    if given_back and tested and given_back <= tested and stop != "low_memory":
+        evidence["gb_given_back"] = round(given_back / GIB, 1)
+        kept = _gb(tested - given_back) if tested > given_back else "none"
+        lead += (
+            f". {_gb(given_back)} of it was given back partway because other programs "
+            f"needed it, so that part may have missed some steps; {kept} stayed in the "
+            "test from start to end"
+        )
     return [
         Finding(
             code="memory.test_errors",

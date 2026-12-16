@@ -149,3 +149,20 @@ def test_repeated_or_capped_bits_are_not_miscounted():
     sixteen = [{"bit": b, "count": 1} for b in range(16)]
     (found,) = memtest.memory_test_errors(memory_run(errors_total=16, error_bits=sixteen), T)
     assert "16 or more different data bits" in found.summary
+
+
+def test_memory_given_back_partway_is_not_called_fully_tested():
+    # 24 GB at the start; another program needed 20 GB, which the test gave
+    # back after a step, so only 4 GB went through every pattern. The test
+    # still ended normally (no stop reason): the finding said "1 full pass
+    # over 24.0 GB" and nothing about the 20 GB (bug hunt 6).
+    run = memory_run(bytes_at_end=4 * GIB, bytes_given_back=20 * GIB)
+    (found,) = memtest.memory_test_errors(run, T)
+    assert found.severity is Severity.INFO
+    assert "20.0 GB" in found.summary
+    assert "given back" in found.summary
+    assert found.evidence["gb_given_back"] == 20.0
+    # Nothing given back: the text stays as it was.
+    (clean,) = memtest.memory_test_errors(memory_run(), T)
+    assert "given back" not in clean.summary
+    assert "gb_given_back" not in clean.evidence
