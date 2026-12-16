@@ -166,8 +166,23 @@ if ($UploadUrl -and $UploadUrl -cnotmatch '^https?://[A-Za-z0-9.:\[\]-]+/?\z') {
     exit 1
 }
 
+# The temperature driver lock: a second monitor must neither take the first
+# one's driver for a leftover nor install one the first would then remove.
+# Held while this monitor is responsible for a driver it installed.
+$driverLock = $null
+$driverBusy = $false
+if ($isAdmin) {
+    $driverLock = Enter-PCDoctorDriverLock
+    if ($driverLock.Busy) {
+        Write-Note 'Another PC Doctor window is using the temperature driver. Waiting up to 20 seconds for it ...'
+        $driverLock = Enter-PCDoctorDriverLock -WaitMilliseconds 20000
+    }
+    $driverBusy = [bool]$driverLock.Busy
+    if ($driverBusy) { Add-Warning 'Another PC Doctor window is using the temperature driver, so this monitor reads without it (no CPU temperature). Close the other window and start the monitor again.' }
+}
+
 # A capture or monitor cut short can leave the driver it installed.
-if ($isAdmin -and (Test-PCDoctorPawnIOLeftBehind)) {
+if ($isAdmin -and -not $driverBusy -and (Test-PCDoctorPawnIOLeftBehind)) {
     Write-Note 'Removing the temperature driver (PawnIO) an earlier PC Doctor run installed and could not remove ...'
     $earlierTools = Get-PCDoctorTemperatureTools -CollectorDir $scriptDir
     $earlierCopy = $null
@@ -364,8 +379,12 @@ try {
     if ($LiveUrl) { $live = New-PCDoctorLiveClient -Url $LiveUrl }
     Write-Note 'Finding the sensors ...'
     $script:state = Open-PCDoctorSensorSource -CollectorDir $scriptDir -LhmUrl $LhmUrl -InstallDriver:$InstallTemperatureDriver `
-        -NoDriver:$NoTemperatureDriver -NoDownload:$NoDownload -Elevated:$isAdmin -OnArm:$onArm -Ask $ask
+        -NoDriver:$NoTemperatureDriver -NoDownload:$NoDownload -Elevated:$isAdmin -OnArm:$onArm -DriverBusy:$driverBusy -Ask $ask
     Show-SourceLog $script:state
+    # Not responsible for a driver: let another PC Doctor window use it.
+    if (-not ($script:state.Driver -and $script:state.Driver.install_started -and $null -eq $script:state.Driver.removed)) {
+        Exit-PCDoctorDriverLock -Lock $driverLock
+    }
     Write-Host ''
     if ($live) { Write-Note 'Sending the readings to the live page in your browser.' }
     if ($interactive) { Write-Note 'Keys: L = CPU load test, P = power test, S = stop the test, Q = quit.' -Color Cyan }
@@ -377,18 +396,22 @@ try {
     $tick = 0
     while ($true) {
         $elapsed = $watch.Elapsed.TotalSeconds
+        $stopEarly = $false
         if ($interactive) {
+            # Only the keys are read in here: the catch is for a console
+            # without keys, and must not swallow a failed save (S).
             try {
                 while ([Console]::KeyAvailable) {
                     switch ([Console]::ReadKey($true).Key) {
                         'L' { if (-not $script:test) { $pending = 'cpu' } }
                         'P' { if (-not $script:test) { $pending = 'power' } }
-                        'S' { if ($script:test) { Stop-Test -Early $true -Elapsed $elapsed } }
+                        'S' { if ($script:test) { $stopEarly = $true } }
                         'Q' { $quit = $true }
                     }
                 }
             } catch { }
         }
+        if ($stopEarly -and $script:test) { Stop-Test -Early $true -Elapsed $elapsed }
         if ($pending -ne 'none' -and -not $script:test -and ($elapsed -ge 5 -or $LoadTest -eq 'None')) {
             Start-Test -Kind $pending -Elapsed $elapsed
             $pending = 'none'
@@ -402,14 +425,7 @@ try {
             $testSeconds = $elapsed - $script:test.StartElapsed
             $script:test.Rows.Add((Format-PCDoctorSensorRow -ElapsedSeconds $testSeconds -Sample $sample))
             $script:test.Samples.Add($sample)
-            $units = [long]0
-            foreach ($count in $status.Units) { $units += $count }
-            $errorCount = [long]0
-            foreach ($count in $status.Errors) { $errorCount += $count }
-            $extra.load_test = $(if ($script:test.Kind -eq 'power') { 2 } else { 1 })
-            $extra.load_test_errors = $errorCount
-            $extra.load_test_units_per_s = $(if ($status.Seconds -gt 0) { $units / $status.Seconds } else { 0 })
-            $extra.load_test_seconds_left = [math]::Max(0, $LoadSeconds - $status.Seconds)
+            $extra = ConvertTo-PCDoctorLoadTestExtra -Status $status -Kind $script:test.Kind -LoadSeconds $LoadSeconds
         }
 
         $lines = New-Object System.Collections.Generic.List[string]
@@ -432,7 +448,7 @@ try {
         if ($status) {
             $secondsLeft = [int][math]::Floor([math]::Max(0, $LoadSeconds - $status.Seconds))
             $text += (' | {0} {1}:{2:00} left, {3} errors' -f $(if ($script:test.Kind -eq 'power') { 'power test' } else { 'CPU test' }),
-                [int][math]::Floor($secondsLeft / 60), ($secondsLeft % 60), $extra.load_test_errors)
+                [int][math]::Floor($secondsLeft / 60), ($secondsLeft % 60), (Get-PCDoctorLoadTestErrorCount -Status $status))
         }
         # One line, rewritten each second: cut to the window's width so it
         # never wraps.
@@ -466,6 +482,7 @@ try {
     # Also on Ctrl+C: stop the test threads and never leave the driver.
     if ($script:test) { $null = Stop-PCDoctorLoadTest; $script:test = $null; Write-Note 'The load test was stopped before it finished; nothing was saved.' -Color Yellow }
     if (-not (Close-PCDoctorSensorSource -State $script:state)) { $exitCode = 2 }
+    Exit-PCDoctorDriverLock -Lock $driverLock
     Show-SourceLog $script:state
     Close-PCDoctorLiveClient -Live $live
     Write-Host ''

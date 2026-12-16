@@ -122,6 +122,27 @@ Describe 'The live sensor list' {
         $tree[1].name | Should -Be 'Drive 2'
     }
 
+    It 'gives two parts with the same name their own names, still at most 80 characters' {
+        # Two identical drives: the dashboard keeps each sensor's figures under
+        # the part's name, so they must not share one.
+        $long = 'y' * 80
+        $sensors = @(
+            New-Sensor '/nvme/0/temperature/0' 'Temperature' 'Temperature' 40 'Samsung SSD 990 PRO 2TB' 'Storage'
+            New-Sensor '/nvme/1/temperature/0' 'Temperature' 'Temperature' 45 'Samsung SSD 990 PRO 2TB' 'Storage'
+            New-Sensor '/nvme/2/temperature/0' 'Temperature' 'Temperature' 46 'Samsung SSD 990 PRO 2TB' 'Storage'
+            New-Sensor '/hdd/3/temperature/0' 'Temperature' 'Temperature' 30 $long 'Storage'
+            New-Sensor '/hdd/4/temperature/0' 'Temperature' 'Temperature' 31 $long 'Storage'
+            New-Sensor '/hdd/5/temperature/0' 'Temperature' 'Temperature' 32
+        )
+        $tree = ConvertTo-PCDoctorSensorTree -Sensors $sensors
+        $names = @($tree | ForEach-Object { $_.name })
+        $names[0..2] | Should -Be @('Samsung SSD 990 PRO 2TB', 'Samsung SSD 990 PRO 2TB 2', 'Samsung SSD 990 PRO 2TB 3')
+        $names[4].Length | Should -Be 80
+        $names[4] | Should -Match ' 2$'
+        $names[5] | Should -Be 'Drive'
+        @($names | Sort-Object -Unique).Count | Should -Be 6
+    }
+
     It 'scrubs and cuts names, and stops at the sensor limit' {
         $long = 'x' * 120
         $sensors = @(New-Sensor '/hdd/0/load/0' 'Load' 'C:\Users\John\Documents\Tax 2025.pdf' 5 $long 'Storage')
@@ -181,6 +202,24 @@ Describe 'The load test result' {
         $parsed.completed | Should -BeTrue
     }
 
+    It 'sends the running test''s figures, in 64-bit sums, and caps the error count the live page can take' {
+        # Over 2^31 work units, and more errors than the live page's limit of
+        # a million (a CPU that fails every unit gets there within a minute).
+        $status = [pscustomobject]@{ Seconds = 100.0; Units = [long[]]@(3000000000, 3000000000); Errors = [long[]]@(1500000, 1500000) }
+        $extra = ConvertTo-PCDoctorLoadTestExtra -Status $status -Kind 'power' -LoadSeconds 300
+        $extra.load_test | Should -Be 2
+        $extra.load_test_units_per_s | Should -Be 60000000
+        $extra.load_test_errors | Should -Be 999999
+        $extra.load_test_seconds_left | Should -Be 200
+        Get-PCDoctorLoadTestErrorCount -Status $status | Should -Be 3000000
+        $parsed = (ConvertTo-PCDoctorLiveSensorLine -Seconds 1 -Sample @{ cpu_temp_c = 80 } -Extra $extra) | ConvertFrom-Json
+        $parsed.values.load_test_errors | Should -Be 999999
+        $none = ConvertTo-PCDoctorLoadTestExtra -Status $null
+        $none.load_test | Should -Be 0
+        @($none.Keys).Count | Should -Be 1
+        (ConvertTo-PCDoctorLoadTestExtra -Status ([pscustomobject]@{ Seconds = 400.0; Units = [long[]]@(1); Errors = [long[]]@(0) }) -LoadSeconds 300).load_test_seconds_left | Should -Be 0
+    }
+
     It 'takes the peak of one column, skipping empty readings' {
         $samples = @(@{ cpu_power_w = 80 }, @{ cpu_power_w = $null }, @{ cpu_power_w = 121.5 }, @{ gpu_power_w = 300 })
         Get-PCDoctorSamplePeak -Samples $samples -Column 'cpu_power_w' | Should -Be 121.5
@@ -190,6 +229,96 @@ Describe 'The load test result' {
     It 'shows the main readings on one line' {
         $line = Format-PCDoctorMonitorLine -Sample @{ cpu_temp_c = 71.5; cpu_load_pct = 98; gpu_temp_c = $null; ram_used_pct = 41 }
         $line | Should -Match '^CPU 71[.,]5 C 98% \| GPU - \| RAM 41%$'
+    }
+}
+
+Describe 'Send-PCDoctorLiveBatch' {
+    BeforeAll {
+        Add-Type -AssemblyName System.Net.Http
+        function New-FakeLive {
+            # A live client whose PostAsync keeps the bodies and answers 200.
+            $posted = New-Object System.Collections.Generic.List[string]
+            $client = [pscustomobject]@{ Posted = $posted }
+            $client | Add-Member -MemberType ScriptMethod -Name PostAsync -Value {
+                param($Url, $Content)
+                $this.Posted.Add($Content.ReadAsStringAsync().Result)
+                $source = New-Object 'System.Threading.Tasks.TaskCompletionSource[System.Net.Http.HttpResponseMessage]'
+                $source.SetResult((New-Object System.Net.Http.HttpResponseMessage([System.Net.HttpStatusCode]::OK)))
+                return $source.Task
+            }
+            [pscustomobject]@{
+                Url = 'http://127.0.0.1/x'; Client = $client; Queue = (New-Object System.Collections.Generic.List[string])
+                Task = $null; InFlight = 0; Sent = 0; Problem = $null; Gone = $false
+            }
+        }
+    }
+
+    It 'keeps each request under the server''s byte limit when names are not plain ASCII' {
+        # 150,000 characters of 2 bytes each: two of these lines are 600 KB,
+        # over the server's 512 KB, although only 300,000 characters.
+        $line = '{"type":"tree","n":"' + ([string][char]0xE9 * 150000) + '"}'
+        $live = New-FakeLive
+        Send-PCDoctorLiveBatch -Live $live -Lines @($line, $line, $line)
+        $live.Client.Posted.Count | Should -Be 1
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        $utf8.GetByteCount($live.Client.Posted[0]) | Should -BeLessOrEqual 400000
+        $live.Queue.Count | Should -Be 2
+        Send-PCDoctorLiveBatch -Live $live
+        $live.Client.Posted.Count | Should -Be 2
+        $live.Sent | Should -Be 1
+        $live.Queue.Count | Should -Be 1
+    }
+
+    It 'leaves out a line too big to ever send' {
+        $live = New-FakeLive
+        Send-PCDoctorLiveBatch -Live $live -Lines @(('x' * 400001), '{"type":"end"}')
+        $live.Client.Posted.Count | Should -Be 1
+        $live.Client.Posted[0] | Should -Be ('{"type":"end"}' + "`n")
+    }
+}
+
+Describe 'The temperature driver lock' {
+    It 'is busy while another holder has it, and taken over when that holder ends without letting go' {
+        $name = 'Local\PCDoctorTest-' + [guid]::NewGuid().ToString('N')
+        $ready = New-Object System.Threading.ManualResetEvent($false)
+        $release = New-Object System.Threading.ManualResetEvent($false)
+        # Another thread holds it, as another monitor would.
+        $other = [powershell]::Create()
+        $null = $other.AddScript({
+                param($Name, $Ready, $Release)
+                $mutex = New-Object System.Threading.Mutex($false, $Name)
+                $null = $mutex.WaitOne(0)
+                $null = $Ready.Set()
+                $null = $Release.WaitOne(20000)
+            }).AddArgument($name).AddArgument($ready).AddArgument($release)
+        $async = $other.BeginInvoke()
+        try {
+            $ready.WaitOne(20000) | Should -BeTrue
+            $busy = Enter-PCDoctorDriverLock -Name $name
+            $busy.Busy | Should -BeTrue
+            $busy.Mutex | Should -BeNullOrEmpty
+        } finally {
+            $null = $release.Set()
+            $null = $other.EndInvoke($async)
+            $other.Dispose()
+        }
+        # Its thread is gone without releasing it: abandoned, so ours.
+        $lock = Enter-PCDoctorDriverLock -Name $name -WaitMilliseconds 10000
+        $lock.Busy | Should -BeFalse
+        $lock.Mutex | Should -Not -BeNullOrEmpty
+        Exit-PCDoctorDriverLock -Lock $lock
+        Exit-PCDoctorDriverLock -Lock $lock
+        $lock.Mutex | Should -BeNullOrEmpty
+    }
+
+    It 'is taken by the guard before it touches the driver' {
+        InModuleScope PCDoctorCollector {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseInput($script:DriverGuardScript, [ref]$null, [ref]$errors) | Out-Null
+            $errors | Should -BeNullOrEmpty
+            $script:DriverGuardScript | Should -Match 'Enter-PCDoctorDriverLock -Name \$LockName'
+            $script:DriverGuardScript.IndexOf('Enter-PCDoctorDriverLock') | Should -BeLessThan $script:DriverGuardScript.IndexOf('Uninstall-PCDoctorPawnIO')
+        }
     }
 }
 
@@ -259,6 +388,31 @@ Describe 'Open-PCDoctorSensorSource' {
         $state.Source | Should -Be 'windows'
         $state.Reason | Should -Match 'administrator'
         Should -Invoke -ModuleName PCDoctorCollector Install-PCDoctorPawnIO -Times 0 -Exactly
+    }
+
+    It 'leaves the driver to another PC Doctor window that holds the lock' {
+        $state = Open-PCDoctorSensorSource -CollectorDir $TestDrive -InstallDriver -Elevated -DriverBusy
+        $state.Source | Should -Be 'windows'
+        $state.Reason | Should -Match 'another PC Doctor window'
+        $state.Driver | Should -BeNullOrEmpty
+        Should -Invoke -ModuleName PCDoctorCollector Install-PCDoctorPawnIO -Times 0 -Exactly
+    }
+
+    It 'removes the driver it installed when it stops halfway (an error, or Ctrl+C)' {
+        Mock -ModuleName PCDoctorCollector Start-PCDoctorLhmReader { throw 'stopped' }
+        Mock -ModuleName PCDoctorCollector Uninstall-PCDoctorPawnIO { [ordered]@{ clean = $true } }
+        Mock -ModuleName PCDoctorCollector Stop-PCDoctorLhmReader { }
+        Mock -ModuleName PCDoctorCollector Remove-Item { }
+        { Open-PCDoctorSensorSource -CollectorDir $TestDrive -InstallDriver -Elevated } | Should -Throw
+        Should -Invoke -ModuleName PCDoctorCollector Install-PCDoctorPawnIO -Times 1 -Exactly
+        Should -Invoke -ModuleName PCDoctorCollector Uninstall-PCDoctorPawnIO -Times 1 -Exactly
+    }
+
+    It 'removes nothing when it finishes normally' {
+        Mock -ModuleName PCDoctorCollector Uninstall-PCDoctorPawnIO { [ordered]@{ clean = $true } }
+        $state = Open-PCDoctorSensorSource -CollectorDir $TestDrive -InstallDriver -Elevated
+        $state.Source | Should -Be 'librehardwaremonitorlib'
+        Should -Invoke -ModuleName PCDoctorCollector Uninstall-PCDoctorPawnIO -Times 0 -Exactly
     }
 
     It 'leaves the driver alone with -NoDriver' {

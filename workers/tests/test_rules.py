@@ -1630,4 +1630,42 @@ def test_stress_errors():
     odd = one(
         stress.stress_errors(_stress_run(errors=2, errors_per_thread=["a", None, -3, 1e99]), T)
     )
-    assert odd.severity is Severity.CRITICAL and odd.evidence["threads_with_errors"] == 0
+    assert odd.severity is Severity.CRITICAL and "threads_with_errors" not in odd.evidence
+    assert " threads" not in odd.summary
+
+
+def test_stress_errors_does_not_trust_a_per_thread_list_that_disagrees():
+    from pcdoctor_analysis.rules import stress
+
+    # More threads with errors than threads, or a list that does not add up
+    # to the total: no "on 5 of 2 threads" in the text.
+    wrong = one(
+        stress.stress_errors(_stress_run(errors=5, threads=2, errors_per_thread=[1] * 5), T)
+    )
+    assert "of 2 threads" not in wrong.summary
+    assert "threads_with_errors" not in wrong.evidence
+    short = one(stress.stress_errors(_stress_run(errors=9, errors_per_thread=[1, 1] + [0] * 14), T))
+    assert "threads_with_errors" not in short.evidence
+    # A clean total with errors in the list stays a clean result, and the list
+    # is not passed on as evidence of anything.
+    clean = one(stress.stress_errors(_stress_run(errors_per_thread=[3] + [0] * 15), T))
+    assert clean.severity is Severity.INFO
+    assert "threads_with_errors" not in clean.evidence
+    # A first-error time on a clean run, a negative score or thread count.
+    odd = one(
+        stress.stress_errors(
+            _stress_run(first_error_seconds=12.0, units_per_second=-5, threads=-1), T
+        )
+    )
+    assert odd.severity is Severity.INFO
+    assert "first_error_seconds" not in odd.evidence
+    assert "Score" not in odd.summary
+    assert "threads" not in odd.evidence
+    # The reference itself came out two ways at the start: one error at 0 s.
+    start = one(
+        stress.stress_errors(
+            _stress_run(errors=1, errors_per_thread=[1] + [0] * 15, first_error_seconds=0.0), T
+        )
+    )
+    assert start.severity is Severity.CRITICAL
+    assert "on 1 of 16 threads" in start.summary and "after 0 seconds" in start.summary

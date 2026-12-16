@@ -3052,11 +3052,11 @@ function ConvertTo-PCDoctorSensorTree {
     # 80 characters and scrubbed like event text (a drive's or a network
     # adapter's name can hold more than a model). A part's name is the one
     # the reader gave (Hardware); without one (LibreHardwareMonitor's web
-    # server) a plain name for its kind, numbered when there are several.
+    # server) a plain name for its kind. A name already taken is numbered.
     param([object[]]$Sensors, [int]$MaxSensors = 600)
     $groups = New-Object System.Collections.Generic.List[object]
     $byKey = @{}
-    $kindCount = @{}
+    $usedNames = @{}
     $total = 0
     foreach ($sensor in @($Sensors)) {
         if ($null -eq $sensor -or $total -ge $MaxSensors) { continue }
@@ -3079,12 +3079,21 @@ function ConvertTo-PCDoctorSensorTree {
         if ($id -match '^(.+)/[^/]+/\d+$') { $part = $Matches[1] }
         $key = $kind + '|' + $part + '|' + $hardware
         if (-not $byKey.ContainsKey($key)) {
-            $kindCount[$kind] = 1 + [int]$kindCount[$kind]
             $name = Protect-PCDoctorText -Text $hardware -MaxLength 80
-            if (-not $name) {
-                $name = $script:HardwareGenericNames[$kind]
-                if ($kindCount[$kind] -gt 1) { $name = '{0} {1}' -f $name, $kindCount[$kind] }
+            if (-not $name) { $name = $script:HardwareGenericNames[$kind] }
+            # Every part gets its own name: the dashboard keeps each sensor's
+            # lowest, highest and average under the part's and the sensor's
+            # names, so two identical drives (or two unnamed ones) would share
+            # one set of figures. The second is "<name> 2", still at most 80
+            # characters.
+            $base = $name
+            $number = 2
+            while ($usedNames.ContainsKey($name)) {
+                $suffix = ' ' + $number
+                $name = $base.Substring(0, [math]::Min($base.Length, 80 - $suffix.Length)).TrimEnd() + $suffix
+                $number++
             }
+            $usedNames[$name] = $true
             $group = [ordered]@{ name = $name; kind = $kind; sensors = (New-Object System.Collections.Generic.List[object]) }
             $byKey[$key] = $group
             $groups.Add($group)
@@ -3257,6 +3266,7 @@ function Format-PCDoctorMonitorLine {
 $script:LoadTestSource = @'
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 public static class PCDoctorLoadTest {
@@ -3270,6 +3280,9 @@ public static class PCDoctorLoadTest {
     static ulong expectedInteger;
     static readonly Stopwatch watch = new Stopwatch();
 
+    // Never inlined: the reference (in Start) and every worker run the same
+    // machine code, so the only way their answers differ is the CPU itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Unit(out long floatBits, out ulong integer) {
         double a = 1.0, b = 0.5, c = 0.25;
         ulong h = 14695981039346656037UL;
@@ -3381,11 +3394,80 @@ function Get-PCDoctorLoadTestStatus {
     }
 }
 
+function ConvertTo-PCDoctorLoadTestExtra {
+    # The load test's own figures for the live "sensor" line: load_test (0
+    # none, 1 CPU test, 2 power test), load_test_errors,
+    # load_test_units_per_s and load_test_seconds_left. The live page takes
+    # numbers up to a million; a CPU that fails every unit passes that within
+    # a minute, so the error count sent stops at 999999 instead of
+    # disappearing (the saved run has the full count).
+    param($Status, [string]$Kind = 'cpu', [int]$LoadSeconds = 300)
+    $extra = [ordered]@{ load_test = 0 }
+    if (-not $Status) { return $extra }
+    $units = [long]0
+    foreach ($count in @($Status.Units)) { $units += [long]$count }
+    $errors = [long]0
+    foreach ($count in @($Status.Errors)) { $errors += [long]$count }
+    $seconds = [double]$Status.Seconds
+    $extra.load_test = $(if ($Kind -eq 'power') { 2 } else { 1 })
+    $extra.load_test_errors = [math]::Min([double]$errors, 999999.0)
+    $extra.load_test_units_per_s = $(if ($seconds -gt 0) { [double]$units / $seconds } else { 0.0 })
+    $extra.load_test_seconds_left = [math]::Max(0.0, [double]$LoadSeconds - $seconds)
+    return $extra
+}
+
+function Get-PCDoctorLoadTestErrorCount {
+    # All threads' errors so far, as one Int64.
+    param($Status)
+    $errors = [long]0
+    if ($Status) { foreach ($count in @($Status.Errors)) { $errors += [long]$count } }
+    return $errors
+}
+
 function Stop-PCDoctorLoadTest {
     # Stops every thread (waits up to 5 s each) and returns the final status.
     if (-not ('PCDoctorLoadTest' -as [type])) { return $null }
     [PCDoctorLoadTest]::Stop()
     return (Get-PCDoctorLoadTestStatus)
+}
+
+# One PC Doctor monitor at a time is responsible for a temperature driver it
+# installed: a machine-wide lock (a named mutex, Windows frees it when its
+# holder ends) held from before the leftover cleanup until the driver is
+# removed. Without it a second monitor started next to the first would take
+# the first one's driver for a leftover and remove it, and the first one would
+# remove the driver the second was reading through.
+$script:DriverLockName = 'Global\PCDoctorTemperatureDriver'
+
+function Enter-PCDoctorDriverLock {
+    # Takes the lock, waiting up to $WaitMilliseconds. Returns @{ Mutex;
+    # Busy }: Mutex is set when this process holds it, Busy when another
+    # holds it. When the lock cannot be made at all both are empty and the
+    # caller goes on as before the lock existed.
+    param([int]$WaitMilliseconds = 0, [string]$Name = $script:DriverLockName)
+    $mutex = $null
+    try { $mutex = New-Object System.Threading.Mutex($false, $Name) } catch { return [pscustomobject]@{ Mutex = $null; Busy = $false } }
+    $owned = $false
+    try { $owned = $mutex.WaitOne($WaitMilliseconds) } catch {
+        # Abandoned: its holder ended without letting go. It is ours now.
+        $inner = $_.Exception
+        while ($inner) {
+            if ($inner -is [System.Threading.AbandonedMutexException]) { $owned = $true; break }
+            $inner = $inner.InnerException
+        }
+    }
+    if ($owned) { return [pscustomobject]@{ Mutex = $mutex; Busy = $false } }
+    $mutex.Dispose()
+    return [pscustomobject]@{ Mutex = $null; Busy = $true }
+}
+
+function Exit-PCDoctorDriverLock {
+    # Lets go of a lock from Enter-PCDoctorDriverLock. Safe to call twice.
+    param($Lock)
+    if (-not $Lock -or -not $Lock.Mutex) { return }
+    try { $Lock.Mutex.ReleaseMutex() } catch { }
+    try { $Lock.Mutex.Dispose() } catch { }
+    $Lock.Mutex = $null
 }
 
 # Removes the temperature driver if the monitor's window is closed instead
@@ -3396,19 +3478,35 @@ function Stop-PCDoctorLoadTest {
 # folder that only administrators can open, with its own checked copy of
 # this module, and deletes that folder at the end.
 $script:DriverGuardScript = @'
-param([int]$ParentId, [string]$ModulePath, [string]$Installer, [string]$DriverFolder)
+param([int]$ParentId, [string]$ModulePath, [string]$Installer, [string]$DriverFolder, [string]$LockName)
 $ErrorActionPreference = 'Continue'
 try { (Get-Process -Id $ParentId -ErrorAction Stop).WaitForExit() } catch { }
-# The temperature reader ends by itself once the monitor is gone.
-Start-Sleep -Seconds 3
+$lock = $null
 try {
     Import-Module $ModulePath -DisableNameChecking -ErrorAction Stop
-    if (Test-PCDoctorPawnIOLeftBehind) {
+    # The monitor held the driver lock; it is free now. If a new monitor
+    # took it first, that one removes what is left at its start, and this
+    # guard must not touch the driver it may have installed since.
+    $mine = $true
+    if ($LockName) {
+        $lock = Enter-PCDoctorDriverLock -Name $LockName -WaitMilliseconds 2000
+        $mine = -not $lock.Busy
+    }
+    if ($mine) {
+        # The temperature reader ends by itself once the monitor is gone;
+        # PawnIO cannot be removed while it still holds the driver.
+        Start-Sleep -Seconds 3
         $copy = $null
         if ($Installer -and (Test-Path -LiteralPath $Installer)) { $copy = $Installer }
-        $null = Uninstall-PCDoctorPawnIO -Installer $copy
+        foreach ($try in 1..2) {
+            if (-not (Test-PCDoctorPawnIOLeftBehind)) { break }
+            $left = Uninstall-PCDoctorPawnIO -Installer $copy
+            if ($left.clean) { break }
+            Start-Sleep -Seconds 5
+        }
     }
 } catch { }
+try { Exit-PCDoctorDriverLock -Lock $lock } catch { }
 Set-Location -LiteralPath ([Environment]::SystemDirectory)
 foreach ($folder in @($DriverFolder, (Split-Path -Parent $PSCommandPath))) {
     if (-not $folder) { continue }
@@ -3434,6 +3532,7 @@ function Start-PCDoctorDriverGuard {
             '-ParentId', [string]$PID, '-ModulePath', ('"{0}"' -f $moduleCopy))
         if ($Installer) { $arguments += @('-Installer', ('"{0}"' -f $Installer)) }
         if ($DriverFolder) { $arguments += @('-DriverFolder', ('"{0}"' -f $DriverFolder)) }
+        $arguments += @('-LockName', $script:DriverLockName)
         $windowsPowerShell = Join-Path (Get-PCDoctorSystemFolder) 'WindowsPowerShell\v1.0\powershell.exe'
         return (Start-Process -FilePath $windowsPowerShell -ArgumentList $arguments -WorkingDirectory $folder -WindowStyle Hidden -PassThru -ErrorAction Stop)
     } catch {
@@ -3448,8 +3547,13 @@ function Open-PCDoctorSensorSource {
     # through PawnIO (already installed, or installed now when allowed), else
     # Windows' own counters and nvidia-smi. $Ask is called with 'install' or
     # 'download' when a question is needed and returns $true for a yes; give
-    # none to ask nothing. Messages go to $Log. Returns the state the other
-    # sensor functions take; Close-PCDoctorSensorSource undoes it.
+    # none to ask nothing. Messages go to $Log. -DriverBusy: another PC
+    # Doctor window holds the driver lock (Enter-PCDoctorDriverLock), so the
+    # driver is left to it. Returns the state the other sensor functions
+    # take; Close-PCDoctorSensorSource undoes it. If this stops halfway (an
+    # error, or Ctrl+C during the install or the 45-second wait for the
+    # reader), what it had set up, the driver included, is undone here: the
+    # caller never got the state to undo it with.
     param(
         [string]$CollectorDir,
         [string]$LhmUrl = 'http://localhost:8085',
@@ -3458,6 +3562,7 @@ function Open-PCDoctorSensorSource {
         [switch]$NoDownload,
         [switch]$Elevated,
         [switch]$OnArm,
+        [switch]$DriverBusy,
         [scriptblock]$Ask,
         [System.Collections.Generic.List[string]]$Log = (New-Object System.Collections.Generic.List[string])
     )
@@ -3465,15 +3570,19 @@ function Open-PCDoctorSensorSource {
         Source = $null; GpuPrefix = $null; Reader = $null; Driver = $null; Secure = $null; Guard = $null
         NvidiaSmi = $null; Reason = $null; LhmUrl = $LhmUrl; Log = $Log; ReaderRestarted = $null
     }
+    $finished = $false
+    try {
     $first = Get-PCDoctorLhmSensors -Url $LhmUrl
     if ($first) {
         $state.Source = 'librehardwaremonitor'
         $state.GpuPrefix = Select-PCDoctorGpuPrefix $first
         $Log.Add('Sensors: LibreHardwareMonitor')
+        $finished = $true
         return $state
     }
     $tools = $null
     $canFetch = $false
+    if ($DriverBusy) { $NoDriver = [switch]$true }
     if (-not $NoDriver) {
         $tools = Get-PCDoctorTemperatureTools -CollectorDir $CollectorDir
         $canFetch = (-not $tools) -and (-not $NoDownload) -and
@@ -3481,7 +3590,8 @@ function Open-PCDoctorSensorSource {
             (Test-Path -LiteralPath (Join-Path $CollectorDir 'Get-TemperatureTools.ps1'))
     }
     if ($tools -and $tools.Problem) { $Log.Add('WARNING: ' + $tools.Problem); $tools = $null; $canFetch = $false }
-    if ($NoDriver) { $state.Reason = 'the temperature driver was switched off' }
+    if ($DriverBusy) { $state.Reason = 'another PC Doctor window is using the temperature driver' }
+    elseif ($NoDriver) { $state.Reason = 'the temperature driver was switched off' }
     elseif (-not ($tools -or $canFetch)) { $state.Reason = 'the temperature driver files are not in this folder' }
     elseif ($OnArm) { $state.Reason = 'the temperature driver is for x64 PCs; this PC has an ARM processor' }
     elseif (-not $Elevated) { $state.Reason = 'reading it needs administrator rights' }
@@ -3566,7 +3676,11 @@ function Open-PCDoctorSensorSource {
         if (-not $state.Reason) { $state.Reason = 'no temperature source answered' }
         $Log.Add("WARNING: There is no CPU temperature: $($state.Reason). LibreHardwareMonitor with Options > Remote Web Server > Run also works.")
     }
+    $finished = $true
     return $state
+    } finally {
+        if (-not $finished) { $null = Close-PCDoctorSensorSource -State $state }
+    }
 }
 
 function Read-PCDoctorSensorSample {
@@ -3645,12 +3759,18 @@ function New-PCDoctorLiveClient {
 
 function Send-PCDoctorLiveBatch {
     # Queues $Lines (at most 600 wait; the oldest go first) and, when no
-    # request is running, sends what waits (at most about 400 KB, under the
-    # server's 512 KB). Reads the answer of the last request: a 404 means
-    # the session has ended or expired (Gone).
+    # request is running, sends what waits (at most 400,000 bytes of UTF-8,
+    # under the server's 512 KB; counted in bytes, since a name with accents
+    # or Asian characters takes 2 or 3 bytes a character). Reads the answer
+    # of the last request: a 404 means the session has ended or expired
+    # (Gone).
     param($Live, [string[]]$Lines = @())
     if (-not $Live) { return }
-    foreach ($line in @($Lines)) { if ($line) { $Live.Queue.Add($line) } }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $maxBytes = 400000
+    # A line that could never fit is left out instead of being refused by
+    # the server together with everything sent with it.
+    foreach ($line in @($Lines)) { if ($line -and $utf8.GetByteCount($line) -lt $maxBytes) { $Live.Queue.Add($line) } }
     while ($Live.Queue.Count -gt 600) { $Live.Queue.RemoveAt(0) }
     if ($Live.Task) {
         if (-not $Live.Task.IsCompleted) { return }
@@ -3671,13 +3791,16 @@ function Send-PCDoctorLiveBatch {
     if ($Live.Gone -or $Live.Queue.Count -eq 0) { return }
     $body = New-Object System.Text.StringBuilder
     $taken = 0
+    $bytes = 0
     foreach ($line in $Live.Queue) {
-        if ($taken -gt 0 -and ($body.Length + $line.Length) -gt 400000) { break }
+        $size = $utf8.GetByteCount($line) + 1
+        if ($taken -gt 0 -and ($bytes + $size) -gt $maxBytes) { break }
         [void]$body.Append($line).Append("`n")
+        $bytes += $size
         $taken++
     }
     $Live.Queue.RemoveRange(0, $taken)
-    $content = New-Object System.Net.Http.StringContent($body.ToString(), (New-Object System.Text.UTF8Encoding($false)), 'application/x-ndjson')
+    $content = New-Object System.Net.Http.StringContent($body.ToString(), $utf8, 'application/x-ndjson')
     $Live.InFlight = $taken
     try { $Live.Task = $Live.Client.PostAsync($Live.Url, $content) } catch { $Live.Problem = 'it could not be reached' }
 }

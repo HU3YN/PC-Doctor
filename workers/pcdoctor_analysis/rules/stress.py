@@ -45,20 +45,37 @@ def read_stress_test(run: RunData) -> dict[str, Any] | None:
     seconds = _number(test.get("seconds"))
     if errors is None or seconds is None or seconds <= 0:
         return None
+    threads = _count(test.get("threads"))
+    if threads is not None and not 0 < threads <= MAX_THREADS:
+        threads = None
+    # The per-thread list only counts when it is the collector's shape: one
+    # whole count per thread, adding up to the total. Anything else would
+    # put "errors on 5 of 2 threads" (or errors on a clean run) in the text.
     per_thread_raw = test.get("errors_per_thread")
-    per_thread: list[int] = []
-    if isinstance(per_thread_raw, list) and len(per_thread_raw) <= MAX_THREADS:
-        per_thread = [c for c in (_count(v) for v in per_thread_raw) if c is not None]
+    per_thread: list[int] | None = None
+    if isinstance(per_thread_raw, list) and 0 < len(per_thread_raw) <= MAX_THREADS:
+        counts = [_count(v) for v in per_thread_raw]
+        if (
+            all(c is not None for c in counts)
+            and sum(counts) == errors  # type: ignore[arg-type]
+            and (threads is None or len(counts) == threads)
+        ):
+            per_thread = counts  # type: ignore[assignment]
     first = _number(test.get("first_error_seconds"))
+    if first is not None and (first < 0 or errors == 0):
+        first = None
+    score = _number(test.get("units_per_second"))
     kind = test.get("kind")
     return {
         "kind": kind if kind in ("cpu", "power") else "cpu",
         "seconds": seconds,
         "errors": errors,
-        "threads": _count(test.get("threads")),
-        "threads_with_errors": sum(1 for c in per_thread if c > 0),
-        "first_error_seconds": first if first is not None and first >= 0 else None,
-        "units_per_second": _number(test.get("units_per_second")),
+        "threads": threads,
+        "threads_with_errors": (
+            sum(1 for c in per_thread if c > 0) if per_thread is not None else None
+        ),
+        "first_error_seconds": first,
+        "units_per_second": score if score is not None and score > 0 else None,
         "stopped_early": test.get("stopped_early") is True,
         "peak_cpu_power_w": _number(test.get("peak_cpu_power_w")),
         "peak_gpu_power_w": _number(test.get("peak_gpu_power_w")),
