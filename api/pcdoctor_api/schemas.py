@@ -216,6 +216,50 @@ class WorkLogOut(WorkLogBrief):
     run_label: str | None = None
     # Things in the text that look like customer data (see docs/privacy.md).
     privacy_warnings: list[str] = Field(default_factory=list)
+    # From a saved service report only; never exported (docs/privacy.md).
+    customer: str = ""
+    customer_note: str = ""
+
+
+class ServiceReportFields(BaseModel):
+    """What the service report page saves with a work-log entry. A field left
+    out is left as it is."""
+
+    customer: str | None = Field(default=None, max_length=200)
+    device: str | None = Field(default=None, max_length=300)
+    fix: str | None = Field(default=None, max_length=20000)  # the work done
+    customer_note: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("customer", "device")
+    @classmethod
+    def _one_line(cls, value: str | None) -> str | None:
+        return None if value is None else re.sub(r"\s+", " ", value).strip()
+
+    @field_validator("fix", "customer_note")
+    @classmethod
+    def _trim(cls, value: str | None) -> str | None:
+        return None if value is None else value.strip()
+
+
+class ShopSettings(BaseModel):
+    """The shop's details printed at the top of a customer service report."""
+
+    name: str = Field(default="", max_length=120)
+    contact: str = Field(default="", max_length=500)  # address, phone, email: a few lines
+    footer: str = Field(default="", max_length=500)  # e.g. the warranty on work done
+
+    @field_validator("name")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        return re.sub(r"\s+", " ", value).strip()
+
+    @field_validator("contact", "footer")
+    @classmethod
+    def _lines(cls, value: str) -> str:
+        lines = [re.sub(r"[ \t]+", " ", line).strip() for line in value.strip().splitlines()]
+        if len(lines) > 6:
+            raise ValueError("Use 6 lines or fewer.")
+        return "\n".join(lines)
 
 
 class WorkLogList(BaseModel):

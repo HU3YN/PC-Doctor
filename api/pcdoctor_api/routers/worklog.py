@@ -17,6 +17,7 @@ from ..deps import DbId, require_master
 from ..models import Run, WorkLogEntry
 from ..schemas import (
     ImportResult,
+    ServiceReportFields,
     SimilarCase,
     SimilarQuery,
     WorkLogBrief,
@@ -222,6 +223,21 @@ def update_entry(entry_id: DbId, fields: WorkLogUpdate, db: Db) -> WorkLogOut:
     entry = get_entry(db, entry_id)
     apply(db, entry, fields)
     entry.is_demo = False  # once edited it is the user's own entry
+    db.commit()
+    db.refresh(entry)
+    return out(entry)
+
+
+@router.patch("/{entry_id}/report", response_model=WorkLogOut)
+def save_report(entry_id: DbId, fields: ServiceReportFields, db: Db) -> WorkLogOut:
+    """Save what was typed on the customer service report with this entry:
+    the customer's name, the device, the work done (the entry's fix) and the
+    notes for the customer. Fields that are not sent stay as they are."""
+    entry = get_entry(db, entry_id)
+    for name, value in fields.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(entry, name, value)
+    entry.is_demo = False
     db.commit()
     db.refresh(entry)
     return out(entry)

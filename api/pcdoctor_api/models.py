@@ -162,6 +162,14 @@ class WorkLogEntry(Base):
         ForeignKey("runs.id", ondelete="SET NULL"), index=True
     )
 
+    # The customer service report (web/src/pages/ReportPage.tsx). Kept apart
+    # from the fields above on purpose: the work log itself is the machine and
+    # the fix, never who owns it. These two are only set when the technician
+    # saves a report with the entry, and they never leave this database: not
+    # in the export, the search, similar jobs or the AI helper (docs/privacy.md).
+    customer: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    customer_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+
     run: Mapped[Run | None] = relationship(back_populates="work_log_entries")
 
 
@@ -258,3 +266,19 @@ class Photo(Base):
     reading: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)  # codes found
     ai: Mapped[dict[str, Any] | None] = mapped_column(JsonType)  # the assistant's notes
     work_log_id: Mapped[int | None] = mapped_column(ForeignKey("work_log.id", ondelete="SET NULL"))
+
+
+class Setting(Base):
+    """A small setting the master changes in the dashboard, by name.
+
+    "shop": the shop's name, contact lines and a footer line for the customer
+    service report. Only the master can read or change it.
+    """
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime, default=utcnow, onupdate=utcnow
+    )

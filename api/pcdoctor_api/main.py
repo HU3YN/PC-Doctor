@@ -17,6 +17,7 @@ from .bodylimit import BodyLimit
 from .config import Settings, get_settings
 from .db import get_db, migrate
 from .routers import assist, auth, inbox, intake, live, oauth, reference, runs, worklog
+from .routers import settings as settings_router
 from .services import auth as auth_service
 from .services import live as live_service
 from .services import oauth as oauth_service
@@ -145,6 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(inbox.router)
     app.include_router(assist.router)
     app.include_router(live.router)
+    app.include_router(settings_router.router)
 
     dist = settings.web_dist
     if dist is None:

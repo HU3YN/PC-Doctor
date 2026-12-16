@@ -31,6 +31,7 @@ TABLES = (
     "work_log",
     "findings",
     "share_keys",
+    "settings",
     "runs",
 )
 MASTER = {"username": "huey", "password": "correct horse battery"}

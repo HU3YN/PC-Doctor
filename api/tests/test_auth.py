@@ -158,6 +158,7 @@ MASTER_ONLY = [
     ("get", "/api/worklog/1"),
     ("put", "/api/worklog/1"),
     ("delete", "/api/worklog/1"),
+    ("patch", "/api/worklog/abc/report"),
     ("post", "/api/worklog/similar"),
     ("get", "/api/worklog/export"),
     ("post", "/api/worklog/import"),
@@ -184,6 +185,8 @@ MASTER_ONLY = [
     ("get", "/api/live/abc"),
     ("delete", "/api/live/abc"),
     ("post", "/api/live/abc/benchmark"),
+    ("get", "/api/settings/shop"),
+    ("put", "/api/settings/shop"),
 ]
 # Any signed-in account may use these, but each sees only what is its own.
 SIGNED_IN = [
@@ -730,6 +733,7 @@ def test_an_id_too_large_for_the_database_is_refused_not_a_server_error(client, 
         ("get", f"/api/worklog/{number}", None),
         ("put", f"/api/worklog/{number}", {"title": "x", "occurred_on": "2026-12-10"}),
         ("delete", f"/api/worklog/{number}", None),
+        ("patch", f"/api/worklog/{number}/report", {"customer": "x"}),
         ("delete", f"/api/photo-links/{number}", None),
         ("delete", f"/api/runs/{run_id}/links/{number}", None),
         ("delete", f"/api/auth/identities/{number}", None),
