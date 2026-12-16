@@ -24,6 +24,9 @@ from .rules.events import (
     WHEA_CORRECTED_IDS,
     WHEA_FATAL_IDS,
 )
+from .rules.events import (
+    _int as _events_int,
+)
 from .stopcodes import STOP_CODES, format_code
 
 _BUGCHECK_IN_TEXT = re.compile(r"bugcheck was:\s*(0x[0-9A-Fa-f]{1,8})", re.IGNORECASE)
@@ -132,3 +135,37 @@ def rule_codes(provider: Any, event_id: Any) -> tuple[str, ...]:
         return ("storage.io_errors",)
     known = _KNOWN.get((name, number))
     return known[1] if known else ()
+
+
+def _bugcheck_in_data(event: dict[str, Any]) -> bool:
+    data = event.get("data")
+    return isinstance(data, dict) and bool(_events_int(data.get("BugcheckCode")))
+
+
+def codes_by_event(events: list[Any]) -> dict[tuple[str, int | None, str], tuple[str, ...]]:
+    """The checks that read each event of events.json, by (provider in lower
+    case, id, time). Kernel-Power 41 is read by one rule or the other, as the
+    rules decide: with a stop code by the blue-screen rule (and only when no
+    BugCheck event names the crash), without one by the shutdown rule."""
+    records = [e for e in events if isinstance(e, dict)]
+    wer_crashes = any(
+        str(e.get("provider") or "").lower() == WER.lower()
+        and _int(e.get("id")) in (1000, 1001, 1006)
+        for e in records
+    )
+    found: dict[tuple[str, int | None, str], set[str]] = {}
+    for event in records:
+        provider = event.get("provider")
+        number = _int(event.get("id"))
+        time = event.get("time")
+        if not isinstance(provider, str) or not isinstance(time, str):
+            continue
+        codes = rule_codes(provider, number)
+        if provider.lower() == KERNEL_POWER.lower() and number == 41:
+            if not _bugcheck_in_data(event):
+                codes = ("power.unexpected_shutdown",)
+            else:
+                codes = () if wer_crashes else ("stability.bluescreen",)
+        if codes:
+            found.setdefault((provider.lower(), number, time), set()).update(codes)
+    return {key: tuple(sorted(codes)) for key, codes in found.items()}

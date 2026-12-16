@@ -91,17 +91,11 @@ def read_event_log(path: Path, finding_codes: set[str]) -> dict[str, Any]:
         return {"available": False}
     if document is None:
         return {"available": False}
-    # Events the rules read (events.json), by provider, id and time.
-    read_by_rules = set()
-    for event in _list(seen.get("events")):
-        if isinstance(event, dict):
-            read_by_rules.add(
-                _key(
-                    _text(event.get("provider"), 200),
-                    _id(event.get("id")),
-                    _text(event.get("time"), 40),
-                )
-            )
+    # Events the rules read (events.json), by provider, id and time, with the
+    # checks that read each one. Kernel-Power 41 goes to the shutdown rule or
+    # the blue-screen rule depending on its event data, which only
+    # events.json has.
+    read_by_rules = eventinfo.codes_by_event(_list(seen.get("events")))
     events = []
     raw = _list(document.get("events"))
     for event in raw[:MAX_EVENTS]:
@@ -112,8 +106,7 @@ def read_event_log(path: Path, finding_codes: set[str]) -> dict[str, Any]:
         time = _text(event.get("time"), 40)
         level = event.get("level")
         message = _text(event.get("message"), MESSAGE_LIMIT)
-        rules = eventinfo.rule_codes(provider, number)
-        used = sorted(set(rules) & finding_codes)
+        used = sorted(set(read_by_rules.get(_key(provider, number, time), ())) & finding_codes)
         events.append(
             {
                 "time": time,
@@ -123,7 +116,7 @@ def read_event_log(path: Path, finding_codes: set[str]) -> dict[str, Any]:
                 "level": level if level in LEVELS else "",
                 "message": message,
                 "meaning": eventinfo.describe(provider, number, message),
-                "used_by": used if used and _key(provider, number, time) in read_by_rules else [],
+                "used_by": used,
             }
         )
     window = document.get("window_days")

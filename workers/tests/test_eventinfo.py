@@ -98,3 +98,19 @@ def test_rule_codes_name_real_checks():
         assert codes and set(codes) <= known, (provider, number)
     assert eventinfo.rule_codes("Microsoft-Windows-MemoryDiagnostics-Results", 1101) == ()
     assert eventinfo.rule_codes("Application Error", 1000) == ()
+
+
+def test_kernel_power_41_goes_to_the_rule_that_reads_it():
+    kp = "Microsoft-Windows-Kernel-Power"
+    wer = "Microsoft-Windows-WER-SystemErrorReporting"
+    crash = {"provider": kp, "id": 41, "time": "t1", "data": {"BugcheckCode": "292"}}
+    silent = {"provider": kp, "id": 41, "time": "t2", "data": {"BugcheckCode": "0"}}
+    bare = {"provider": kp, "id": 41, "time": "t3"}
+    alone = eventinfo.codes_by_event([crash, silent, bare, "junk"])
+    assert alone[(kp.lower(), 41, "t1")] == ("stability.bluescreen",)
+    assert alone[(kp.lower(), 41, "t2")] == ("power.unexpected_shutdown",)
+    assert alone[(kp.lower(), 41, "t3")] == ("power.unexpected_shutdown",)
+    # With a BugCheck event the blue-screen rule reads that one instead.
+    named = eventinfo.codes_by_event([crash, {"provider": wer, "id": 1001, "time": "t4"}])
+    assert (kp.lower(), 41, "t1") not in named
+    assert named[(wer.lower(), 1001, "t4")] == ("stability.bluescreen",)

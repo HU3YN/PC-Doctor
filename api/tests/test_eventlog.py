@@ -106,3 +106,37 @@ def test_a_guest_reads_only_the_events_of_their_own_link(client, guest):
     assert body["events"][0]["meaning"].startswith("The graphics driver")
     assert guest.get(f"/api/runs/{run_id}/events").status_code == 401
     assert guest.get("/api/shared/" + "A" * 43 + "/events").status_code == 404
+
+
+def test_kernel_power_41_is_marked_for_the_rule_that_read_it(client):
+    """A Kernel-Power 41 with a stop code is not an unexpected shutdown, and
+    when BugCheck events name the crashes the blue-screen rule reads those,
+    not the 41s (review 2026-12-15: both were marked for both rules)."""
+    files = {name: text.encode() for name, text in synth.build("whea_bluescreens").files.items()}
+    seen = json.loads(files["events.json"])
+    crash_41 = next(
+        e for e in seen["events"] if e["provider"].endswith("Kernel-Power") and e["id"] == 41
+    )
+    bugcheck = next(e for e in seen["events"] if e["provider"].endswith("SystemErrorReporting"))
+    silent_41 = {**crash_41, "time": "2026-10-20T08:00:00Z", "data": {"BugcheckCode": "0"}}
+    seen["events"].append(silent_41)
+    files["events.json"] = json.dumps(seen).encode()
+    files["events_all.json"] = json.dumps(
+        {
+            "events": [
+                _event(e["provider"], e["id"], e["time"], level="Critical")
+                for e in (crash_41, silent_41, bugcheck)
+            ]
+        }
+    ).encode()
+    response = post(client, zip_of(files))
+    assert response.status_code == 201, response.text
+    run = response.json()["run"]
+    codes = {f["code"] for f in client.get(f"/api/runs/{run['id']}").json()["findings"]}
+    assert {"power.unexpected_shutdown", "stability.bluescreen"} <= codes
+    events = client.get(f"/api/runs/{run['id']}/events").json()["events"]
+    assert [e["used_by"] for e in events] == [
+        [],
+        ["power.unexpected_shutdown"],
+        ["stability.bluescreen"],
+    ]
