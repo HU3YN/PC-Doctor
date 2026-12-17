@@ -207,3 +207,43 @@ def test_import_puts_a_future_stage_time_back_to_now(client):
     client.post("/api/worklog/import", json=document)
     saved = client.get("/api/worklog").json()["items"][0]
     assert saved["stage_since"] < "2999"
+
+
+def test_a_job_checked_in_this_evening_is_in_since_today(client, monkeypatch):
+    # 22:00 in New York is already the next day in UTC. The job came in today
+    # (the shop's date), so it has been in for 0 days, not 1.
+    import time
+
+    from pcdoctor_api.routers import worklog
+
+    if not hasattr(time, "tzset"):
+        pytest.skip("needs time.tzset (not on Windows)")
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        evening = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
+        monkeypatch.setattr(worklog, "utcnow", lambda: evening)
+        saved = create(client, occurred_on="2026-12-17")
+        assert cards(client)[saved["id"]]["age_days"] == 0
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_an_old_export_does_not_fill_the_board_with_old_jobs(client):
+    # A job fixed and collected months ago, from an export made before the
+    # board, is not "picked up this week".
+    document = {
+        "format": "pcdoctor-worklog",
+        "version": 1,
+        "entries": [
+            {"title": "Fixed in March", "status": "fixed", "occurred_on": "2026-03-02"},
+            {"title": "Still open", "status": "open", "occurred_on": "2026-03-03"},
+        ],
+    }
+    assert client.post("/api/worklog/import", json=document).json()["imported"] == 2
+    on_board = {c["title"]: c for c in client.get("/api/worklog/board").json()["cards"]}
+    assert "Fixed in March" not in on_board
+    # The open one is still on the board, in since the day it came in.
+    assert on_board["Still open"]["stage_since"][:10] == "2026-03-03"
+    assert on_board["Still open"]["stuck"] is True

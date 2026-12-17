@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -90,7 +90,10 @@ def days_between(start: datetime | date | None, now: datetime) -> int:
         return 0
     if isinstance(start, datetime):
         return max(0, (now - start).days)
-    return max(0, (now.date() - start).days)
+    # A plain date is the shop's calendar day (date.today() above, or the
+    # browser's), so count in local time: 22:00 in New York is already
+    # tomorrow in UTC.
+    return max(0, (now.astimezone().date() - start).days)
 
 
 def card(entry: WorkLogEntry, now: datetime) -> BoardCard:
@@ -295,8 +298,12 @@ def import_entries(document: dict[str, Any], db: Db) -> ImportResult:
             continue
         entry = WorkLogEntry()
         apply(db, entry, fields)
-        if stage_since is not None:
-            entry.stage_since = stage_since
+        if stage_since is None:
+            # An export from before the board: the job has been where it is
+            # since the day it came in, not since today. Otherwise every old
+            # closed job would show as picked up this week.
+            stage_since = min(datetime.combine(entry.occurred_on, time(), UTC), utcnow())
+        entry.stage_since = stage_since
         db.add(entry)
         existing.add(key)
         imported += 1
