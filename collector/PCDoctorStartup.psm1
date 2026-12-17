@@ -74,6 +74,7 @@ function Get-PCDoctorStartupCommandFile {
     #   "C:\Program Files\A\a.exe" /min        -> C:\Program Files\A\a.exe
     #   C:\Program Files\A\a.exe /min          -> C:\Program Files\A\a.exe
     #   rundll32.exe C:\x\b.dll,Start          -> C:\x\b.dll
+    #   C:\Users\Sam Example\x\Update --run    -> C:\Users\Sam Example\x\Update
     param([string]$CommandLine)
     if ([string]::IsNullOrWhiteSpace($CommandLine)) { return $null }
     $text = [Environment]::ExpandEnvironmentVariables($CommandLine.Trim())
@@ -85,15 +86,26 @@ function Get-PCDoctorStartupCommandFile {
             $path = $text.Substring(1, $end - 1)
             $rest = $text.Substring($end + 1)
         }
-    } elseif ($text -match '^(?<p>.+?\.(?:exe|com|bat|cmd|vbs|vbe|js|jse|wsf|ps1|scr|pif|dll|cpl|msc|lnk|url|hta|jar))(?=\s|,|$)') {
+    } elseif ($text -match '^(?<p>(?:(?!\s(?:--?|/)[A-Za-z]).)+?\.(?:exe|com|bat|cmd|vbs|vbe|js|jse|wsf|ps1|scr|pif|dll|cpl|msc|lnk|url|hta|jar))(?=\s|,|$)') {
+        # Not past a switch: in "...\Update --processStart a.exe" the
+        # ".exe" is an argument's.
         $path = $Matches['p']
         $rest = $text.Substring($path.Length)
     } else {
-        $space = $text.IndexOfAny([char[]]@(' ', "`t"))
-        if ($space -lt 0) { $path = $text } else {
-            $path = $text.Substring(0, $space)
-            $rest = $text.Substring($space)
+        # No known extension: a full path runs on over spaces up to the last
+        # word that still has a folder in it, before any switch or new path
+        # ("C:\Users\Sam Example\tool\run -q"). Cutting at the first space
+        # would keep "C:\Users\Sam" and the user's name as the file name.
+        [string[]]$words = $text -split '\s+'
+        $last = 0
+        if ($text -match '^(?:[A-Za-z]:\\|\\\\)') {
+            for ($i = 1; $i -lt $words.Count; $i++) {
+                if ($words[$i] -match '^(?:--?[A-Za-z]|/[A-Za-z]|"|[A-Za-z]:|\\\\)') { break }
+                if ($words[$i].Contains('\')) { $last = $i }
+            }
         }
+        $path = [string]::Join(' ', $words, 0, $last + 1)
+        $rest = ' ' + [string]::Join(' ', $words, $last + 1, $words.Count - $last - 1)
     }
     $path = $path.Trim()
     if ($path.Length -eq 0) { return $null }
@@ -196,6 +208,13 @@ function Get-PCDoctorStartupFileFacts {
     if ([string]::IsNullOrWhiteSpace($Path) -or $Path -notmatch '^(?:[A-Za-z]:\\|\\\\)') { return $facts }
     $key = $Path.ToLowerInvariant()
     if ($script:StartupFileCache.ContainsKey($key)) { return $script:StartupFileCache[$key] }
+    if ($Path.StartsWith('\\')) {
+        # A network path is not looked at: a share that is not there holds
+        # each look up for many seconds, and a signature check reads the whole
+        # file over the network. Found, publisher and signature stay unknown.
+        $script:StartupFileCache[$key] = $facts
+        return $facts
+    }
     $item = $null
     try {
         $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
@@ -242,7 +261,14 @@ function Resolve-PCDoctorStartupPath {
     # Windows folder, as Windows would; a full path is returned as it is.
     param([string]$Path, [hashtable]$Folders = @{})
     if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
-    if ($Path -match '^(?:[A-Za-z]:\\|\\\\)') { return $Path }
+    if ($Path -match '^[A-Za-z]:\\') {
+        # As Windows does, a program named without ".exe" is looked for with it.
+        try {
+            if (-not [System.IO.Path]::HasExtension($Path) -and -not [System.IO.File]::Exists($Path) -and [System.IO.File]::Exists($Path + '.exe')) { return $Path + '.exe' }
+        } catch { }
+        return $Path
+    }
+    if ($Path -match '^\\\\') { return $Path }
     if ($Path -match '[\\/]') { return $Path }
     foreach ($folder in @([Environment]::SystemDirectory, $Folders['Windows'])) {
         if (-not $folder) { continue }

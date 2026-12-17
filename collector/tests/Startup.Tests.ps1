@@ -42,6 +42,18 @@ Describe 'Get-PCDoctorStartupCommandFile' {
         Get-PCDoctorStartupCommandFile -CommandLine '\??\C:\Contoso\svc.exe' | Should -Be 'C:\Contoso\svc.exe'
     }
 
+    It 'keeps an unquoted path with spaces and no known extension whole, never cut to the user folder' {
+        Get-PCDoctorStartupCommandFile -CommandLine 'C:\Users\Sam Example\scripts\backup.ahk' | Should -Be 'C:\Users\Sam Example\scripts\backup.ahk'
+        Get-PCDoctorStartupCommandFile -CommandLine 'C:\Users\Sam Example\AppData\Local\Contoso\Update --processStart contoso.exe' | Should -Be 'C:\Users\Sam Example\AppData\Local\Contoso\Update'
+        Get-PCDoctorStartupCommandFile -CommandLine 'C:\Users\Sam Example\Tools\pythonw C:\x\y.py' | Should -Be 'C:\Users\Sam Example\Tools\pythonw'
+        Get-PCDoctorStartupCommandFile -CommandLine 'C:\Tools\app /config C:\y\z.ini' | Should -Be 'C:\Tools\app'
+        Get-PCDoctorStartupCommandFile -CommandLine 'C:\OneDrive - Contoso\Tools\t.exe /q' | Should -Be 'C:\OneDrive - Contoso\Tools\t.exe'
+        Get-PCDoctorStartupCommandFile -CommandLine 'C:\x\app.exe --run C:\y\other.exe' | Should -Be 'C:\x\app.exe'
+        $item = ConvertTo-PCDoctorStartupItem -Name 'Backup' -Source 'run' -Scope 'user' -Path (Get-PCDoctorStartupCommandFile -CommandLine 'C:\Users\Sam Example\scripts\backup.ahk') -Enabled $true -Folders $script:Folders
+        $item.file | Should -Be 'backup.ahk'
+        $item.folder | Should -Be 'user_folder'
+    }
+
     It 'gives $null for an empty command' {
         Get-PCDoctorStartupCommandFile -CommandLine '' | Should -BeNullOrEmpty
         Get-PCDoctorStartupCommandFile -CommandLine '   ' | Should -BeNullOrEmpty
@@ -131,6 +143,25 @@ Describe 'ConvertTo-PCDoctorStartupItem' {
         $item.found | Should -BeNullOrEmpty
         $item.file | Should -BeNullOrEmpty
         $item.folder | Should -Be 'unknown'
+    }
+}
+
+Describe 'Startup file checks' {
+    It 'finds a program named without .exe, as Windows does' {
+        $exe = Join-Path $TestDrive 'Tray Helper.exe'
+        Set-Content -LiteralPath $exe -Value 'x'
+        Resolve-PCDoctorStartupPath -Path (Join-Path $TestDrive 'Tray Helper') | Should -Be $exe
+        Resolve-PCDoctorStartupPath -Path (Join-Path $TestDrive 'missing') | Should -Be (Join-Path $TestDrive 'missing')
+    }
+
+    It 'does not look at a file on a network share' {
+        Mock -ModuleName PCDoctorStartup Get-Item { throw 'not expected' }
+        Mock -ModuleName PCDoctorStartup Get-AuthenticodeSignature { throw 'not expected' }
+        $facts = Get-PCDoctorStartupFileFacts -Path '\\fileserver\tools\agent.exe'
+        $facts.found | Should -BeNullOrEmpty
+        $facts.signature | Should -BeNullOrEmpty
+        Should -Invoke -ModuleName PCDoctorStartup Get-Item -Times 0 -Exactly
+        Should -Invoke -ModuleName PCDoctorStartup Get-AuthenticodeSignature -Times 0 -Exactly
     }
 }
 
