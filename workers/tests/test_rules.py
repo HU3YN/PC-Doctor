@@ -303,6 +303,26 @@ def test_cpu_hot_one_second_spike_is_a_note_without_shutdown_talk():
     assert finding.evidence["cpu_temp_max_c"] == 100.0
     assert finding.evidence["cpu_temp_held_c"] == 72.0
     assert "shut" not in finding.summary
+    assert finding.next_checks[0].startswith("Nothing to do now")
+
+
+def test_cpu_hot_short_peaks_with_throttling_do_not_say_nothing_to_do():
+    # Isolated 1-second peaks of 95 C, each with the clock down: the
+    # throttling rule warns and says to check the cooling, so the peak note
+    # in the same run must not say "nothing to do" and "not a cooling fault"
+    # without pointing at it.
+    temps = [70.0] * 300
+    clocks = [4400.0 + (i % 20) * 10 for i in range(300)]
+    for i in range(20, 300, 45):
+        temps[i], clocks[i] = 95.0, 3500.0
+    run = make_run(
+        sensors=make_sensors(cpu_temp_c=temps, cpu_clock_mhz=clocks, cpu_load_pct=[100.0] * 300)
+    )
+    assert one(thermal.cpu_throttling(run, T)).severity is Severity.WARNING
+    note = one(thermal.cpu_hot(run, T))
+    assert note.severity is Severity.INFO
+    assert not any("Nothing to do" in check for check in note.next_checks)
+    assert "throttling" in note.summary
 
 
 def test_cpu_hot_and_throttling_below_the_limit_is_a_warning_that_says_so():

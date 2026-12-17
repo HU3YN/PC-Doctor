@@ -70,24 +70,34 @@ def cpu_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
         if peak < t.cpu_temp_warn_c:
             return []
         # Only a short peak: worth a note, not a fault.
+        summary = (
+            f"The CPU touched {peak:.0f} °C for a moment, but never stayed at "
+            f"{t.cpu_temp_warn_c:.0f} °C or more for {held_s} seconds in a row (the "
+            f"most it held for that long was {held:.0f} °C). Short peaks like this "
+            "happen when a game loads or compiles shaders, and are not a cooling "
+            "fault on their own. If they come often, check the cooler is seated "
+            "well and the fans ramp up."
+        )
+        next_checks = [
+            "Nothing to do now. If the PC feels slow or loud, run a longer capture "
+            "and see whether the temperature stays high."
+        ]
+        if cpu_throttling(run, t):
+            # The throttling finding says to check the cooling: this note must
+            # not say there is nothing to do.
+            summary += (
+                " The throttling check saw its speed drop at these peaks, so follow that "
+                "finding."
+            )
+            next_checks = ["See the throttling finding: check the cooling first."]
         return [
             Finding(
                 code="thermal.cpu_hot",
                 category="thermal",
                 severity=Severity.INFO,
                 title=f"CPU briefly reached {peak:.0f} °C",
-                summary=(
-                    f"The CPU touched {peak:.0f} °C for a moment, but never stayed at "
-                    f"{t.cpu_temp_warn_c:.0f} °C or more for {held_s} seconds in a row (the "
-                    f"most it held for that long was {held:.0f} °C). Short peaks like this "
-                    "happen when a game loads or compiles shaders, and are not a cooling "
-                    "fault on their own. If they come often, check the cooler is seated "
-                    "well and the fans ramp up."
-                ),
-                next_checks=[
-                    "Nothing to do now. If the PC feels slow or loud, run a longer capture "
-                    "and see whether the temperature stays high."
-                ],
+                summary=summary,
+                next_checks=next_checks,
                 evidence=evidence,
             )
         ]
