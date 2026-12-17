@@ -1458,6 +1458,19 @@ Describe 'Repair safety: BitLocker' {
         (ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 9 -Percent 250).percent_encrypted | Should -BeNullOrEmpty
     }
 
+    It 'counts a locked drive as encrypted when its conversion state cannot be read' {
+        # Windows cannot read how far a locked data drive is encrypted; it
+        # still needs its recovery key, so it must not drop out as unknown.
+        $locked = [pscustomobject]@{ DriveLetter = 'E:'; ProtectionStatus = 2; VolumeType = 1 }
+        $drive = ConvertTo-PCDoctorBitLockerDrive -Volume $locked -ConversionStatus $null -Percent $null
+        $drive.encrypted | Should -BeTrue
+        $drive.protection | Should -Be 'locked'
+        $drive.conversion | Should -BeNullOrEmpty
+        $lines = Format-PCDoctorSafetyLines -Safety ([ordered]@{ bitlocker = [ordered]@{ source = 'wmi'; drives = @($drive) } })
+        $lines.Count | Should -Be 1
+        $lines[0] | Should -Match 'BitLocker is on for E:\.'
+    }
+
     It 'skips a volume without a drive letter' {
         $volume = [pscustomobject]@{ DriveLetter = $null; ProtectionStatus = 1; VolumeType = 1 }
         ConvertTo-PCDoctorBitLockerDrive -Volume $volume -ConversionStatus 1 -Percent 100 | Should -BeNullOrEmpty

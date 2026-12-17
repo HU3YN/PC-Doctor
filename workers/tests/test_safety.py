@@ -228,3 +228,30 @@ def test_restore_junk_age_is_ignored(age):
         }
     )
     assert safety.no_restore_point(run, T) == []
+
+
+def test_a_locked_drive_counts_even_when_its_encryption_could_not_be_read():
+    # Win32_EncryptableVolume cannot read the conversion state of a locked
+    # data drive, so older collectors sent encrypted null with protection
+    # "locked". A locked drive is encrypted: it needs its key.
+    run = safe_run(bitlocker={"drives": [drive("C:", False, "off"), drive("D:", None, "locked")]})
+    found = one(safety.bitlocker_on(run, T))
+    assert found.title == "BitLocker is on for drive D:"
+    assert found.evidence["drives"] == ["D:"]
+
+
+def test_suspended_protection_is_not_promised_back_after_one_restart():
+    # Suspended can last until someone resumes it (or until device
+    # encryption is set up), not only to the next restart.
+    run = safe_run(bitlocker={"drives": [drive("C:", True, "suspended")]})
+    found = one(safety.bitlocker_on(run, T))
+    assert "turns itself back on after a restart" not in found.summary
+    assert "can come back on by itself" in found.summary
+
+
+def test_grace_period_under_a_day_does_not_say_zero_days():
+    for days in (0, 0.3, 0.49):
+        run = safe_run(activation={"status": "grace", "grace_days": days})
+        found = one(safety.windows_not_activated(run, T))
+        assert "about 0 days" not in found.summary
+        assert "less than a day left" in found.summary

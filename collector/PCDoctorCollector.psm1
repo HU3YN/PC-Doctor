@@ -855,7 +855,12 @@ function ConvertTo-PCDoctorBitLockerDrive {
     $protection = $null
     switch ([string]$Volume.ProtectionStatus) {
         '1' { $protection = 'on' }
-        '2' { $protection = 'locked' }
+        '2' {
+            # Locked: Windows cannot read how far a locked drive is
+            # encrypted, but a locked drive is encrypted and needs its key.
+            $protection = 'locked'
+            if ($null -eq $encrypted) { $encrypted = $true }
+        }
         '0' {
             if ($encrypted -eq $true) { $protection = 'suspended' }
             elseif ($encrypted -eq $false) { $protection = 'off' }

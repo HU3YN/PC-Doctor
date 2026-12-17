@@ -64,6 +64,10 @@ def bitlocker_on(run: RunData, t: Thresholds) -> list[Finding] | None:
         letter = _drive(entry.get("drive"))
         encrypted = entry.get("encrypted")
         protection = entry.get("protection")
+        if protection == "locked" and not isinstance(encrypted, bool):
+            # A locked drive is encrypted; Windows cannot say how far while
+            # it is locked.
+            encrypted = True
         if letter is None or not isinstance(encrypted, bool):
             continue
         read += 1
@@ -84,8 +88,9 @@ def bitlocker_on(run: RunData, t: Thresholds) -> list[Finding] | None:
     )
     if suspended and not protected:
         summary += (
-            " Protection is suspended right now; it turns itself back on after a restart, so "
-            "the key is still needed."
+            " Protection is suspended right now. It can come back on by itself, after a set "
+            "number of restarts or once Windows finishes setting up device encryption, so the "
+            "key is still needed."
         )
     return [
         Finding(
@@ -139,14 +144,14 @@ def windows_not_activated(run: RunData, t: Thresholds) -> list[Finding] | None:
     ]
     if status == "grace":
         days = activation.get("grace_days")
-        left = (
-            f" with about {days:.0f} days left"
-            if isinstance(days, int | float)
+        left = ""
+        if (
+            isinstance(days, int | float)
             and not isinstance(days, bool)
             and math.isfinite(days)
             and 0 <= days < 10000
-            else ""
-        )
+        ):
+            left = " with less than a day left" if days < 1 else f" with about {days:.0f} days left"
         return [
             Finding(
                 code="safety.windows_not_activated",

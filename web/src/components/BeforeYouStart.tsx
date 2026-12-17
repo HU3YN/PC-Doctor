@@ -41,9 +41,12 @@ function joinLetters(letters: string[]): string {
   return `${letters.slice(0, -1).join(", ")} and ${letters[letters.length - 1]}`;
 }
 
-/** Drives whose data the recovery key guards: encrypted and not plainly off. */
+/** Drives whose data the recovery key guards: encrypted and not plainly off.
+ *  A locked drive is encrypted even when Windows could not say how far. */
 export function keyDrives(drives: SafetyDrive[]): SafetyDrive[] {
-  return drives.filter((d) => d.encrypted === true && d.protection != null && d.protection !== "off");
+  return drives.filter(
+    (d) => d.protection === "locked" || (d.encrypted === true && d.protection != null && d.protection !== "off"),
+  );
 }
 
 export function encryptionRow(safety: SafetyFacts): SafetyRow {
@@ -51,12 +54,12 @@ export function encryptionRow(safety: SafetyFacts): SafetyRow {
   const drives = safety.bitlocker?.drives ?? [];
   if (!safety.bitlocker || drives.length === 0) return { label, value: "Not read", tone: "plain" };
   const locked = keyDrives(drives);
-  const unknown = drives.filter((d) => typeof d.encrypted !== "boolean");
+  const unknown = drives.filter((d) => typeof d.encrypted !== "boolean" && d.protection !== "locked");
   const parts: string[] = [];
   if (locked.length > 0) {
     const suspended = locked.filter((d) => d.protection === "suspended").map((d) => d.drive);
     let text = `BitLocker on for ${joinLetters(locked.map((d) => d.drive))}`;
-    if (suspended.length > 0) text += ` (suspended on ${joinLetters(suspended)}, back on after a restart)`;
+    if (suspended.length > 0) text += ` (suspended on ${joinLetters(suspended)}; it can come back on by itself)`;
     parts.push(text);
   }
   if (unknown.length > 0) parts.push(`not read for ${joinLetters(unknown.map((d) => d.drive))}`);
@@ -97,7 +100,12 @@ export function activationRow(safety: SafetyFacts): SafetyRow {
     case "licensed":
       return { label, value: withEdition("Activated"), tone: "ok" };
     case "grace": {
-      const days = isNumber(activation.grace_days) ? `, about ${formatNumber(Math.round(activation.grace_days))} days left` : "";
+      const graceDays = activation.grace_days;
+      const days = !isNumber(graceDays)
+        ? ""
+        : graceDays < 1
+          ? ", less than a day left"
+          : `, about ${formatNumber(Math.round(graceDays))} days left`;
       return { label, value: withEdition(`Grace period${days}`), tone: "warn" };
     }
     case "unlicensed":

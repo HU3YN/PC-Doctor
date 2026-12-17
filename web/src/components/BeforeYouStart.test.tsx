@@ -81,7 +81,7 @@ describe("safety rows", () => {
         ],
       },
     });
-    expect(suspended.value).toBe("BitLocker on for C: and D: (suspended on C:, back on after a restart); not read for E:");
+    expect(suspended.value).toBe("BitLocker on for C: and D: (suspended on C:; it can come back on by itself); not read for E:");
     expect(suspended.tone).toBe("warn");
     const mixed = encryptionRow({
       bitlocker: { drives: [{ drive: "C:", encrypted: false, protection: "off" }, { drive: "D:", encrypted: null }] },
@@ -90,6 +90,12 @@ describe("safety rows", () => {
     expect(mixed.tone).toBe("plain");
     expect(encryptionRow({ bitlocker: { drives: [{ drive: "C:" }] } }).value).toBe("Not read for C:");
     expect(encryptionRow({ bitlocker: null }).value).toBe("Not read");
+    // A locked data drive whose encryption Windows could not read still needs its key.
+    const lockedDrive = encryptionRow({
+      bitlocker: { drives: [{ drive: "C:", encrypted: false, protection: "off" }, { drive: "D:", encrypted: null, protection: "locked" }] },
+    });
+    expect(lockedDrive.value).toBe("BitLocker on for D:");
+    expect(lockedDrive.tone).toBe("warn");
     // Encrypted with protection off (decrypting, or a clear key): no key needed.
     expect(encryptionRow({ bitlocker: { drives: [{ drive: "C:", encrypted: true, protection: "off" }] } }).tone).toBe("ok");
   });
@@ -116,6 +122,10 @@ describe("safety rows", () => {
       tone: "warn",
     });
     expect(activationRow({ activation: { status: "grace", grace_days: 29.6 } }).value).toBe("Grace period, about 30 days left");
+    // Under a day left is not "about 0 days".
+    expect(activationRow({ activation: { status: "grace", grace_days: 0.3 } }).value).toBe(
+      "Grace period, less than a day left",
+    );
     expect(activationRow({ activation: { status: "non_genuine" } }).value).toBe("Not genuine");
     expect(activationRow({ activation: { status: null, edition: "ServerStandard" } }).value).toBe(
       "Not read (Windows ServerStandard)",
