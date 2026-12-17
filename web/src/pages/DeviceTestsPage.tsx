@@ -226,7 +226,9 @@ function ScreenOverlay({ onClose }: { onClose: () => void }) {
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();
-        else if (event.key === "ArrowRight" || event.key === " " || event.key === "Enter" || event.key === "PageDown") go(1);
+        else if (event.key === "Tab") {
+          // Nothing to move to: keep the focus here so the keys keep working.
+        } else if (event.key === "ArrowRight" || event.key === " " || event.key === "Enter" || event.key === "PageDown") go(1);
         else if (event.key === "ArrowLeft" || event.key === "Backspace" || event.key === "PageUp") go(-1);
         else if (event.key.toLowerCase() === "p" && current.id === "motion") setMoving((now) => !now);
         else if (event.key.toLowerCase() === "h") setHint(true);
@@ -301,12 +303,18 @@ function KeyboardTest({ keys, setKeys }: { keys: KeyState; setKeys: (update: (no
 
   const stop = useCallback(() => {
     setActive(false);
+    // A key still down when the test stops (held while clicking Stop) would
+    // never see its release and show as stuck for good.
+    setKeys(releaseAll);
     window.setTimeout(() => button.current?.focus(), 0);
-  }, []);
+  }, [setKeys]);
 
   useEffect(() => {
     if (!active) return;
+    // Keys pressed in the full-screen colour test are its own (arrows, Esc).
+    const forScreen = (event: KeyboardEvent) => event.target instanceof Element && !!event.target.closest(".dt-screen");
     const down = (event: KeyboardEvent) => {
+      if (forScreen(event)) return;
       event.preventDefault();
       event.stopPropagation();
       const time = performance.now();
@@ -323,6 +331,7 @@ function KeyboardTest({ keys, setKeys }: { keys: KeyState; setKeys: (update: (no
       setKeys((state) => keyDown(state, event.code, event.repeat, time));
     };
     const up = (event: KeyboardEvent) => {
+      if (forScreen(event)) return;
       event.preventDefault();
       const time = performance.now();
       setKeys((state) => keyUp(state, event.code, time));
@@ -724,8 +733,18 @@ function MicTest({ peak, setPeak }: { peak: number | undefined; setPeak: (n: num
   const context = useRef<AudioContext | null>(null);
   const frame = useRef(0);
   const peakRef = useRef(peak ?? 0);
+  // Counts stops: a microphone granted after a stop (a second click while
+  // Windows was still asking, or leaving the page) is stopped at once.
+  const generation = useRef(0);
+  const starting = useRef(false);
+
+  // "Start again" clears the loudest level: measure afresh.
+  useEffect(() => {
+    if (peak === undefined) peakRef.current = 0;
+  }, [peak]);
 
   const stop = useCallback(() => {
+    generation.current++;
     cancelAnimationFrame(frame.current);
     stopStream(stream.current);
     stream.current = null;
@@ -737,9 +756,16 @@ function MicTest({ peak, setPeak }: { peak: number | undefined; setPeak: (n: num
   useEffect(() => stop, [stop]);
 
   const start = async () => {
+    if (starting.current) return;
+    starting.current = true;
     setError(null);
+    const mine = generation.current;
     try {
       const media = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (mine !== generation.current) {
+        stopStream(media);
+        return;
+      }
       stream.current = media;
       setDevice(media.getAudioTracks()[0]?.label ?? "");
       const ctx = newAudioContext();
@@ -768,6 +794,8 @@ function MicTest({ peak, setPeak }: { peak: number | undefined; setPeak: (n: num
     } catch (problem) {
       stop();
       setError(mediaProblem(problem, "microphone"));
+    } finally {
+      starting.current = false;
     }
   };
 
@@ -819,8 +847,12 @@ function CameraTest({ setInfo }: { setInfo: (text: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
+  // As for the microphone: a camera granted after a stop is stopped at once.
+  const generation = useRef(0);
+  const starting = useRef(false);
 
   const stop = useCallback(() => {
+    generation.current++;
     stopStream(stream.current);
     stream.current = null;
     if (video.current) video.current.srcObject = null;
@@ -837,9 +869,16 @@ function CameraTest({ setInfo }: { setInfo: (text: string) => void }) {
   }, [stop]);
 
   const start = async () => {
+    if (starting.current) return;
+    starting.current = true;
     setError(null);
+    const mine = generation.current;
     try {
       const media = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      if (mine !== generation.current) {
+        stopStream(media);
+        return;
+      }
       stream.current = media;
       const track = media.getVideoTracks()[0];
       track?.addEventListener("ended", () => {
@@ -860,6 +899,8 @@ function CameraTest({ setInfo }: { setInfo: (text: string) => void }) {
     } catch (problem) {
       stop();
       setError(mediaProblem(problem, "camera"));
+    } finally {
+      starting.current = false;
     }
   };
 
@@ -902,7 +943,11 @@ function Summary({ text, runId, master }: { text: string; runId: string | null; 
   const save = useMutation({
     mutationFn: async () => {
       const fresh = await api.run(runId as string);
-      return api.updateRun(runId as string, { notes: appendToNotes(fresh.notes, text) });
+      const notes = appendToNotes(fresh.notes, text);
+      // The notes hold 20000 characters: never cut the results off and say
+      // they were added.
+      if (!notes.endsWith(text)) throw new Error("The run's notes are too long to add the results. Copy them instead.");
+      return api.updateRun(runId as string, { notes });
     },
     onSuccess: () => client.invalidateQueries({ queryKey: ["run", runId] }),
   });

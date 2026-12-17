@@ -314,6 +314,106 @@ describe("DeviceTestsPage", () => {
     expect((patch?.body as { notes: string }).notes).toMatch(/^Fan noisy\.\n\nDevice tests/);
   });
 
+  it("forgets a key still held when the test is stopped, rather than show it stuck", () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Start the keyboard test" }));
+    fireEvent.keyDown(window, { code: "KeyA", key: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Stop the keyboard test" }));
+    fireEvent.keyUp(window, { code: "KeyA", key: "a" }); // not heard: the test stopped
+    expect(document.querySelector('[data-code="KeyA"]')).not.toHaveClass("down");
+    expect(document.querySelector('[data-code="KeyA"]')).toHaveClass("seen");
+  });
+
+  it("keeps Tab in the screen test, and its keys work while the keyboard test listens", () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Start the keyboard test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start the screen test" }));
+    const dialog = screen.getByRole("dialog");
+    expect(fireEvent.keyDown(dialog, { key: "Tab", code: "Tab" })).toBe(false); // focus stays on the colour
+    fireEvent.keyDown(dialog, { key: "ArrowRight", code: "ArrowRight" });
+    expect(dialog).toHaveAccessibleName("Screen test, White, step 2 of 8");
+    expect(document.querySelector('[data-code="ArrowRight"]')).not.toHaveClass("seen");
+    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("stops a camera granted after the page was left, and asks only once for two clicks", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    const { stream, track } = fakeStream("video");
+    let grant: (value: unknown) => void = () => undefined;
+    const getUserMedia = vi.fn(() => new Promise((resolve) => (grant = resolve)));
+    vi.stubGlobal("navigator", { ...navigator, mediaDevices: { getUserMedia } });
+    const view = show();
+    const start = screen.getByRole("button", { name: "Start the camera" });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => {
+      grant(stream);
+      await Promise.resolve();
+    });
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it("stops a microphone granted after the page was left", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    const { stream, track } = fakeStream("audio");
+    let grant: (value: unknown) => void = () => undefined;
+    const getUserMedia = vi.fn(() => new Promise((resolve) => (grant = resolve)));
+    vi.stubGlobal("navigator", { ...navigator, mediaDevices: { getUserMedia } });
+    const view = show();
+    const start = screen.getByRole("button", { name: "Start the microphone" });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => {
+      grant(stream);
+      await Promise.resolve();
+    });
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  it("measures the microphone afresh after Start again", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => setTimeout(() => callback(1000), 0) as unknown as number);
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    vi.stubGlobal("navigator", { ...navigator, mediaDevices: { getUserMedia: vi.fn(async () => fakeStream("audio").stream) } });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Start the microphone" }));
+    await waitFor(() => expect(summary()).toContain("loudest level 50 of 100"));
+    fireEvent.click(screen.getByRole("button", { name: "Stop the microphone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+    expect(summary()).not.toContain("loudest level");
+    fireEvent.click(screen.getByRole("button", { name: "Start the microphone" }));
+    await waitFor(() => expect(summary()).toContain("loudest level 50 of 100"));
+    fireEvent.click(screen.getByRole("button", { name: "Stop the microphone" }));
+  });
+
+  it("does not cut the results off when the run's notes are nearly full", async () => {
+    const methods: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        methods.push(init?.method ?? "GET");
+        return new Response(JSON.stringify({ id: "abc", label: "", notes: "x".repeat(19990) }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    show({ master: true, path: "/device-tests?run=abc" });
+    const add = await screen.findByRole("button", { name: "Add to the run's notes" });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    expect(await screen.findByText(/notes are too long to add the results/)).toBeInTheDocument();
+    expect(screen.queryByText("Added to the run's notes.")).toBeNull();
+    expect(methods).not.toContain("PATCH");
+  });
+
   it("offers no notes button to a guest", () => {
     show({ path: "/device-tests?run=abc" });
     expect(screen.queryByRole("button", { name: "Add to the run's notes" })).toBeNull();
