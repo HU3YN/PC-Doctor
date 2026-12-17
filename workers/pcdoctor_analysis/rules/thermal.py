@@ -86,8 +86,7 @@ def cpu_hot(run: RunData, t: Thresholds) -> list[Finding] | None:
             # The throttling finding says to check the cooling: this note must
             # not say there is nothing to do.
             summary += (
-                " The throttling check saw its speed drop at these peaks, so follow that "
-                "finding."
+                " The throttling check saw its speed drop at these peaks, so follow that finding."
             )
             next_checks = ["See the throttling finding: check the cooling first."]
         return [
