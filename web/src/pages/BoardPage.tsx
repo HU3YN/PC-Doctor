@@ -133,9 +133,14 @@ export function BoardPage() {
     },
   });
   // The moved card keeps the focus in its new column, so the arrow keys can
-  // carry it on.
+  // carry it on. Only when the move lost the focus (the card was redrawn in
+  // its new column): a later refresh never pulls it away from where the
+  // technician has gone since.
   useEffect(() => {
-    if (focusId !== null) document.getElementById(`job-${focusId}`)?.focus();
+    if (focusId === null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    document.getElementById(`job-${focusId}`)?.focus();
   }, [focusId, board.data]);
 
   const onMove = (next: Move) => {

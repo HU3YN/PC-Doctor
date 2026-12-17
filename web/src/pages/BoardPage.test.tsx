@@ -49,17 +49,21 @@ const BOARD = {
   ],
 };
 
+let board: typeof BOARD = BOARD;
+let client: QueryClient;
+
 function setup() {
+  board = BOARD;
   const calls: { url: string; method: string; body: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
-      if (url.startsWith("/api/worklog/board")) return new Response(JSON.stringify(BOARD), { status: 200 });
+      if (url.startsWith("/api/worklog/board")) return new Response(JSON.stringify(board), { status: 200 });
       return new Response(JSON.stringify({ id: 1 }), { status: 200 });
     }),
   );
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -72,10 +76,15 @@ function setup() {
 
 const moves = (calls: { method: string }[]) => calls.filter((c) => c.method === "PATCH");
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("BoardPage", () => {
   it("shows a column per stage with each job, its age and its run", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 16, 12, 0));
     setup();
     const parts = await screen.findByRole("region", { name: /Waiting for parts/ });
     const job = within(parts).getByRole("listitem");
@@ -123,5 +132,23 @@ describe("BoardPage", () => {
     setup();
     const tags = await screen.findAllByRole("link", { name: "Tag" });
     expect(tags.map((t) => t.getAttribute("href"))).toEqual(["/worklog/2/tag", "/worklog/1/tag"]);
+  });
+
+  it("does not pull the focus back to a moved job when the board refreshes later", async () => {
+    const calls = setup();
+    const user = userEvent.setup();
+    const first = (await screen.findByRole("region", { name: /Checked in/ })).querySelector("li")!;
+    first.focus();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(moves(calls)).toHaveLength(1));
+    await waitFor(() => expect(document.activeElement?.id).toBe("job-2"));
+    // The technician goes on to something else on the page...
+    const workLog = screen.getByRole("link", { name: "Work log" });
+    workLog.focus();
+    // ...and the board refreshes with news from another tab.
+    board = { ...BOARD, cards: BOARD.cards.map((c) => (c.id === 1 ? { ...c, stage: "ready" } : c)) };
+    await client.invalidateQueries({ queryKey: ["board"] });
+    await screen.findByRole("button", { name: "Move to Picked up" });
+    expect(document.activeElement).toBe(workLog);
   });
 });

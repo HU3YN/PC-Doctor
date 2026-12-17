@@ -59,9 +59,20 @@ describe("board", () => {
     expect(days(0)).toBe("today");
     expect(days(1)).toBe("1 day");
     expect(days(5)).toBe("5 days");
-    expect(ageText({ age_days: 0 })).toBe("In since today");
-    expect(ageText({ age_days: 3 })).toBe("In for 3 days");
+    const now = new Date(2026, 11, 17, 15, 0);
+    expect(ageText({ occurred_on: "2026-12-17" }, now)).toBe("In since today");
+    expect(ageText({ occurred_on: "2026-12-14" }, now)).toBe("In for 3 days");
     expect(waitingText({ days_in_stage: 0 })).toBe("");
     expect(waitingText({ days_in_stage: 4 })).toBe("4 days in this stage");
+  });
+
+  it("counts the days in by the calendar here, not the server's clock", () => {
+    // 23:30 on the day the job came in: still today, whatever UTC says.
+    expect(ageText({ occurred_on: "2026-12-17" }, new Date(2026, 11, 17, 23, 30))).toBe("In since today");
+    expect(ageText({ occurred_on: "2026-12-17" }, new Date(2026, 11, 18, 0, 5))).toBe("In for 1 day");
+    // Across the change to summer time, a day is still a day.
+    expect(ageText({ occurred_on: "2026-03-01" }, new Date(2026, 3, 1, 9, 0))).toBe("In for 31 days");
+    // A date in the future (a typo) is not a negative age.
+    expect(ageText({ occurred_on: "2026-12-20" }, new Date(2026, 11, 17, 9, 0))).toBe("In since today");
   });
 });

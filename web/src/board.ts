@@ -50,9 +50,21 @@ export function days(count: number): string {
   return count === 1 ? "1 day" : `${count} days`;
 }
 
+/** Whole calendar days from a plain date (2026-12-14) to `now`, in this
+ *  browser's time zone: the day the job came in is the shop's day, and the
+ *  server may run on UTC. Never below 0. */
+export function daysSince(isoDate: string, now: Date = new Date()): number {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  if (!year || !month || !day) return 0;
+  const from = Date.UTC(year, month - 1, day);
+  const to = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(0, Math.round((to - from) / 86400000));
+}
+
 /** "In since today", "In for 3 days": how long since the job came in. */
-export function ageText(card: Pick<BoardCard, "age_days">): string {
-  return card.age_days <= 0 ? "In since today" : `In for ${days(card.age_days)}`;
+export function ageText(card: Pick<BoardCard, "occurred_on">, now: Date = new Date()): string {
+  const age = daysSince(card.occurred_on, now);
+  return age <= 0 ? "In since today" : `In for ${days(age)}`;
 }
 
 /** How long in this stage, said only once it is a day or more. */
