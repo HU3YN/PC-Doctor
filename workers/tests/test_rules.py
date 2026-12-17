@@ -256,6 +256,21 @@ def test_gpu_limited_from_sensors_and_from_presentmon():
     )
 
 
+def test_gpu_limited_does_not_say_more_ram_is_useless_next_to_a_ram_finding():
+    # One stick: the single-channel warning says to add a second one, so the
+    # GPU-limited note must not say more RAM will not help.
+    busy = make_sensors(gpu_load_pct=[98.0] * 20)
+    lone = make_run(specs=specs([module()]), sensors=busy)
+    assert one(system.single_channel(lone, T)).severity is Severity.WARNING
+    note = one(performance.gpu_limited(lone, T))
+    assert not any("more RAM" in c for c in note.next_checks)
+    assert any("RAM finding" in c for c in note.next_checks)
+    slow = make_run(specs=specs([module(configured=2133)] * 2), sensors=busy)
+    assert not any("more RAM" in c for c in one(performance.gpu_limited(slow, T)).next_checks)
+    pair = make_run(specs=specs([module(), module()]), sensors=busy)
+    assert any("more RAM" in c for c in one(performance.gpu_limited(pair, T)).next_checks)
+
+
 def test_cpu_limited_needs_a_waiting_gpu_and_a_busy_core():
     quiet = make_sensors(gpu_load_pct=[60.0] * 20, cpu_core_max_load_pct=[50.0] * 20)
     assert performance.cpu_limited(make_run(sensors=quiet), T) == []

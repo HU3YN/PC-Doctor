@@ -772,6 +772,17 @@ def gpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
         return None
     if load < t.gpu_limited_load_pct:
         return []
+    from . import system  # late: system registers its own rules
+
+    if system.single_channel(run, t) or system.slow_speed(run, t):
+        # The RAM finding in this run says to add a stick or turn XMP on;
+        # "more RAM will not help" next to it reads as a contradiction.
+        hardware = (
+            "A faster CPU will not raise the frame rate here. The RAM finding in this run "
+            "is still worth fixing: it mostly helps the 1% lows and CPU-heavy scenes."
+        )
+    else:
+        hardware = "A faster CPU or more RAM will not raise the frame rate here."
     return [
         Finding(
             code="performance.gpu_limited",
@@ -786,7 +797,7 @@ def gpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
             next_checks=[
                 "For more FPS: lower resolution or render scale, shadows, ray tracing; or turn "
                 "on DLSS / FSR / XeSS.",
-                "A faster CPU or more RAM will not raise the frame rate here.",
+                hardware,
             ],
             evidence={"gpu_load_median_pct": round(load, 1)},
         )
