@@ -170,6 +170,11 @@ def test_startup_from_temp_warns_and_leaves_run_once_alone():
     assert startup.startup_from_temp(run_with(installer), T) == []
     off = changed(items=[item("Setup", "setup.exe", folder="temp", enabled=False)])
     assert startup.startup_from_temp(run_with(off), T) == []
+    # The file is gone (Temp was cleaned): a leftover entry, which the
+    # missing-file note reports, not a program running from Temp.
+    gone = changed(items=[item("Setup", "setup.exe", folder="temp", found=False)])
+    assert startup.startup_from_temp(run_with(gone), T) == []
+    assert one(startup.startup_missing_file(run_with(gone), T)).severity == Severity.INFO
     two = changed(items=[item("A", "a.exe", folder="temp"), item("B", "b.exe", folder="temp")])
     assert one(startup.startup_from_temp(run_with(two), T)).title.startswith("2 startup programs")
 

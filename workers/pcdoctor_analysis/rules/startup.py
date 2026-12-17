@@ -308,7 +308,13 @@ def startup_from_temp(run: RunData, t: Thresholds) -> list[Finding] | None:
     items = startup_items(run)
     if items is None:
         return None
-    found = [i for i in items if i.folder == "temp" and i.on and i.source != "run_once"]
+    # A Temp entry whose file is gone cannot run: os.startup_missing_file
+    # reports it as a harmless leftover, so it is not also a warning here.
+    found = [
+        i
+        for i in items
+        if i.folder == "temp" and i.on and i.source != "run_once" and i.found is not False
+    ]
     if not found:
         return []
     return [
