@@ -56,7 +56,7 @@ Example `label.json`:
 people.
 
 There are 9 real cases (GTA V on the owner's PC); the rules get 9 of 9
-with `--real-only` (rules 2026.12.22, 2026-12-16; the ninth was added after
+with `--real-only` (rules 2026.12.23, 2026-12-17; the ninth was added after
 the last rule change that touched stutter; the one-burst and
 separate-hitches rules were written with these cases in view). One game on one PC is a start, not an accuracy figure.
 The built-in synthetic cases only prove the pipeline runs; never quote their
