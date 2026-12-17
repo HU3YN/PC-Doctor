@@ -97,7 +97,7 @@ def tidy_plurals(text: str) -> str:
     return _COUNTED.sub(lambda m: f"{m[1]}{m[2]} {m[3]}{'' if m[1] == '1' else m[4]}", text)
 
 
-def _order(finding: Finding) -> tuple[int, int]:
+def _order(finding: Finding) -> tuple[int, float]:
     """Worst first. Within a severity: faults, then setup, then symptoms.
 
     A failing disk or an overheating CPU is the headline; the stutter it
@@ -117,6 +117,11 @@ def _order(finding: Finding) -> tuple[int, int]:
         position = 250
     elif finding.code in _SETUP_CODES:
         position = 100
+    elif finding.code.startswith("power.battery_"):
+        # A laptop battery wearing out is "power" but not the power supply:
+        # it explains nothing else the run measured, so it comes after heat
+        # (a battery note led a capture with the CPU held at 98 °C).
+        position = _CAUSE_ORDER["thermal"] + 0.5
     else:
         position = _CAUSE_ORDER.get(finding.category, 50)
     return (-finding.severity.rank, position)

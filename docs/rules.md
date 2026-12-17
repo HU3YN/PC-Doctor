@@ -153,7 +153,9 @@ dashboard against the owner's uploaded runs.
   (a GPU-limited game is normal).
 
 Within a severity, causes are listed before symptoms: an overheating CPU is
-the headline, the stutter it causes comes after it. Disk errors only on a USB
+the headline, the stutter it causes comes after it. A laptop battery wearing
+out comes after heat: it is not a power supply fault and explains nothing else
+the run measured. Disk errors only on a USB
 drive or memory card, or only on a drive that is not connected now, come
 after what the capture measured: they do not explain how the PC itself runs.
 The disk error finding says a game may have frozen only when an error was

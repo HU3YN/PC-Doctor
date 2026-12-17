@@ -334,3 +334,30 @@ def test_a_stress_run_from_the_monitor_is_analyzed_without_frames(tmp_path):
     assert "thermal.cpu_hot" in codes  # the heat rules judge the same readings
     statuses = {c["code"]: c["status"] for c in result["checks"]}
     assert statuses["performance.stutter"] == "no_data"
+
+
+def test_a_wearing_battery_does_not_lead_an_overheating_cpu(tmp_path):
+    # The same capture on a laptop whose battery report shows fast wear: the
+    # battery warning is real, but the CPU held at 98 °C is the headline, and
+    # a power supply fault still comes before heat.
+    from pcdoctor_analysis.model import Finding, Severity
+    from pcdoctor_analysis.rules import _order
+
+    from .test_battery import SAMPLE
+
+    synth.build("cpu_overheat").write(tmp_path)
+    specs = json.loads((tmp_path / "specs.json").read_text(encoding="utf-8"))
+    specs["battery_report"] = SAMPLE
+    (tmp_path / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
+    result = analyze_run_dir(tmp_path)
+    codes = [f.code for f in result.findings]
+    assert "power.battery_wear_fast" in codes
+    assert result.headline.startswith("CPU running hot")
+
+    def made(code, category):
+        return Finding(code, category, Severity.WARNING, "t", "s")
+
+    psu = made("power.unexpected_shutdown", "power")
+    hot = made("thermal.cpu_hot", "thermal")
+    battery = made("power.battery_worn", "power")
+    assert sorted([battery, hot, psu], key=_order) == [psu, hot, battery]
