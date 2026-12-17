@@ -90,7 +90,10 @@ export function fromRun(run: RunDetail): FormState {
   };
 }
 
-function toInput(form: FormState): WorkLogInput {
+/** `loadedStage` is the stage the entry had when the form opened: the stage
+ *  is sent only when it was changed here, so a move made on the board in
+ *  another tab meanwhile is not undone by saving an edit. */
+function toInput(form: FormState, loadedStage = ""): WorkLogInput {
   const minutes = form.minutes_spent.trim();
   return {
     title: form.title,
@@ -108,7 +111,7 @@ function toInput(form: FormState): WorkLogInput {
     reference: form.reference,
     minutes_spent: minutes === "" ? null : Number(minutes),
     run_id: form.run_id,
-    ...(form.stage ? { stage: form.stage } : {}),
+    ...(form.stage && form.stage !== loadedStage ? { stage: form.stage } : {}),
   };
 }
 
@@ -138,10 +141,12 @@ export function WorkLogFormPage() {
     components: params.get("parts") ?? "",
   }));
   const [loaded, setLoaded] = useState(entryId === null && !runId);
+  const [loadedStage, setLoadedStage] = useState("");
   useEffect(() => {
     if (loaded) return;
     if (existing.data) {
       setForm(fromEntry(existing.data));
+      setLoadedStage(existing.data.stage ?? "");
       setLoaded(true);
     } else if (run.data) {
       setForm(fromRun(run.data));
@@ -198,7 +203,7 @@ export function WorkLogFormPage() {
 
   const save = useMutation({
     mutationFn: async () => {
-      const saved = await (entryId === null ? api.createEntry(toInput(form)) : api.updateEntry(entryId, toInput(form)));
+      const saved = await (entryId === null ? api.createEntry(toInput(form)) : api.updateEntry(entryId, toInput(form, loadedStage)));
       if (photoId) await api.linkPhoto(photoId, saved.id);
       return saved;
     },
