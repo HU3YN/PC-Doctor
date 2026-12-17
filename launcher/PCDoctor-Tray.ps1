@@ -66,10 +66,13 @@ $tesseractDir = Join-Path $bundle 'tesseract'
 # appears, as for the buttons, and opens nothing from the administrator side.
 # The two talk through two files in the collector's runs folder: a stop file
 # the window writes (only ever read here, to start no further step) and a
-# state file written here (read there, only the words below).
+# state file written here (read there, only the words below). A third, the
+# lock file, is held open here while the steps run, so the window starts no
+# second workup beside one still running from before PC Doctor last quit.
 $workupRuns = Join-Path $bundle 'app\collector\runs'
 $workupStopFile = Join-Path $workupRuns 'workup-stop.txt'
 $workupStateFile = Join-Path $workupRuns 'workup-state.txt'
+$workupLockFile = Join-Path $workupRuns 'workup-lock.txt'
 
 function ConvertFrom-WorkupPlan([string]$Plan) {
     # The steps of a workup plan, in order: a comma-separated list made by
@@ -135,6 +138,16 @@ function Invoke-WorkupRunner([string]$Plan) {
     $collector = Join-Path $bundle 'app\collector'
     $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     New-Item -ItemType Directory -Path $workupRuns -Force | Out-Null
+    # Held until the last step has ended. Two workup windows would share the
+    # stop and state files (each would read the other's words as its own)
+    # and run their tests side by side.
+    try {
+        $lock = [System.IO.File]::Open($workupLockFile, 'OpenOrCreate', 'ReadWrite', 'None')
+    } catch {
+        Write-Host 'PC Doctor did not start the workup: the window of an earlier workup is still running. Let it finish or close it, then start the workup again.' -ForegroundColor Red
+        Start-Sleep -Seconds 15
+        return 3
+    }
     Write-Host 'PC Doctor full bench workup' -ForegroundColor Cyan
     Write-Host 'Each result is sent to PC Doctor by the PC Doctor window as soon as it is saved.'
     Write-Host 'Stop the workup in the PC Doctor window to run no further steps.'
@@ -149,6 +162,11 @@ function Invoke-WorkupRunner([string]$Plan) {
         Write-Host ''
         Write-Host "==== Step $number of $($steps.Count): $($step.label) ====" -ForegroundColor Cyan
         Write-WorkupState "started $($step.id)"
+        # All steps share this console. A key pressed during an earlier step
+        # and not read by it (Q in the CPU load test, which reads no keys,
+        # or a second Q) would wait here and stop the next disk, network or
+        # memory test the moment it starts.
+        try { $Host.UI.RawUI.FlushInputBuffer() } catch { }
         $code = -1
         try {
             $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $collector $step.script) + '" ' + $step.arguments
@@ -169,6 +187,7 @@ function Invoke-WorkupRunner([string]$Plan) {
         Write-WorkupState "ended $($step.id) $code"
     }
     Write-WorkupState 'done'
+    $lock.Dispose()
     Write-Host ''
     Write-Host 'The workup is done. The PC Doctor window lists each step''s result. This window closes in 30 seconds.' -ForegroundColor Green
     Start-Sleep -Seconds 30
@@ -1222,10 +1241,33 @@ function Get-WorkupProgressFile([string]$Kind) {
     return ''
 }
 
+function Test-WorkupWindowOpen {
+    # Whether the administrator window of an earlier workup still runs: it
+    # holds the lock file open (Invoke-WorkupRunner), for example after PC
+    # Doctor quit in the middle of a workup and was started again.
+    if (-not (Test-Path -LiteralPath $workupLockFile -PathType Leaf)) { return $false }
+    try {
+        $file = [System.IO.File]::Open($workupLockFile, 'Open', 'Read', 'None')
+        $file.Dispose()
+        return $false
+    } catch [System.IO.FileNotFoundException] {
+        return $false
+    } catch [System.IO.IOException] {
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 function Start-Workup {
     # The button starts a workup, or stops the running one.
     if ($script:workup) { Stop-Workup; return }
     if (Test-CheckBusy) { return }
+    if (Test-WorkupWindowOpen) {
+        Write-LauncherLog 'workup refused: an earlier workup window still runs'
+        [System.Windows.Forms.MessageBox]::Show('The window of an earlier full bench workup is still running (it was started before PC Doctor last quit). Let it finish or close it, then start the workup again.', 'PC Doctor') | Out-Null
+        return
+    }
     if ($script:monitorRun) {
         [System.Windows.Forms.MessageBox]::Show('The monitor is running. Stop it first (Q in its window): the workup runs its own CPU load test.', 'PC Doctor') | Out-Null
         return
@@ -1325,6 +1367,14 @@ function Watch-Workup {
             if (((Get-Date) - $w.quietSince).TotalSeconds -lt 20) { return }
             $step.status = 'none'
         } else {
+            # Not started there yet: the step before it can still run in
+            # the administrator window (up to twice its limit) after this
+            # window gave up on it. Its time limits in Watch-Check count
+            # from when it starts, or it was given up before it began.
+            if ($state -ne 'started') {
+                $job.started = Get-Date
+                if ($job.progress) { $job.lastSign = Get-Date }
+            }
             return
         }
         $script:checkRun = $null
@@ -2178,6 +2228,16 @@ if ($Check) {
             if (-not $refused) { $failures.Add("the workup plan '$bad' was not refused") }
         }
         Write-Host "workup plan: $plan, about $(Get-WorkupMinutes -Plan $plan) minutes"
+        # A workup window that still runs holds its lock file: no second
+        # workup beside it.
+        New-Item -ItemType Directory -Path $workupRuns -Force | Out-Null
+        if (Test-WorkupWindowOpen) { $failures.Add('a workup window was seen running before any started') }
+        $heldLock = [System.IO.File]::Open($workupLockFile, 'OpenOrCreate', 'ReadWrite', 'None')
+        try {
+            if (-not (Test-WorkupWindowOpen)) { $failures.Add('a running workup window was not seen') }
+        } finally { $heldLock.Dispose() }
+        if (Test-WorkupWindowOpen) { $failures.Add('a workup window that ended was still seen running') }
+        Remove-Item -LiteralPath $workupLockFile -Force -ErrorAction SilentlyContinue
         if (-not $script:ui.workup.Enabled -or $script:ui.workup.Text -ne 'Full bench workup') { $failures.Add("the workup button says '$($script:ui.workup.Text)'") }
         # "Check this PC", end to end: the bundled collector runs (no
         # elevation prompt in CI), its zip is picked up and uploaded, and a

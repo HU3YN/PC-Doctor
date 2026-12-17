@@ -636,3 +636,69 @@ def test_the_workup_dialog_shows_the_time_and_needs_a_step():
     assert "Windows asks to allow it once" in dialog
     assert "$box.AutoCheck = $true" in _function("New-WorkupBox")
     assert "ConvertFrom-WorkupPlan -Plan $plan" in TRAY[TRAY.index("if ($Check) {") :]
+
+
+def test_a_workup_step_is_timed_from_when_its_window_starts_it():
+    # The window gives up on a step at its limit while the administrator
+    # window still runs it (up to twice the limit). The next step's limits
+    # must not start counting until it starts there, or it was given up (15
+    # minutes without progress) before it began, and so were the rest: the
+    # workup "ended" while its tests still ran, with nobody to send them.
+    watch = _function("Watch-Workup")
+    waiting = watch[
+        watch.index("$step.status = 'none'") : watch.index("$script:checkRun = $null")
+    ]
+    assert "if ($state -ne 'started') {" in waiting
+    assert "$job.started = Get-Date" in waiting
+    assert "if ($job.progress) { $job.lastSign = Get-Date }" in waiting
+    # Watch-Check times a step from these two.
+    check = _function("Watch-Check")
+    assert "$minutes = ((Get-Date) - $job.started).TotalMinutes" in check
+    assert "$quiet = ((Get-Date) - $job.lastSign).TotalMinutes" in check
+
+
+def test_no_second_workup_runs_beside_one_still_running():
+    # Quit in the middle of a workup and started again, PC Doctor deleted
+    # the stop file the old administrator window had not read yet: both ran
+    # their tests side by side, and the old one's "ended"/"skipped" lines
+    # landed in the new workup's state file.
+    runner = _function("Invoke-WorkupRunner")
+    take = runner.index(
+        "[System.IO.File]::Open($workupLockFile, 'OpenOrCreate', 'ReadWrite', 'None')"
+    )
+    assert take < runner.index("foreach ($step in $steps)")
+    assert "return 3" in runner[take:]
+    assert runner.index("$lock.Dispose()") > runner.index("Write-WorkupState 'done'")
+    held = _function("Test-WorkupWindowOpen")
+    assert "[System.IO.File]::Open($workupLockFile, 'Open', 'Read', 'None')" in held
+    # A missing file is an IOException too: it is caught first.
+    assert held.index("catch [System.IO.FileNotFoundException]") < held.index(
+        "catch [System.IO.IOException] {\n        return $true"
+    )
+    start = _function("Start-Workup")
+    assert start.index("if (Test-WorkupWindowOpen) {") < start.index(
+        "Show-WorkupChoice"
+    )
+    assert "$workupLockFile = Join-Path $workupRuns 'workup-lock.txt'" in TRAY
+    # The CI check holds the lock and sees it.
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    assert "if (-not (Test-WorkupWindowOpen)) { $failures.Add(" in check
+
+
+def test_a_key_pressed_in_one_workup_step_does_not_stop_the_next():
+    # The steps share one console. Q pressed in the CPU load test (which
+    # reads no keys) waited in it and stopped the memory test the moment it
+    # began; the test modules read keys from their first second.
+    runner = _function("Invoke-WorkupRunner")
+    loop = runner[runner.index("foreach ($step in $steps)") :]
+    flush = loop.index("try { $Host.UI.RawUI.FlushInputBuffer() } catch { }")
+    assert loop.index('Write-WorkupState "started') < flush
+    assert flush < loop.index("Start-Process -FilePath $powershell")
+    assert "-NoNewWindow" in loop
+    for module, key in (
+        ("PCDoctorDiskTest.psm1", "Test-PCDoctorDiskStopKey"),
+        ("PCDoctorMemoryTest.psm1", "Test-PCDoctorMemoryStopKey"),
+        ("PCDoctorNetworkTest.psm1", "Test-PCDoctorNetworkStopKey"),
+    ):
+        text = (LAUNCHER.parent / "collector" / module).read_text(encoding="ascii")
+        assert f"function {key}" in text and "[Console]::KeyAvailable" in text
