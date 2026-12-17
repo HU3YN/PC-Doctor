@@ -387,6 +387,7 @@ _CPU_HITCH_CHECKS = [
     "RGB and monitoring tools) and look at how much RAM was in use.",
     "Check the drive the game is on: an SSD, healthy and not nearly full.",
 ]
+_NO_XMP_ON = "Update the GPU driver and chipset driver."
 _CPU_HITCH_REPLACES = set(_STUTTER_CHECKS[1:4])
 _GPU_HITCH_CHECKS = [
     "Look at the other findings for the graphics card first: full video memory (VRAM) or a "
@@ -500,6 +501,11 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
         ]
     if any(g.where == "unknown" for g in gaps):
         checks.append(_FREEZE_CHECKS[0])
+    from .system import _xmp_off_advised  # late: system registers its own rules
+
+    if _xmp_off_advised(run, t):
+        # Memory errors or crashes in this run say to turn XMP off.
+        checks = [_NO_XMP_ON if c == _STUTTER_CHECKS[-1] else c for c in checks]
     if apart is not None and not _stutters(stats, t):
         # The hitches are the reason, not the 1% low (which can look fine):
         # the title says so (review 2026-12-15: the page called the quoted
@@ -828,6 +834,8 @@ def cpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
     if gpu >= t.cpu_limited_gpu_load_below_pct or cpu < t.cpu_limited_core_load_pct:
         return []
     what = "busiest CPU core" if has_core else "CPU"
+    from .system import _xmp_off_advised  # late: system registers its own rules
+
     return [
         Finding(
             code="performance.cpu_limited",
@@ -841,8 +849,14 @@ def cpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "more stutter."
             ),
             next_checks=[
-                "Check RAM first: turn on XMP/EXPO and use two sticks - slow or single-channel "
-                "RAM makes a CPU limit much worse.",
+                (
+                    "Check RAM first: use two sticks, and turn XMP/EXPO on once the memory "
+                    "errors or crashes this run found are fixed - slow or single-channel RAM "
+                    "makes a CPU limit much worse."
+                    if _xmp_off_advised(run, t)
+                    else "Check RAM first: turn on XMP/EXPO and use two sticks - slow or "
+                    "single-channel RAM makes a CPU limit much worse."
+                ),
                 "Close background programs and check for thermal throttling on the CPU.",
                 "Lower CPU-heavy settings (crowd density, view distance, physics) or raise "
                 "resolution - raising resolution costs nothing while the CPU is the limit.",

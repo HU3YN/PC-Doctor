@@ -271,6 +271,19 @@ def test_gpu_limited_does_not_say_more_ram_is_useless_next_to_a_ram_finding():
     assert any("more RAM" in c for c in one(performance.gpu_limited(pair, T)).next_checks)
 
 
+def test_performance_steps_do_not_say_xmp_on_when_memory_errors_say_off():
+    failed = [event("Microsoft-Windows-MemoryDiagnostics-Results", 1202)]
+    frames = make_frames(([10.0] * 150 + [120.0]) * 20)
+    for found in (failed, []):
+        steps = one(performance.stutter(make_run(frames=frames, events=found), T)).next_checks
+        assert any("XMP/EXPO on" in c for c in steps) is not bool(found), steps
+    waiting = make_sensors(gpu_load_pct=[60.0] * 20, cpu_core_max_load_pct=[97.0] * 20)
+    calm = one(performance.cpu_limited(make_run(sensors=waiting, events=[]), T))
+    assert calm.next_checks[0].startswith("Check RAM first: turn on XMP/EXPO")
+    errors = one(performance.cpu_limited(make_run(sensors=waiting, events=failed), T))
+    assert "once the memory errors or crashes this run found are fixed" in errors.next_checks[0]
+
+
 def test_cpu_limited_needs_a_waiting_gpu_and_a_busy_core():
     quiet = make_sensors(gpu_load_pct=[60.0] * 20, cpu_core_max_load_pct=[50.0] * 20)
     assert performance.cpu_limited(make_run(sensors=quiet), T) == []
