@@ -371,10 +371,10 @@ def unsigned_startup(run: RunData, t: Thresholds) -> list[Finding] | None:
         return []
     invalid = [i for i in found if i.signature == "invalid"]
     summary = (
-        f"{len(found)} startup item(s) run a file that is not signed by its publisher: "
-        f"{_names(found)}. Most programs from known publishers are signed, so an unsigned "
-        "one is worth a look. Plenty are harmless (small free tools, scripts, older "
-        "drivers' helpers), so this is not a fault on its own."
+        f"{len(found)} startup item(s) {'runs' if len(found) == 1 else 'run'} a file that is "
+        f"not signed by its publisher: {_names(found)}. Most programs from known publishers "
+        "are signed, so an unsigned one is worth a look. Plenty are harmless (small free "
+        "tools, scripts, older drivers' helpers), so this is not a fault on its own."
     )
     if invalid:
         summary += (

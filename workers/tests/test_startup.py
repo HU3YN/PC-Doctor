@@ -183,6 +183,10 @@ def test_unsigned_startup_is_a_note():
     finding = one(startup.unsigned_startup(run_with(invalid), T))
     assert "does not check out" in finding.summary
     assert finding.title == "A startup program is not signed"
+    # Through the engine, which turns "1 startup item(s)" into the singular.
+    findings, _, _ = run_rules(run_with(invalid), T)
+    (engine,) = [f for f in findings if f.code == "os.unsigned_startup"]
+    assert engine.summary.startswith("1 startup item runs a file"), engine.summary
     # Signed ones only: passed. No signature checked at all: not checked.
     assert startup.unsigned_startup(run_with(changed(items=[item("A", "a.exe")])), T) == []
     unchecked = changed(items=[item("A", "a.exe", signature=None)])
