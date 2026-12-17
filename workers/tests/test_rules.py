@@ -986,6 +986,24 @@ def test_slow_ram_speed():
     assert system.slow_speed(make_run(specs=specs([module(configured=0)])), T) is None
 
 
+def test_slow_ram_speed_does_not_say_xmp_on_when_memory_errors_say_off():
+    # Windows Memory Diagnostic found errors and says to turn XMP off: the
+    # RAM speed note in the same run must not say to turn it on.
+    slow = specs([module(configured=2133)] * 2)
+    failed = [event("Microsoft-Windows-MemoryDiagnostics-Results", 1202)]
+    run = make_run(specs=slow, events=failed)
+    assert any(
+        "XMP/EXPO off" in c for c in one(events.memory_diagnostic_failed(run, T)).next_checks
+    )
+    note = one(system.slow_speed(run, T))
+    assert not any("turn on XMP" in c for c in note.next_checks)
+    assert "Leave XMP / EXPO off" in note.next_checks[0]
+    assert "leave the profile off" in note.summary
+    # No memory fault: the usual advice.
+    calm = one(system.slow_speed(make_run(specs=slow, events=[]), T))
+    assert "turn on XMP" in calm.next_checks[0]
+
+
 def test_mixed_modules():
     assert system.mixed_modules(make_run(specs=specs([module(), module()])), T) == []
     assert one(system.mixed_modules(make_run(specs=specs([module(), module(part="KIT-B")])), T))

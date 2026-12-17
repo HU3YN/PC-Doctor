@@ -167,6 +167,29 @@ def single_channel(run: RunData, t: Thresholds) -> list[Finding] | None:
     ]
 
 
+def _xmp_off_advised(run: RunData, t: Thresholds) -> bool:
+    """Another rule in this run found memory errors or crashes and says to
+    turn XMP/EXPO off: then telling the reader to turn it on contradicts it."""
+    from . import events, memtest, stress  # late: they register their own rules
+
+    for check in (
+        events.whea_fatal,
+        events.whea_corrected,
+        events.bluescreen,
+        events.memory_diagnostic_failed,
+        memtest.memory_test_errors,
+        stress.stress_errors,
+    ):
+        for finding in check(run, t) or []:
+            if finding.severity is Severity.INFO:
+                continue
+            for step in finding.next_checks:
+                low = step.lower()
+                if "xmp" in low and ("off" in low or "no xmp" in low):
+                    return True
+    return False
+
+
 @rule(
     "memory.slow_speed",
     "memory",
@@ -193,8 +216,8 @@ def slow_speed(run: RunData, t: Thresholds) -> list[Finding] | None:
         summary = (
             f"The memory is rated for {rated:.0f} MHz but is running at {configured:.0f} MHz. "
             "That almost always means the XMP (Intel) or EXPO/DOCP (AMD) profile is switched "
-            "off in the BIOS, which is the default after a new build or a BIOS reset. The PC "
-            "is stable like this but leaves free performance unused, mostly in CPU-limited "
+            "off in the BIOS, which is the default after a new build or a BIOS reset. That is "
+            "the safe setting, but it leaves free performance unused, mostly in CPU-limited "
             "games."
         )
     else:
@@ -205,6 +228,22 @@ def slow_speed(run: RunData, t: Thresholds) -> list[Finding] | None:
             "sticker on the stick), the profile is switched off in the BIOS. If the sticker "
             "also says this speed, nothing is wrong."
         )
+    next_checks = [
+        "Enter the BIOS and turn on XMP / EXPO / DOCP (profile 1).",
+        "Check the result in Task Manager > Performance > Memory > Speed.",
+        "If the PC becomes unstable afterwards, update the BIOS, or the kit is not "
+        "stable at its rated speed on this board.",
+    ]
+    if _xmp_off_advised(run, t):
+        summary += (
+            " This run also found memory errors or crashes, so leave the profile off until "
+            "those are fixed."
+        )
+        next_checks = [
+            "Leave XMP / EXPO off for now: fix the memory errors or crashes this run found "
+            "first (see those findings).",
+            "Once the PC is stable, turn the profile on and test again.",
+        ]
     return [
         Finding(
             code="memory.slow_speed",
@@ -212,12 +251,7 @@ def slow_speed(run: RunData, t: Thresholds) -> list[Finding] | None:
             severity=Severity.INFO,
             title=title,
             summary=summary,
-            next_checks=[
-                "Enter the BIOS and turn on XMP / EXPO / DOCP (profile 1).",
-                "Check the result in Task Manager > Performance > Memory > Speed.",
-                "If the PC becomes unstable afterwards, update the BIOS, or the kit is not "
-                "stable at its rated speed on this board.",
-            ],
+            next_checks=next_checks,
             evidence={
                 "configured_speed_mhz": configured,
                 "rated_speed_mhz": rated or None,
