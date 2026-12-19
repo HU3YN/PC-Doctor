@@ -4213,17 +4213,29 @@ function Add-PCDoctorLoadKernel {
     $references = New-Object System.Collections.Generic.List[string]
     if ($Name -ne 'scalar' -and $PSVersionTable.PSEdition -ne 'Core') {
         # Windows PowerShell 5.1 compiles with csc.exe, which needs the
-        # assembly's file: Vector4 is in the framework's 4.0.0.0, Vector<T>
-        # only in 4.1.x (from the System.Numerics.Vectors package, in the
-        # GAC when another program put it there).
-        $versions = $(if ($Name -eq 'vector') { @('4.1.4.0', '4.1.3.0') } else { @('4.0.0.0') })
-        foreach ($assemblyVersion in $versions) {
+        # assembly's file. On .NET Framework 4.6+ Vector4 is in
+        # System.Numerics 4.0.0.0 (System.Numerics.Vectors 4.0.0.0 is only a
+        # facade, not in the GAC: CI on 2026-12-19 fell back to scalar code
+        # when only that was tried). Vector<T> is only in
+        # System.Numerics.Vectors 4.1.x (from its package, in the GAC when
+        # another program put it there).
+        $names = $(if ($Name -eq 'vector') {
+                @('System.Numerics.Vectors, Version=4.1.4.0', 'System.Numerics.Vectors, Version=4.1.3.0')
+            } else {
+                @('System.Numerics, Version=4.0.0.0', 'System.Numerics.Vectors, Version=4.0.0.0')
+            })
+        foreach ($assemblyName in $names) {
             try {
-                $assembly = [System.Reflection.Assembly]::Load("System.Numerics.Vectors, Version=$assemblyVersion, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a")
-                if ($assembly.Location) { $references.Add($assembly.Location); break }
+                $assembly = [System.Reflection.Assembly]::Load("$assemblyName, Culture=neutral, PublicKeyToken=b77a5c561934e089")
             } catch {
-                Write-Verbose "System.Numerics.Vectors $assemblyVersion is not on this PC: $($_.Exception.Message)"
+                try {
+                    $assembly = [System.Reflection.Assembly]::Load("$assemblyName, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a")
+                } catch {
+                    Write-Verbose "$assemblyName is not on this PC: $($_.Exception.Message)"
+                    continue
+                }
             }
+            if ($assembly.Location) { $references.Add($assembly.Location); break }
         }
         if ($references.Count -eq 0) { return $false }
     }
