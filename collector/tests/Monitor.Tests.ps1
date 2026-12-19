@@ -379,9 +379,9 @@ Describe 'The load test kernels' {
 
     It 'gets the same answer every time, and a different one from other numbers' {
         $first = New-Object int[] 2048
-        $firstIntegers = New-Object uint[] 2048
+        $firstIntegers = New-Object uint32[] 2048
         $again = New-Object int[] 2048
-        $againIntegers = New-Object uint[] 2048
+        $againIntegers = New-Object uint32[] 2048
         [PCDoctorLoadTest]::RunOnce($script:Kernel, $first, $firstIntegers)
         [PCDoctorLoadTest]::RunOnce($script:Kernel, $again, $againIntegers)
         ($again -join ',') | Should -Be ($first -join ',')
