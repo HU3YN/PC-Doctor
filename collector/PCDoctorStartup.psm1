@@ -198,6 +198,25 @@ function Test-PCDoctorStartupMicrosoft {
     return ($Publisher.Trim() -match '^Microsoft(?: Corporation| Windows| Corp\.?)?(?:$|[ ,])')
 }
 
+function Select-PCDoctorStartupPublisher {
+    # The publisher to show: the file's own company name, else its signer.
+    # Drivers' helper programs in the driver store (Realtek's
+    # RtkAudUService64.exe, AMD's AMDNoiseSuppression.exe) are signed by
+    # Microsoft's hardware compatibility signer, so the signer named them
+    # "Microsoft Corporation" on a real PC (2026-12-18). The company name is
+    # the file's own claim, so a file that claims Microsoft but has a valid
+    # signature from someone else gets the signer.
+    param([string]$Company, [string]$Signer)
+    $hasCompany = -not [string]::IsNullOrWhiteSpace($Company)
+    $hasSigner = -not [string]::IsNullOrWhiteSpace($Signer)
+    if (-not $hasCompany) {
+        if ($hasSigner) { return $Signer }
+        return $null
+    }
+    if ($hasSigner -and (Test-PCDoctorStartupMicrosoft -Publisher $Company) -and -not (Test-PCDoctorStartupMicrosoft -Publisher $Signer)) { return $Signer }
+    return $Company
+}
+
 function Get-PCDoctorStartupFileFacts {
     # What the program's file says about itself: found (true, false when the
     # file is not there, $null when it could not be looked at), publisher,
@@ -247,8 +266,7 @@ function Get-PCDoctorStartupFileFacts {
                 }
             } catch { }
         }
-        $publisher = $signer
-        if (-not $publisher) { $publisher = $company }
+        $publisher = Select-PCDoctorStartupPublisher -Company $company -Signer $signer
         $facts['publisher'] = ConvertTo-PCDoctorStartupText -Text $publisher -MaxLength 64
         $facts['microsoft'] = [bool](Test-PCDoctorStartupMicrosoft -Publisher $facts['publisher'])
     }

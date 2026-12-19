@@ -165,6 +165,41 @@ Describe 'Startup file checks' {
     }
 }
 
+Describe 'Select-PCDoctorStartupPublisher' {
+    It 'prefers the file''s company name, and uses the signer only without one' {
+        # Realtek's and AMD's driver-store helpers are signed by Microsoft's
+        # hardware compatibility signer and showed "Microsoft Corporation".
+        Select-PCDoctorStartupPublisher -Company 'Realtek Semiconductor' -Signer 'Microsoft Corporation' | Should -Be 'Realtek Semiconductor'
+        Select-PCDoctorStartupPublisher -Company 'Advanced Micro Devices, Inc.' -Signer 'Microsoft Corporation' | Should -Be 'Advanced Micro Devices, Inc.'
+        Select-PCDoctorStartupPublisher -Company '' -Signer 'Contoso Ltd' | Should -Be 'Contoso Ltd'
+        Select-PCDoctorStartupPublisher -Company '  ' -Signer $null | Should -BeNullOrEmpty
+        Select-PCDoctorStartupPublisher -Company 'Contoso Ltd' -Signer $null | Should -Be 'Contoso Ltd'
+        Select-PCDoctorStartupPublisher -Company 'Microsoft Corporation' -Signer 'Microsoft Corporation' | Should -Be 'Microsoft Corporation'
+    }
+
+    It 'does not take a claim to be Microsoft over a valid signature from someone else' {
+        Select-PCDoctorStartupPublisher -Company 'Microsoft Corporation' -Signer 'Contoso Ltd' | Should -Be 'Contoso Ltd'
+    }
+
+    It 'names a driver-store helper by its company and does not call it Microsoft''s' {
+        InModuleScope PCDoctorStartup { $script:StartupFileCache = @{}; $script:StartupSignatureChecks = 0 }
+        Mock -ModuleName PCDoctorStartup Get-Item {
+            [pscustomobject]@{ PSIsContainer = $false; VersionInfo = [pscustomobject]@{ CompanyName = 'Realtek Semiconductor' } }
+        }
+        Mock -ModuleName PCDoctorStartup Get-AuthenticodeSignature {
+            [pscustomobject]@{
+                Status            = 'Valid'
+                SignerCertificate = [pscustomobject]@{ Subject = 'CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' }
+            }
+        }
+        $facts = Get-PCDoctorStartupFileFacts -Path 'C:\Windows\System32\DriverStore\FileRepository\realtek_test.inf_amd64_0\RtkAudUService64.exe'
+        $facts.found | Should -BeTrue
+        $facts.publisher | Should -Be 'Realtek Semiconductor'
+        $facts.signature | Should -Be 'valid'
+        $facts.microsoft | Should -BeFalse
+    }
+}
+
 Describe 'Test-PCDoctorStartupTaskTrigger' {
     It 'counts sign-in and start-up triggers that are on' {
         Test-PCDoctorStartupTaskTrigger -Triggers @([pscustomobject]@{ CimClassName = 'MSFT_TaskLogonTrigger'; Enabled = $true }) | Should -BeTrue
