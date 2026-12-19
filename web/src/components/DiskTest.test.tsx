@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { DiskTestFacts } from "../api";
-import { DiskTest, driveText, msText } from "./DiskTest";
+import { bitLockerBusyText, DiskTest, driveText, msText } from "./DiskTest";
 
 const nvme: DiskTestFacts = {
   drive_letter: "C",
@@ -37,6 +37,18 @@ describe("DiskTest", () => {
     expect(screen.queryByText(/Sequential write/)).not.toBeInTheDocument();
     expect(screen.getByText(/Windows says Healthy/)).toHaveTextContent("3% worn");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says when BitLocker was encrypting or decrypting the drive during the test", () => {
+    const decrypting = { protection: "suspended", conversion: "decrypting", percent_encrypted: 36 };
+    render(<DiskTest test={{ ...nvme, bitlocker_start: decrypting, bitlocker_end: null }} />);
+    expect(screen.getByText(/BitLocker was decrypting C: \(36% still encrypted\)/)).toBeInTheDocument();
+    const encrypting = { conversion: "encrypting", percent_encrypted: 40 };
+    expect(bitLockerBusyText({ ...nvme, bitlocker_end: encrypting })).toBe("encrypting C: (40% done)");
+    const done = { conversion: "encrypted", percent_encrypted: 100 };
+    expect(bitLockerBusyText({ ...nvme, bitlocker_start: done })).toBeNull();
+    expect(bitLockerBusyText({ ...nvme, bitlocker_start: { conversion: "decrypting" } })).toBe("decrypting C:");
+    expect(bitLockerBusyText(nvme)).toBeNull();
   });
 
   it("says when blocks read back wrong or the drive refused a request", () => {

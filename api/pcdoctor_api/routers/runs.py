@@ -281,11 +281,42 @@ def _disk_text(value: Any) -> str | None:
     return _scalar(value) if isinstance(value, str) else None
 
 
+# The words the collector writes for a drive's BitLocker state
+# (ConvertTo-PCDoctorBitLockerDrive); anything else reaches the page as null.
+_BITLOCKER_PROTECTION = frozenset({"on", "off", "suspended", "locked"})
+_BITLOCKER_CONVERSION = frozenset(
+    {
+        "decrypted",
+        "encrypted",
+        "encrypting",
+        "decrypting",
+        "encryption_paused",
+        "decryption_paused",
+    }
+)
+
+
+def _disk_bitlocker(state: Any) -> dict[str, Any] | None:
+    """The tested drive's BitLocker state at the start or end of the disk
+    test (``bitlocker_start`` / ``bitlocker_end``), or null."""
+    if not isinstance(state, dict):
+        return None
+    protection, conversion = state.get("protection"), state.get("conversion")
+    percent = _disk_number(state.get("percent_encrypted"))
+    return {
+        "protection": protection if protection in _BITLOCKER_PROTECTION else None,
+        "conversion": conversion if conversion in _BITLOCKER_CONVERSION else None,
+        "percent_encrypted": percent if percent is not None and percent <= 100 else None,
+    }
+
+
 def _disk_test_facts(test: dict[str, Any]) -> dict[str, Any]:
     """The disk test's numbers for the run page (manifest ``disk_test``)."""
     body: dict[str, Any] = {k: _disk_text(test.get(k)) for k in _DISK_TEST_TEXT_KEYS}
     body.update(_disk_numbers(test, _DISK_TEST_NUMBER_KEYS))
     body["cleaned_up"] = _disk_flag(test.get("cleaned_up"))
+    for key in ("bitlocker_start", "bitlocker_end"):
+        body[key] = _disk_bitlocker(test.get(key))
     results = test.get("results")
     results = results if isinstance(results, dict) else {}
     body["results"] = {

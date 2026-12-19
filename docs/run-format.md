@@ -289,7 +289,13 @@ means the same as `null`.
   (the test folder was removed; the file itself is always deleted by Windows
   when it is closed) and `health` (`null`, or a copy of that disk's
   `health_status`, `temperature_c`, `wear_pct`, `read_errors_uncorrected`,
-  `write_errors_uncorrected` and `power_on_hours` from disks.json). The
+  `write_errors_uncorrected` and `power_on_hours` from disks.json),
+  `bitlocker_start` and `bitlocker_end` (the tested drive's BitLocker state
+  read just before and just after the timed tests: `null` when it could not
+  be read or the drive is not listed, or `protection`, `conversion` and
+  `percent_encrypted` as in `specs.json` `safety.bitlocker`; never a key or a
+  volume ID. A drive BitLocker is `encrypting` or `decrypting` is busy
+  rewriting itself, so its speeds are not judged). The
   `storage.slow_disk` and `storage.disk_test_errors` rules read it; a field
   of the wrong shape counts as missing. The run page shows it as a table
   (`capture_facts.disk_test` of `GET /api/runs/{id}`, field by field).

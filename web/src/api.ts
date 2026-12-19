@@ -267,6 +267,13 @@ export interface DiskTestResult {
   completed?: boolean | null;
 }
 
+/** The tested drive's BitLocker state at the start or end of the disk test. */
+export interface DiskTestBitLocker {
+  protection?: string | null;
+  conversion?: string | null;
+  percent_encrypted?: number | null;
+}
+
 /** The PC Doctor disk test (manifest disk_test, collector 1.0.9). */
 export interface DiskTestFacts {
   drive_letter?: string | null;
@@ -280,6 +287,8 @@ export interface DiskTestFacts {
   verify_errors?: number | null;
   stop_reason?: string | null;
   cleaned_up?: boolean | null;
+  bitlocker_start?: DiskTestBitLocker | null;
+  bitlocker_end?: DiskTestBitLocker | null;
   results?: Record<string, DiskTestResult>;
   io_error?: { test?: string | null; code?: number | null; message?: string | null } | null;
   health?: {

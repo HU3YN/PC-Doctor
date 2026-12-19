@@ -180,6 +180,47 @@ Describe 'The record' {
         $verdict | Should -Match 'could not be removed'
     }
 
+    It 'records the drive''s BitLocker state before and after, and warns while it converts' {
+        # Get-PCDoctorBitLocker's answer: only the tested drive is kept, and
+        # only its protection, conversion and progress.
+        $bitLocker = [ordered]@{
+            source = 'wmi'
+            drives = @(
+                [ordered]@{ drive = 'D:'; system = $false; encrypted = $false; protection = 'off'; conversion = 'decrypted'; percent_encrypted = 0 },
+                [ordered]@{ drive = 'C:'; system = $true; encrypted = $true; protection = 'suspended'; conversion = 'decrypting'; percent_encrypted = 36 }
+            )
+        }
+        $state = Select-PCDoctorDiskTestBitLocker -BitLocker $bitLocker -Letter 'C'
+        @($state.Keys) | Should -Be @('protection', 'conversion', 'percent_encrypted')
+        $state.conversion | Should -Be 'decrypting'
+        $state.percent_encrypted | Should -Be 36
+        (Select-PCDoctorDiskTestBitLocker -BitLocker $bitLocker -Letter 'E') | Should -BeNullOrEmpty
+        (Select-PCDoctorDiskTestBitLocker -BitLocker $null -Letter 'C') | Should -BeNullOrEmpty
+
+        Format-PCDoctorDiskTestBitLocker -State $state -Letter 'C' |
+            Should -Be 'BitLocker is decrypting C: (36% still encrypted). The drive is busy, so the speeds will be lower than normal. Test again when BitLocker has finished.'
+        $encrypting = [ordered]@{ protection = 'on'; conversion = 'encrypting'; percent_encrypted = 40 }
+        Format-PCDoctorDiskTestBitLocker -State $encrypting -Letter 'C' | Should -Match '^BitLocker is encrypting C: \(40% done\)\.'
+        $done = [ordered]@{ protection = 'on'; conversion = 'encrypted'; percent_encrypted = 100 }
+        (Format-PCDoctorDiskTestBitLocker -State $done -Letter 'C') | Should -BeNullOrEmpty
+        (Format-PCDoctorDiskTestBitLocker -State $null -Letter 'C') | Should -BeNullOrEmpty
+
+        $tester = [pscustomobject]@{
+            Results = @(); ErrorText = $null; ErrorCode = 0; ErrorTest = $null; StopReason = $null; VerifyErrors = [int64]0
+            FirstVerifyErrorOffset = [int64]-1; PrepareSeconds = 1; PrepareMegabytesPerSecond = 100; PrepareCompleted = $true
+            FolderCreated = $true; FolderRemoved = $true
+        }
+        $record = ConvertTo-PCDoctorDiskTestRecord -Letter 'C' -FileBytes 64MB -SecondsPerTest 2 -Planned @('seq_read') -Tester $tester `
+            -Selected $null -FreeBytesBefore 0 -BitLockerStart $done -BitLockerEnd $state
+        $record.bitlocker_start.conversion | Should -Be 'encrypted'
+        $record.bitlocker_end.conversion | Should -Be 'decrypting'
+        $json = ConvertTo-Json -InputObject $record -Depth 8
+        $json | Should -Match '"percent_encrypted":\s+36'
+        $plain = ConvertTo-PCDoctorDiskTestRecord -Letter 'C' -FileBytes 64MB -SecondsPerTest 2 -Planned @('seq_read') -Tester $tester -Selected $null -FreeBytesBefore 0
+        $plain.Contains('bitlocker_start') | Should -BeTrue
+        $plain.bitlocker_start | Should -BeNullOrEmpty
+    }
+
     It 'shows progress in one line' {
         Format-PCDoctorDiskTestProgress -Percent 42.7 -Phase 'testing' -Label 'Random read 4 KiB, QD1' -MegabytesPerSecond 61.4 |
             Should -Be '   42%  Random read 4 KiB, QD1  61 MB/s'

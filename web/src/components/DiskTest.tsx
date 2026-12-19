@@ -33,6 +33,21 @@ export function driveText(test: DiskTestFacts): string {
   return [`${letter}${test.disk_name ? ` ${test.disk_name}` : ""}`, kind || null, size].filter(Boolean).join(", ");
 }
 
+/** "decrypting C: (36% still encrypted)" when BitLocker was encrypting or
+ *  decrypting the drive at the start or end of the test, else null. */
+export function bitLockerBusyText(test: DiskTestFacts): string | null {
+  const letter = test.drive_letter ? `${test.drive_letter}:` : "the drive";
+  for (const state of [test.bitlocker_start, test.bitlocker_end]) {
+    const conversion = state?.conversion;
+    if (conversion !== "encrypting" && conversion !== "decrypting") continue;
+    const percent = state?.percent_encrypted;
+    if (percent == null || !Number.isFinite(percent)) return `${conversion} ${letter}`;
+    const left = conversion === "decrypting" ? "still encrypted" : "done";
+    return `${conversion} ${letter} (${Math.round(percent)}% ${left})`;
+  }
+  return null;
+}
+
 /** The PC Doctor disk test's numbers, one row per test. Renders nothing for a
  *  run without a disk test. */
 export function DiskTest({ test }: { test?: DiskTestFacts | null }) {
@@ -40,6 +55,7 @@ export function DiskTest({ test }: { test?: DiskTestFacts | null }) {
   const results = test.results ?? {};
   const rows = DISK_TESTS.filter(([name]) => results[name]);
   const health = test.health;
+  const busy = bitLockerBusyText(test);
   const healthParts = health
     ? [
         health.health_status ? `Windows says ${health.health_status}` : null,
@@ -55,6 +71,12 @@ export function DiskTest({ test }: { test?: DiskTestFacts | null }) {
       <h2 id="disk-test">Disk test</h2>
       <p className="muted">{driveText(test)}</p>
       {healthParts.length > 0 && <p>Health: {healthParts.join(", ")}</p>}
+      {busy && (
+        <p>
+          <b>BitLocker was {busy} during the test.</b> The drive was busy, so these speeds are lower than normal.
+          Test again when BitLocker has finished.
+        </p>
+      )}
       {test.verify_errors ? (
         <p role="alert">
           <b>{wholeText(test.verify_errors)} block(s) read back with the wrong data.</b>

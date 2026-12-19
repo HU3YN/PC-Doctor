@@ -128,6 +128,26 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
   has a Disk test button (asks for the drive and 1 GB or 4 GB). Not yet run
   on a real PC.
 
+- The disk test reads the tested drive's BitLocker state before and after
+  the timed tests (`bitlocker_start` and `bitlocker_end` in `disk_test`;
+  never a key or a volume ID). While BitLocker is encrypting or decrypting
+  the drive, the console warns that the speeds will be low, and the
+  diagnosis calls the result not a fair measure instead of a slow drive.
+  Found on a real laptop whose healthy NVMe drive measured 253 MB/s while
+  BitLocker decrypted it in the background.
+
+## Diagnosis changes from a real thin laptop
+
+- RAM soldered to the board (LPDDR, or a slot named "on board") is no
+  longer called slow because it runs below the chips' rating, and no laptop
+  is told to turn on XMP. Laptop memory runs at the speed the laptop maker
+  set.
+- Firmware speed limits (Kernel-Processor-Power 37) on a laptop are a note
+  about routine power management on battery, unless the same run measured
+  a slow busy CPU or thermal throttling. Desktops are unchanged.
+- The BitLocker note says "decrypting C: (36% still encrypted)" while
+  BitLocker is decrypting, instead of only "suspended".
+
 ## New: a network test
 
 - `NetworkTest.cmd` (no administrator rights needed) runs

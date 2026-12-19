@@ -766,6 +766,42 @@ function Select-PCDoctorDiskTestDisk {
     return [ordered]@{ volume = $volume; disk = $disk }
 }
 
+function Select-PCDoctorDiskTestBitLocker {
+    # The tested drive's encryption state from Get-PCDoctorBitLocker's
+    # answer: protection, conversion and percent_encrypted only, never a key
+    # or a volume ID. $null when it was not read or the drive is not listed.
+    param($BitLocker, [string]$Letter)
+    if ($null -eq $BitLocker -or -not $Letter) { return $null }
+    $want = $Letter.Substring(0, 1).ToUpperInvariant() + ':'
+    foreach ($entry in @($BitLocker.drives)) {
+        if ($null -eq $entry) { continue }
+        if ([string]$entry.drive -eq $want) {
+            return [ordered]@{
+                protection        = $entry.protection
+                conversion        = $entry.conversion
+                percent_encrypted = $entry.percent_encrypted
+            }
+        }
+    }
+    return $null
+}
+
+function Format-PCDoctorDiskTestBitLocker {
+    # A console warning when BitLocker is encrypting or decrypting the drive:
+    # it reads and rewrites the whole drive in the background, so the speeds
+    # are not a fair measure. $null in any other state.
+    param($State, [string]$Letter)
+    if ($null -eq $State) { return $null }
+    $conversion = [string]$State.conversion
+    if ($conversion -ne 'encrypting' -and $conversion -ne 'decrypting') { return $null }
+    $progress = ''
+    if ($null -ne $State.percent_encrypted) {
+        if ($conversion -eq 'decrypting') { $progress = ' (' + [string]$State.percent_encrypted + '% still encrypted)' }
+        else { $progress = ' (' + [string]$State.percent_encrypted + '% done)' }
+    }
+    return ('BitLocker is {0} {1}:{2}. The drive is busy, so the speeds will be lower than normal. Test again when BitLocker has finished.' -f $conversion, $Letter, $progress)
+}
+
 function ConvertTo-PCDoctorDiskTestNumber {
     # A finite number rounded to $Digits places, or $null.
     param($Value, [int]$Digits = 2)
@@ -800,7 +836,9 @@ function ConvertTo-PCDoctorDiskTestResult {
 function ConvertTo-PCDoctorDiskTestRecord {
     # The manifest's "disk_test" field (docs/run-format.md). -Tester is the
     # finished tester (or an object with the same properties, for the
-    # tests); -Selected is Select-PCDoctorDiskTestDisk's answer.
+    # tests); -Selected is Select-PCDoctorDiskTestDisk's answer;
+    # -BitLockerStart and -BitLockerEnd are Select-PCDoctorDiskTestBitLocker's
+    # answers before and after the test.
     param(
         [string]$Letter,
         [int64]$FileBytes,
@@ -808,7 +846,9 @@ function ConvertTo-PCDoctorDiskTestRecord {
         [string[]]$Planned,
         $Tester,
         $Selected,
-        [int64]$FreeBytesBefore
+        [int64]$FreeBytesBefore,
+        $BitLockerStart = $null,
+        $BitLockerEnd = $null
     )
     $results = [ordered]@{}
     foreach ($name in $Planned) { $results[$name] = $null }
@@ -864,6 +904,8 @@ function ConvertTo-PCDoctorDiskTestRecord {
         stop_reason               = $reason
         cleaned_up                = ([bool]$Tester.FolderRemoved -or -not [bool]$Tester.FolderCreated)
         health                    = $health
+        bitlocker_start           = $BitLockerStart
+        bitlocker_end             = $BitLockerEnd
     }
 }
 

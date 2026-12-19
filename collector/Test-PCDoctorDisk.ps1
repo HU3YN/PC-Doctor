@@ -264,6 +264,22 @@ if ($refusal) {
 
 $labels = @{}
 foreach ($test in (Get-PCDoctorDiskTestList)) { $labels[[string]$test.name] = [string]$test.label }
+# BitLocker encrypting or decrypting the drive rewrites all of it in the
+# background, which makes a working drive look slow (a real laptop,
+# 2026-12-18). Read before and after the test, so the diagnosis can say so.
+$bitLockerStart = $null
+$bitLockerEnd = $null
+$busy = $null
+if ($tester) {
+    $bitLockerStart = Select-PCDoctorDiskTestBitLocker -BitLocker (Get-PCDoctorBitLocker) -Letter $letter
+    $busy = Format-PCDoctorDiskTestBitLocker -State $bitLockerStart -Letter $letter
+    if ($busy) {
+        $warnings.Add($busy)
+        $log.Add($busy)
+        Write-Host ''
+        Write-Host "  ! $busy" -ForegroundColor Yellow
+    }
+}
 if ($tester) {
     Write-Host ''
     Write-Host '  Close other programs for a fair result. Press Q or Esc to stop early; the result so far is kept.' -ForegroundColor Cyan
@@ -296,6 +312,13 @@ if ($tester) {
         Remove-Item -LiteralPath $progressFile -Force -ErrorAction SilentlyContinue
     }
     Write-Host ''
+    $bitLockerEnd = Select-PCDoctorDiskTestBitLocker -BitLocker (Get-PCDoctorBitLocker) -Letter $letter
+    $busyEnd = Format-PCDoctorDiskTestBitLocker -State $bitLockerEnd -Letter $letter
+    if ($busyEnd -and -not $busy) {
+        $warnings.Add($busyEnd)
+        $log.Add($busyEnd)
+        Write-Host "  ! $busyEnd" -ForegroundColor Yellow
+    }
     if ($tester.ErrorText) {
         $warnings.Add('The disk test stopped on an error: ' + $tester.ErrorText)
         $log.Add('Disk test error (' + [string]$tester.ErrorTest + '): ' + $tester.ErrorText)
@@ -306,7 +329,8 @@ if ($tester) {
 $record = $null
 if ($tester) {
     $record = ConvertTo-PCDoctorDiskTestRecord -Letter $letter -FileBytes $fileBytes -SecondsPerTest ([double]$Seconds) `
-        -Planned $planned -Tester $tester -Selected $selected -FreeBytesBefore $freeBefore
+        -Planned $planned -Tester $tester -Selected $selected -FreeBytesBefore $freeBefore `
+        -BitLockerStart $bitLockerStart -BitLockerEnd $bitLockerEnd
     Write-Host ''
     if ($record.prepare_mb_per_s) { Write-Step ("Writing the {0} test file took {1} s ({2} MB/s)." -f (Format-PCDoctorDiskTestSize $fileBytes), $record.prepare_seconds, $record.prepare_mb_per_s) }
     foreach ($line in (Format-PCDoctorDiskTestTable -Record $record)) { Write-Host "  $line"; $log.Add($line) }

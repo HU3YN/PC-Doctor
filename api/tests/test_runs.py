@@ -546,6 +546,53 @@ def test_disk_test_numbers_that_are_not_numbers_reach_the_page_as_null(client):
     assert test["health"]["power_on_hours"] is None
 
 
+def test_disk_test_bitlocker_state_is_passed_through_with_type_checks(client):
+    """BitLocker decrypting the drive during the test (a real laptop,
+    2026-12-18): the page gets the state, and only known words and a
+    percentage from 0 to 100."""
+    import json
+
+    sample = synth.build("healthy")
+    files = {name: text.encode() for name, text in sample.files.items()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["mode"] = "disk_test"
+    manifest["disk_test"] = {
+        "drive_letter": "C",
+        "media_type": "SSD",
+        "bus_type": "NVMe",
+        "results": {"seq_read": {"seconds": 10, "ios": 2416, "mb_per_s": 253.3}},
+        "bitlocker_start": {
+            "protection": "suspended",
+            "conversion": "decrypting",
+            "percent_encrypted": 36,
+            "recovery_key": "123456-...",
+        },
+        "bitlocker_end": {"protection": "<b>", "conversion": 3, "percent_encrypted": 250},
+    }
+    files["manifest.json"] = json.dumps(manifest).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    body = client.get(f"/api/runs/{run_id}").json()
+    test = body["capture_facts"]["disk_test"]
+    assert test["bitlocker_start"] == {
+        "protection": "suspended",
+        "conversion": "decrypting",
+        "percent_encrypted": 36,
+    }
+    assert test["bitlocker_end"] == {
+        "protection": None,
+        "conversion": None,
+        "percent_encrypted": None,
+    }
+    slow = next(f for f in body["findings"] if f["code"] == "storage.slow_disk")
+    assert slow["severity"] == "info" and "BitLocker" in slow["title"]
+    # Older runs have neither field.
+    del manifest["disk_test"]["bitlocker_start"], manifest["disk_test"]["bitlocker_end"]
+    files["manifest.json"] = json.dumps(manifest).encode()
+    run_id = post(client, zip_of(files)).json()["run"]["id"]
+    test = client.get(f"/api/runs/{run_id}").json()["capture_facts"]["disk_test"]
+    assert test["bitlocker_start"] is None and test["bitlocker_end"] is None
+
+
 def test_a_network_test_run_is_diagnosed_and_its_numbers_shown(client):
     import json
 
