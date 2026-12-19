@@ -183,6 +183,24 @@ New in 1.0.9 (2026-12-15): more from the event log, only when asked for.
   (`cpu.stress_errors`, rules 2026.12.17). A power test (P) is the same
   while the browser runs its graphics load test, with the CPU and GPU power
   peaks recorded.
+- The CPU load test is much heavier (load test version 2, 2026-12-19). The
+  first version ran one chain of square roots and divisions, each step
+  waiting for the last: on a Ryzen 7 9800X3D the CPU drew 84 W and stayed
+  at 54 C, so a weak cooler or an unstable undervolt would pass. Now each
+  thread turns 1024 pairs of numbers with multiply and add and mixes 2048
+  integers, all in 16 KB so it stays in the core's cache, with vector
+  instructions where the PC has them: `Vector<T>` (8 numbers per instruction
+  with AVX2) in PowerShell 7, or on Windows PowerShell 5.1 when another
+  program installed System.Numerics.Vectors 4.1; otherwise Vector4 (SSE, 4
+  numbers); plain code as the last choice. A vector kernel is used only
+  when it gets exactly the plain code's answer. Each result is still
+  checked bit for bit. `stress_test` gains `load_version` (2), `load` and
+  `load_lanes`; the Monitor page shows the score as v2, and the diagnosis
+  names the version next to the score. Scores are not comparable with the
+  first version. PowerShell 7 also built the load test without the JIT
+  optimizer (debug mode); it is now built optimized. Not yet measured on a
+  real PC: only a run on the 9800X3D will show how much more power and heat
+  it gives.
 - The temperature reader also writes each sensor's part name and type (for
   the monitor's sensor list); captures ignore them.
 - Not proven on real hardware yet: the monitor, the load test and the

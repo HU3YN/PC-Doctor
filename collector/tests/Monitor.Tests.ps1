@@ -184,6 +184,19 @@ Describe 'The load test result' {
         $result.stopped_early | Should -BeFalse
     }
 
+    It 'records the load test version and the kernel that ran' {
+        $result = ConvertTo-PCDoctorStressResult -Kind 'cpu' -RequestedSeconds 60 -Seconds 60 -Units @(5) -Errors @(0) -FirstErrorSeconds -1 -StoppedEarly $false -Load 'vector4' -Lanes 4
+        $result.load_version | Should -Be 2
+        $result.load | Should -Be 'vector4'
+        $result.load_lanes | Should -Be 4
+        # An older status without the kernel: the version is still there.
+        $older = ConvertTo-PCDoctorStressResult -Kind 'cpu' -RequestedSeconds 60 -Seconds 60 -Units @(5) -Errors @(0) -FirstErrorSeconds -1 -StoppedEarly $false
+        $older.load_version | Should -Be 2
+        $older.load | Should -BeNullOrEmpty
+        $older.load_lanes | Should -BeNullOrEmpty
+        (ConvertTo-PCDoctorStressResult -Kind 'cpu' -Seconds 1 -Units @(1) -Errors @(0) -Load 'turbo' -Lanes 4).load | Should -BeNullOrEmpty
+    }
+
     It 'has no first error time when there was no error' {
         $result = ConvertTo-PCDoctorStressResult -Kind 'cpu' -RequestedSeconds 60 -Seconds 60 -Units @(5) -Errors @(0) -FirstErrorSeconds -1 -StoppedEarly $true
         $result.first_error_seconds | Should -BeNullOrEmpty
@@ -195,7 +208,8 @@ Describe 'The load test result' {
         $parsed = (ConvertTo-PCDoctorLiveBenchmarkLine -Result $result -StartSeconds 12 -EndSeconds 312.4) | ConvertFrom-Json
         $parsed.type | Should -Be 'benchmark'
         $parsed.name | Should -Be 'cpu'
-        $parsed.version | Should -Be 1
+        # Load test version 2 (2026-12-19): the page shows it next to the score.
+        $parsed.version | Should -Be 2
         $parsed.score | Should -Be 10
         $parsed.errors | Should -Be 2
         $parsed.t_end | Should -Be 312.4
@@ -323,6 +337,99 @@ Describe 'The temperature driver lock' {
     }
 }
 
+Describe 'The load test kernels' {
+    # Load test version 2 (2026-12-19): version 1 ran one chain of square
+    # roots and divisions, each waiting for the last, and a Ryzen 7 9800X3D
+    # drew 84 W at 54 C under it. These check what CI can: every kernel
+    # compiles to optimized code and gets exactly the scalar answer. Only a
+    # real PC shows the power and temperature.
+    BeforeAll {
+        $script:Kernel = InModuleScope PCDoctorCollector { Select-PCDoctorLoadKernel }
+        $script:Built = InModuleScope PCDoctorCollector {
+            $built = @{}
+            foreach ($name in @('vector', 'vector4', 'scalar')) { $built[$name] = Add-PCDoctorLoadKernel -Name $name }
+            $built
+        }
+    }
+
+    It 'builds the scalar kernel and a vector kernel' {
+        $script:Built.scalar | Should -BeTrue
+        # PowerShell 7 has Vector<T>; Windows PowerShell 5.1 has at least
+        # Vector4 (.NET Framework 4.6 and later).
+        ($script:Built.vector -or $script:Built.vector4) | Should -BeTrue
+        if ($PSVersionTable.PSEdition -eq 'Core') { $script:Built.vector | Should -BeTrue }
+    }
+
+    It 'runs a vector kernel, not scalar code, on a CPU with SSE or AVX' {
+        $script:Kernel.Name | Should -BeIn @('PCDoctorLoadKernelVector', 'PCDoctorLoadKernelVector4')
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            $script:Kernel.Name | Should -Be 'PCDoctorLoadKernelVector'
+            # GitHub's runners have AVX2: 8 floats per instruction.
+            [PCDoctorLoadKernelVector]::Lanes | Should -BeGreaterOrEqual 4
+        }
+    }
+
+    It 'has every kernel get exactly the scalar answer' {
+        foreach ($name in @('vector', 'vector4')) {
+            if (-not $script:Built[$name]) { continue }
+            $type = ('PCDoctorLoadKernel' + $(if ($name -eq 'vector') { 'Vector' } else { 'Vector4' })) -as [type]
+            [PCDoctorLoadTest]::Agree($type, [PCDoctorLoadKernelScalar]) | Should -BeTrue -Because "the $name kernel must compute the same numbers"
+        }
+    }
+
+    It 'gets the same answer every time, and a different one from other numbers' {
+        $first = New-Object int[] 2048
+        $firstIntegers = New-Object uint[] 2048
+        $again = New-Object int[] 2048
+        $againIntegers = New-Object uint[] 2048
+        [PCDoctorLoadTest]::RunOnce($script:Kernel, $first, $firstIntegers)
+        [PCDoctorLoadTest]::RunOnce($script:Kernel, $again, $againIntegers)
+        ($again -join ',') | Should -Be ($first -join ',')
+        ($againIntegers -join ',') | Should -Be ($firstIntegers -join ',')
+        # Not all zero or all one value: the numbers really were worked on.
+        [System.Collections.Generic.HashSet[int]]::new([int[]]$first).Count | Should -BeGreaterThan 1000
+        [System.Collections.Generic.HashSet[uint32]]::new([uint32[]]$firstIntegers).Count | Should -BeGreaterThan 1000
+    }
+
+    It 'compiles the load test with the JIT optimizer on' {
+        # PowerShell 7 builds Add-Type code in debug mode unless told
+        # otherwise: the JIT does not optimize it and the load is far lighter.
+        foreach ($type in @([PCDoctorLoadTest], $script:Kernel)) {
+            $debuggable = @($type.Assembly.GetCustomAttributes([System.Diagnostics.DebuggableAttribute], $false))
+            if ($debuggable.Count -gt 0) { $debuggable[0].IsJITOptimizerDisabled | Should -BeFalse -Because "$($type.Name) must be optimized" }
+        }
+    }
+
+    It 'counts a wrong answer as an error' {
+        # A kernel that gets a different answer on every other unit after
+        # the reference: the test must count those, not just run.
+        Add-Type -TypeDefinition @'
+using System;
+using System.Threading;
+public static class PCDoctorFaultyLoadKernel {
+    static int calls;
+    public static string Name { get { return "faulty"; } }
+    public static int Lanes { get { return 1; } }
+    public static object NewState() { return new object(); }
+    public static void Unit(object state, int[] floats, uint[] integers) {
+        int call = Interlocked.Increment(ref calls);
+        for (int i = 0; i < floats.Length; i++) { floats[i] = i; integers[i] = (uint)i; }
+        if (call > 2 && call % 2 == 0) { integers[7] = 99; }
+    }
+}
+'@
+        [PCDoctorLoadTest]::Start(1, [PCDoctorFaultyLoadKernel]) | Should -Be 1
+        Start-Sleep -Milliseconds 300
+        $status = Stop-PCDoctorLoadTest
+        $status.Load | Should -Be 'faulty'
+        $units = [long]$status.Units[0]
+        $errors = [long]$status.Errors[0]
+        $errors | Should -BeGreaterThan 0
+        $errors | Should -BeLessThan $units
+        $status.FirstErrorSeconds | Should -BeGreaterOrEqual 0
+    }
+}
+
 Describe 'The CPU load test itself' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
     It 'loads the threads, counts work units and finds no errors on a healthy PC' {
         $threads = Start-PCDoctorLoadTest -Threads 2
@@ -337,6 +444,9 @@ Describe 'The CPU load test itself' -Skip:($PSVersionTable.PSEdition -eq 'Core' 
         ($status.Errors | Measure-Object -Sum).Sum | Should -Be 0
         $status.FirstErrorSeconds | Should -Be -1
         $status.Seconds | Should -BeGreaterThan 1
+        $status.Load | Should -BeIn @('vector', 'vector4', 'scalar')
+        $status.Lanes | Should -BeGreaterOrEqual 1
+        $status.LoadVersion | Should -Be 2
     }
 
     It 'uses every logical processor, in every processor group' {
@@ -512,6 +622,9 @@ Describe 'Watch-PCDoctor.ps1' {
         $manifest.stress_test.threads | Should -Be ([Environment]::ProcessorCount)
         $manifest.stress_test.units_per_second | Should -BeGreaterThan 0
         $manifest.stress_test.seconds | Should -BeGreaterOrEqual 29
+        $manifest.stress_test.load_version | Should -Be 2
+        $manifest.stress_test.load | Should -BeIn @('vector', 'vector4')
+        $manifest.stress_test.load_lanes | Should -BeGreaterOrEqual 4
         $rows = @(Get-Content -LiteralPath (Join-Path $folder 'sensors.csv'))
         $rows[0] | Should -Be (Get-PCDoctorSensorHeader)
         $rows.Count | Should -BeGreaterThan 20

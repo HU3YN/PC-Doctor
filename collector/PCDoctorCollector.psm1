@@ -91,8 +91,12 @@ function Add-PCDoctorType {
     # run as administrator (security review, 2026-12-09; the threat model's
     # "never from the user's Temp"). So, elevated on 5.1, TMP and TEMP point
     # at a new admin-only folder for the compile and are put back after.
-    # PowerShell 7 compiles in memory.
-    param([Parameter(Mandatory)][string]$Source)
+    # PowerShell 7 compiles in memory. $ReferencedAssemblies: files or
+    # names of assemblies the source needs beyond the defaults. -Optimize:
+    # PowerShell 7 builds without it in debug mode, where the JIT does not
+    # optimize and the load test ran at a fifth of its speed (2026-12-19);
+    # Windows PowerShell 5.1 already builds optimized code.
+    param([Parameter(Mandatory)][string]$Source, [string[]]$ReferencedAssemblies = @(), [switch]$Optimize)
     $folder = $null
     $oldTmp = $env:TMP
     $oldTemp = $env:TEMP
@@ -102,7 +106,10 @@ function Add-PCDoctorType {
         $env:TEMP = $folder
     }
     try {
-        Add-Type -TypeDefinition $Source -ErrorAction Stop
+        $arguments = @{ TypeDefinition = $Source; ErrorAction = 'Stop' }
+        if ($ReferencedAssemblies.Count -gt 0) { $arguments.ReferencedAssemblies = $ReferencedAssemblies }
+        if ($Optimize -and $PSVersionTable.PSEdition -eq 'Core') { $arguments.CompilerOptions = @('-optimize+', '-debug-') }
+        Add-Type @arguments
     } finally {
         if ($folder) {
             $env:TMP = $oldTmp
@@ -3594,7 +3601,10 @@ function Get-PCDoctorSamplePeak {
 function ConvertTo-PCDoctorStressResult {
     # manifest.json's stress_test (docs/run-format.md) from the load test's
     # counters: work units and errors per thread, how long it ran, when the
-    # first error came (-1 or $null: none), and the power peaks.
+    # first error came (-1 or $null: none), the power peaks, and the kernel
+    # that ran ($Load: vector, vector4 or scalar; $Lanes: numbers per
+    # instruction). load_version is the load test's version: scores of
+    # different versions are not comparable.
     param(
         [ValidateSet('cpu', 'power')][string]$Kind = 'cpu',
         [int]$RequestedSeconds,
@@ -3604,7 +3614,9 @@ function ConvertTo-PCDoctorStressResult {
         $FirstErrorSeconds,
         [bool]$StoppedEarly,
         $PeakCpuPowerW,
-        $PeakGpuPowerW
+        $PeakGpuPowerW,
+        [string]$Load,
+        [int]$Lanes
     )
     if ($null -eq $Units) { $Units = [long[]]@() }
     if ($null -eq $Errors) { $Errors = [long[]]@() }
@@ -3631,7 +3643,10 @@ function ConvertTo-PCDoctorStressResult {
         errors                      = $totalErrors
         errors_per_thread           = [long[]]$Errors
         first_error_seconds         = $first
-        check                       = 'Each work unit runs a fixed sequence of floating-point and integer steps and compares its result bit for bit with the answer worked out once when the test started.'
+        check                       = 'Each work unit turns 2048 numbers through a fixed sequence of floating-point (vector where the CPU allows) and integer steps and compares the result bit for bit with the answer worked out once when the test started.'
+        load_version                = $script:LoadTestVersion
+        load                        = $(if ($Load -in @('vector', 'vector4', 'scalar')) { $Load } else { $null })
+        load_lanes                  = $(if ($Lanes -gt 0) { $Lanes } else { $null })
         peak_cpu_power_w            = ConvertTo-PCDoctorLiveNumber $PeakCpuPowerW 1
         peak_gpu_power_w            = ConvertTo-PCDoctorLiveNumber $PeakGpuPowerW 1
     }
@@ -3640,16 +3655,19 @@ function ConvertTo-PCDoctorStressResult {
 function ConvertTo-PCDoctorLiveBenchmarkLine {
     # The finished load test as one live "benchmark" line, which the
     # Monitor page lists under "Load test results in this session":
-    # {"type":"benchmark","name":"cpu","version":1,"seconds":..,"score":..,
+    # {"type":"benchmark","name":"cpu","version":2,"seconds":..,"score":..,
     # "errors":..,"t_start":..,"t_end":..,"completed":true}. The score is
-    # work units per second; t_start and t_end are on the live readings'
-    # clock. $Result is ConvertTo-PCDoctorStressResult's output.
+    # work units per second; version is the load test's version (2 from
+    # 2026-12-19; the page shows it next to the score, and scores of
+    # different versions are not comparable); t_start and t_end are on the
+    # live readings' clock. $Result is ConvertTo-PCDoctorStressResult's
+    # output.
     param($Result, [double]$StartSeconds, [double]$EndSeconds)
     if (-not $Result) { return $null }
     $line = [ordered]@{
         type      = 'benchmark'
         name      = 'cpu'
-        version   = 1
+        version   = $script:LoadTestVersion
         seconds   = ConvertTo-PCDoctorLiveNumber $Result.seconds 1
         score     = ConvertTo-PCDoctorLiveNumber $Result.units_per_second 1
         errors    = [long]$Result.errors
@@ -3683,11 +3701,31 @@ function Format-PCDoctorMonitorLine {
 }
 
 # The CPU load test: one thread per logical processor, each running work
-# units that compute a fixed floating-point and integer sequence and compare
-# the result bit for bit with the answer worked out once at the start. A
-# stable CPU gets the same answer every time; a wrong one is counted as an
-# error (an unstable overclock or undervolt, memory, power or heat). Below
-# normal priority, so the monitor keeps reading and sending sensors.
+# units that turn 2048 numbers through a fixed sequence of floating-point
+# and integer steps and compare the result bit for bit with the answer
+# worked out once at the start. A stable CPU gets the same answer every
+# time; a wrong one is counted as an error (an unstable overclock or
+# undervolt, memory, power or heat). Below normal priority, so the monitor
+# keeps reading and sending sensors.
+#
+# Load test version 2 (2026-12-19). Version 1 ran one long chain of square
+# roots and divisions, each step waiting for the one before: the CPU spent
+# most of its time waiting, and a Ryzen 7 9800X3D drew 84 W and stayed at
+# 54 C, so a weak cooler or an unstable undervolt went unseen. Version 2
+# keeps every floating-point unit busy: 1024 independent pairs of numbers,
+# each turned four times per pass with multiply and add (rotations, which
+# keep the numbers in range and never let an error fade out), plus a
+# multiply and xor mix of 2048 integers, all within 16 KB per thread so it
+# stays in the core's own cache. The kernel is the widest one that runs on
+# this PC: Vector<T> (AVX2 on most PCs, 8 numbers per instruction), then
+# Vector4 (SSE, 4 numbers), then plain scalar code. Every kernel computes
+# exactly the same numbers in the same order, so it is used only when its
+# answer equals the scalar kernel's bit for bit. Scores of version 2 are
+# not comparable with version 1.
+$script:LoadTestVersion = 2
+# The kernel Select-PCDoctorLoadKernel chose, once per session.
+$script:LoadKernel = $null
+
 $script:LoadTestSource = @'
 using System;
 using System.Diagnostics;
@@ -3696,7 +3734,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 public static class PCDoctorLoadTest {
-    const int Steps = 40000;
+    // Numbers in one work unit's answer (floating-point and integer each).
+    public const int Size = 2048;
     static Thread[] threads = new Thread[0];
     // Logical processors per processor group, or null (one group, or not
     // known). Over 64 threads Windows splits them into groups, and a
@@ -3777,60 +3816,105 @@ public static class PCDoctorLoadTest {
     static long[] errors = new long[0];
     static volatile bool stopping = true;
     static long firstErrorTicks;
-    static long expectedBits;
-    static ulong expectedInteger;
+    static int[] expectedFloats = new int[0];
+    static uint[] expectedIntegers = new uint[0];
+    static Func<object> newState;
+    static Action<object, int[], uint[]> unit;
+    static string kernelName = "";
+    static int kernelLanes;
     static readonly Stopwatch watch = new Stopwatch();
 
-    // Never inlined: the reference (in Start) and every worker run the same
-    // machine code, so the only way their answers differ is the CPU itself.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Unit(out long floatBits, out ulong integer) {
-        double a = 1.0, b = 0.5, c = 0.25;
-        ulong h = 14695981039346656037UL;
-        for (int i = 1; i <= Steps; i++) {
-            a = a * 1.0000001 + 1.0 / i;
-            b = Math.Sqrt(b * b + a) - 0.5 * b;
-            c = c * 0.999999 + a * 1e-7 - b * 1e-8;
-            h ^= (ulong)i * 0x9E3779B97F4A7C15UL;
-            h = ((h << 13) | (h >> 51)) * 1099511628211UL;
+    // The kernel the test runs ("vector", "vector4" or "scalar") and how
+    // many numbers one of its instructions works on.
+    public static string Kernel { get { return kernelName; } }
+    public static int Lanes { get { return kernelLanes; } }
+
+    // A kernel is a class with public static NewState() (its own buffers,
+    // one set per thread) and Unit(state, floats, integers), which runs one
+    // work unit from the start and writes its answer: Size floating-point
+    // results as their bits, and Size integers.
+    static Func<object> NewStateOf(Type kernel) {
+        return (Func<object>)Delegate.CreateDelegate(typeof(Func<object>), kernel.GetMethod("NewState"));
+    }
+
+    static Action<object, int[], uint[]> UnitOf(Type kernel) {
+        return (Action<object, int[], uint[]>)Delegate.CreateDelegate(typeof(Action<object, int[], uint[]>), kernel.GetMethod("Unit"));
+    }
+
+    static bool Same(int[] floats, uint[] integers, int[] otherFloats, uint[] otherIntegers) {
+        for (int i = 0; i < Size; i++) {
+            if (floats[i] != otherFloats[i] || integers[i] != otherIntegers[i]) { return false; }
         }
-        floatBits = BitConverter.DoubleToInt64Bits(a + b + c);
-        integer = h;
+        return true;
+    }
+
+    // One work unit of a kernel from fresh buffers.
+    public static void RunOnce(Type kernel, int[] floats, uint[] integers) {
+        UnitOf(kernel)(NewStateOf(kernel)(), floats, integers);
+    }
+
+    // True when two kernels give the same answer, bit for bit.
+    public static bool Agree(Type first, Type second) {
+        try {
+            int[] floats = new int[Size], otherFloats = new int[Size];
+            uint[] integers = new uint[Size], otherIntegers = new uint[Size];
+            RunOnce(first, floats, integers);
+            RunOnce(second, otherFloats, otherIntegers);
+            return Same(floats, integers, otherFloats, otherIntegers);
+        } catch (Exception) { return false; }
+    }
+
+    static void CountError(int index) {
+        Interlocked.Increment(ref errors[index]);
+        Interlocked.CompareExchange(ref firstErrorTicks, watch.Elapsed.Ticks + 1, 0);
     }
 
     static void Work(object state) {
         int index = (int)state;
         JoinGroup(index);
+        Action<object, int[], uint[]> run = unit;
+        object buffers;
+        try { buffers = newState(); } catch (Exception) { CountError(index); return; }
+        int[] floats = new int[Size];
+        uint[] integers = new uint[Size];
         while (!stopping) {
-            long bits;
-            ulong integer;
-            Unit(out bits, out integer);
-            if (bits != expectedBits || integer != expectedInteger) {
-                Interlocked.Increment(ref errors[index]);
-                Interlocked.CompareExchange(ref firstErrorTicks, watch.Elapsed.Ticks + 1, 0);
-            }
+            bool right;
+            // A wrong index or a broken number can also show as an
+            // exception: an error, not the end of the monitor.
+            try {
+                run(buffers, floats, integers);
+                right = Same(floats, integers, expectedFloats, expectedIntegers);
+            } catch (Exception) { right = false; }
+            if (!right) { CountError(index); }
             Interlocked.Increment(ref units[index]);
         }
     }
 
     public static bool Running { get { return !stopping; } }
 
-    public static int Start(int count) {
+    public static int Start(int count, Type kernel) {
         if (!stopping) { return threads.Length; }
         if (count < 1) { count = 1; }
         if (count > 1024) { count = 1024; }
-        long bits; ulong integer; long again; ulong againInteger;
-        Unit(out bits, out integer);
-        Unit(out again, out againInteger);
-        expectedBits = bits;
-        expectedInteger = integer;
+        Func<object> make = NewStateOf(kernel);
+        Action<object, int[], uint[]> run = UnitOf(kernel);
+        int[] floats = new int[Size], againFloats = new int[Size];
+        uint[] integers = new uint[Size], againIntegers = new uint[Size];
+        run(make(), floats, integers);
+        run(make(), againFloats, againIntegers);
+        expectedFloats = floats;
+        expectedIntegers = integers;
+        newState = make;
+        unit = run;
+        kernelName = (string)kernel.GetProperty("Name").GetValue(null, null);
+        kernelLanes = (int)kernel.GetProperty("Lanes").GetValue(null, null);
         units = new long[count];
         errors = new long[count];
         groupSizes = GroupSizes();
         firstErrorTicks = 0;
         watch.Reset();
         watch.Start();
-        if (again != bits || againInteger != integer) {
+        if (!Same(floats, integers, againFloats, againIntegers)) {
             // The reference itself came out two ways: already an error.
             errors[0] = 1;
             firstErrorTicks = 1;
@@ -3876,18 +3960,316 @@ public static class PCDoctorLoadTest {
 }
 '@
 
+# What every kernel computes, in the same order. Element i of the floating-
+# point half is paired with element i + 1024; each pass turns every pair by
+# four fixed angles (x' = x*cos - y*sin, y' = x*sin + y*cos), which keeps
+# the numbers between -1 and 1, then mixes the pair's bits into the integer
+# pair i, i + 1024: lo' = (lo xor hi xor bits(x)) * K1 + K2 and
+# hi' = ((hi xor bits(y)) + lo') * K3 xor K4. Rounding can hide a wrong
+# last bit of a floating-point number a few steps later, so its bits go
+# into the integers every pass; the integer steps can be undone, so a wrong
+# bit there stays wrong to the end of the unit.
+$script:LoadKernelCommon = @'
+    public const int Size = 2048;
+    const int Half = Size / 2;
+    const int Passes = 1024;
+    const float C1 = 0.99500417f, S1 = 0.09983342f;
+    const float C2 = 0.76484219f, S2 = 0.64421769f;
+    const float C3 = 0.26749883f, S3 = 0.96355819f;
+    const float C4 = -0.97095817f, S4 = 0.23924933f;
+    const uint K1 = 0x9E3779B1u, K2 = 0x7F4A7C15u, K3 = 0x85EBCA6Bu, K4 = 0xC2B2AE35u;
+    static float StartFloat(int i) { return (float)((i * 7919) % 2003) / 2003f - 0.5f; }
+    static uint StartInteger(int i) { return unchecked((uint)i * 2654435761u + 12345u); }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static void Mix(uint[] u, int i, uint xBits, uint yBits) {
+        unchecked {
+            uint lo = ((u[i] ^ u[i + Half] ^ xBits) * K1) + K2;
+            u[i + Half] = (((u[i + Half] ^ yBits) + lo) * K3) ^ K4;
+            u[i] = lo;
+        }
+    }
+'@
+
+$script:LoadKernelTypes = [ordered]@{
+    vector  = 'PCDoctorLoadKernelVector'
+    vector4 = 'PCDoctorLoadKernelVector4'
+    scalar  = 'PCDoctorLoadKernelScalar'
+}
+
+$script:LoadKernelSources = @{
+    # Vector<T>: as wide as the CPU and the runtime allow (8 floats with
+    # AVX2). Built into PowerShell 7; on Windows PowerShell 5.1 only from
+    # System.Numerics.Vectors 4.1, which some PCs have from other programs.
+    vector  = @'
+using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+public static class PCDoctorLoadKernelVector {
+//COMMON
+    sealed class State { public float[] F = new float[Size]; public uint[] U = new uint[Size]; }
+    static readonly float[] startF = new float[Size];
+    static readonly uint[] startU = new uint[Size];
+    static PCDoctorLoadKernelVector() {
+        for (int i = 0; i < Size; i++) { startF[i] = StartFloat(i); startU[i] = StartInteger(i); }
+    }
+    public static string Name { get { return "vector"; } }
+    public static int Lanes { get { return Vector<float>.Count; } }
+    // Only with real vector instructions (without them Vector<T> is slower
+    // than scalar code) and a width that divides the numbers evenly.
+    public static bool Usable {
+        get { return Vector.IsHardwareAccelerated && Vector<uint>.Count == Vector<float>.Count && Half % Vector<float>.Count == 0; }
+    }
+    public static object NewState() { return new State(); }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Unit(object state, int[] floats, uint[] integers) {
+        State s = (State)state;
+        float[] f = s.F;
+        uint[] u = s.U;
+        Array.Copy(startF, f, Size);
+        Array.Copy(startU, u, Size);
+        int w = Vector<float>.Count;
+        Vector<float> c1 = new Vector<float>(C1), s1 = new Vector<float>(S1);
+        Vector<float> c2 = new Vector<float>(C2), s2 = new Vector<float>(S2);
+        Vector<float> c3 = new Vector<float>(C3), s3 = new Vector<float>(S3);
+        Vector<float> c4 = new Vector<float>(C4), s4 = new Vector<float>(S4);
+        Vector<uint> k1 = new Vector<uint>(K1), k2 = new Vector<uint>(K2);
+        Vector<uint> k3 = new Vector<uint>(K3), k4 = new Vector<uint>(K4);
+        for (int pass = 0; pass < Passes; pass++) {
+            for (int i = 0; i < Half; i += w) {
+                Vector<float> x = new Vector<float>(f, i);
+                Vector<float> y = new Vector<float>(f, i + Half);
+                Vector<float> t;
+                t = x * c1 - y * s1; y = x * s1 + y * c1; x = t;
+                t = x * c2 - y * s2; y = x * s2 + y * c2; x = t;
+                t = x * c3 - y * s3; y = x * s3 + y * c3; x = t;
+                t = x * c4 - y * s4; y = x * s4 + y * c4; x = t;
+                x.CopyTo(f, i);
+                y.CopyTo(f, i + Half);
+                Vector<uint> lo = new Vector<uint>(u, i);
+                Vector<uint> hi = new Vector<uint>(u, i + Half);
+                lo = ((lo ^ hi ^ Vector.AsVectorUInt32(x)) * k1) + k2;
+                hi = (((hi ^ Vector.AsVectorUInt32(y)) + lo) * k3) ^ k4;
+                lo.CopyTo(u, i);
+                hi.CopyTo(u, i + Half);
+            }
+        }
+        Buffer.BlockCopy(f, 0, floats, 0, Size * 4);
+        Array.Copy(u, integers, Size);
+    }
+}
+'@
+    # Vector4: 4 floats per instruction (SSE). In .NET Framework 4.6 and
+    # later, so Windows PowerShell 5.1 has it. The integer steps are plain
+    # code here.
+    vector4 = @'
+using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+public static class PCDoctorLoadKernelVector4 {
+//COMMON
+    const int Quads = Half / 4;
+    // A Vector4's four floats as their bits.
+    [StructLayout(LayoutKind.Explicit)]
+    struct QuadBits {
+        [FieldOffset(0)] public Vector4 V;
+        [FieldOffset(0)] public uint A;
+        [FieldOffset(4)] public uint B;
+        [FieldOffset(8)] public uint C;
+        [FieldOffset(12)] public uint D;
+    }
+    sealed class State { public Vector4[] X = new Vector4[Quads]; public Vector4[] Y = new Vector4[Quads]; public uint[] U = new uint[Size]; }
+    static readonly Vector4[] startX = new Vector4[Quads];
+    static readonly Vector4[] startY = new Vector4[Quads];
+    static readonly uint[] startU = new uint[Size];
+    static PCDoctorLoadKernelVector4() {
+        for (int j = 0; j < Quads; j++) {
+            int i = 4 * j;
+            startX[j] = new Vector4(StartFloat(i), StartFloat(i + 1), StartFloat(i + 2), StartFloat(i + 3));
+            startY[j] = new Vector4(StartFloat(Half + i), StartFloat(Half + i + 1), StartFloat(Half + i + 2), StartFloat(Half + i + 3));
+        }
+        for (int i = 0; i < Size; i++) { startU[i] = StartInteger(i); }
+    }
+    public static string Name { get { return "vector4"; } }
+    public static int Lanes { get { return 4; } }
+    public static bool Usable { get { return true; } }
+    public static object NewState() { return new State(); }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Unit(object state, int[] floats, uint[] integers) {
+        State s = (State)state;
+        Vector4[] xs = s.X;
+        Vector4[] ys = s.Y;
+        uint[] u = s.U;
+        Array.Copy(startX, xs, Quads);
+        Array.Copy(startY, ys, Quads);
+        Array.Copy(startU, u, Size);
+        Vector4 c1 = new Vector4(C1), s1 = new Vector4(S1);
+        Vector4 c2 = new Vector4(C2), s2 = new Vector4(S2);
+        Vector4 c3 = new Vector4(C3), s3 = new Vector4(S3);
+        Vector4 c4 = new Vector4(C4), s4 = new Vector4(S4);
+        QuadBits bx = new QuadBits();
+        QuadBits by = new QuadBits();
+        for (int pass = 0; pass < Passes; pass++) {
+            for (int j = 0; j < Quads; j++) {
+                Vector4 x = xs[j];
+                Vector4 y = ys[j];
+                Vector4 t;
+                t = x * c1 - y * s1; y = x * s1 + y * c1; x = t;
+                t = x * c2 - y * s2; y = x * s2 + y * c2; x = t;
+                t = x * c3 - y * s3; y = x * s3 + y * c3; x = t;
+                t = x * c4 - y * s4; y = x * s4 + y * c4; x = t;
+                xs[j] = x;
+                ys[j] = y;
+                bx.V = x;
+                by.V = y;
+                int i = 4 * j;
+                Mix(u, i, bx.A, by.A);
+                Mix(u, i + 1, bx.B, by.B);
+                Mix(u, i + 2, bx.C, by.C);
+                Mix(u, i + 3, bx.D, by.D);
+            }
+        }
+        for (int j = 0; j < Quads; j++) {
+            int i = 4 * j;
+            bx.V = xs[j];
+            by.V = ys[j];
+            floats[i] = (int)bx.A; floats[i + 1] = (int)bx.B; floats[i + 2] = (int)bx.C; floats[i + 3] = (int)bx.D;
+            floats[Half + i] = (int)by.A; floats[Half + i + 1] = (int)by.B; floats[Half + i + 2] = (int)by.C; floats[Half + i + 3] = (int)by.D;
+        }
+        Array.Copy(u, integers, Size);
+    }
+}
+'@
+    # Plain code, one number per instruction: runs everywhere, and is the
+    # answer the vector kernels must match.
+    scalar  = @'
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+public static class PCDoctorLoadKernelScalar {
+//COMMON
+    // A float's bits.
+    [StructLayout(LayoutKind.Explicit)]
+    struct FloatBits {
+        [FieldOffset(0)] public float F;
+        [FieldOffset(0)] public uint U;
+    }
+    sealed class State { public float[] F = new float[Size]; public uint[] U = new uint[Size]; }
+    static readonly float[] startF = new float[Size];
+    static readonly uint[] startU = new uint[Size];
+    static PCDoctorLoadKernelScalar() {
+        for (int i = 0; i < Size; i++) { startF[i] = StartFloat(i); startU[i] = StartInteger(i); }
+    }
+    public static string Name { get { return "scalar"; } }
+    public static int Lanes { get { return 1; } }
+    public static bool Usable { get { return true; } }
+    public static object NewState() { return new State(); }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Unit(object state, int[] floats, uint[] integers) {
+        State s = (State)state;
+        float[] f = s.F;
+        uint[] u = s.U;
+        Array.Copy(startF, f, Size);
+        Array.Copy(startU, u, Size);
+        FloatBits bx = new FloatBits();
+        FloatBits by = new FloatBits();
+        for (int pass = 0; pass < Passes; pass++) {
+            for (int i = 0; i < Half; i++) {
+                float x = f[i];
+                float y = f[i + Half];
+                float t;
+                t = x * C1 - y * S1; y = x * S1 + y * C1; x = t;
+                t = x * C2 - y * S2; y = x * S2 + y * C2; x = t;
+                t = x * C3 - y * S3; y = x * S3 + y * C3; x = t;
+                t = x * C4 - y * S4; y = x * S4 + y * C4; x = t;
+                f[i] = x;
+                f[i + Half] = y;
+                bx.F = x;
+                by.F = y;
+                Mix(u, i, bx.U, by.U);
+            }
+        }
+        Buffer.BlockCopy(f, 0, floats, 0, Size * 4);
+        Array.Copy(u, integers, Size);
+    }
+}
+'@
+}
+
+function Add-PCDoctorLoadKernel {
+    # Compiles one kernel of the load test ('vector', 'vector4' or
+    # 'scalar'); $true when its type is there. $false when this PowerShell
+    # cannot build it (no Vector<T> on Windows PowerShell 5.1 without
+    # System.Numerics.Vectors 4.1).
+    param([ValidateSet('vector', 'vector4', 'scalar')][string]$Name)
+    $typeName = $script:LoadKernelTypes[$Name]
+    if ($typeName -as [type]) { return $true }
+    $references = New-Object System.Collections.Generic.List[string]
+    if ($Name -ne 'scalar' -and $PSVersionTable.PSEdition -ne 'Core') {
+        # Windows PowerShell 5.1 compiles with csc.exe, which needs the
+        # assembly's file: Vector4 is in the framework's 4.0.0.0, Vector<T>
+        # only in 4.1.x (from the System.Numerics.Vectors package, in the
+        # GAC when another program put it there).
+        $versions = $(if ($Name -eq 'vector') { @('4.1.4.0', '4.1.3.0') } else { @('4.0.0.0') })
+        foreach ($assemblyVersion in $versions) {
+            try {
+                $assembly = [System.Reflection.Assembly]::Load("System.Numerics.Vectors, Version=$assemblyVersion, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a")
+                if ($assembly.Location) { $references.Add($assembly.Location); break }
+            } catch {
+                Write-Verbose "System.Numerics.Vectors $assemblyVersion is not on this PC: $($_.Exception.Message)"
+            }
+        }
+        if ($references.Count -eq 0) { return $false }
+    }
+    $source = $script:LoadKernelSources[$Name].Replace('//COMMON', $script:LoadKernelCommon)
+    try {
+        Add-PCDoctorType -Source $source -ReferencedAssemblies $references.ToArray() -Optimize
+    } catch {
+        Write-Verbose "The $Name load kernel did not compile: $($_.Exception.Message)"
+        return $false
+    }
+    return [bool]($typeName -as [type])
+}
+
+function Select-PCDoctorLoadKernel {
+    # The kernel the load test runs: the widest that compiles here, uses
+    # real vector instructions and gets exactly the scalar kernel's answer
+    # (vector, then vector4, then scalar). Chosen once per session.
+    if ($script:LoadKernel) { return $script:LoadKernel }
+    if (-not ('PCDoctorLoadTest' -as [type])) { Add-PCDoctorType -Source $script:LoadTestSource -Optimize }
+    if (-not (Add-PCDoctorLoadKernel -Name 'scalar')) { throw 'The load test could not be compiled.' }
+    $scalar = $script:LoadKernelTypes.scalar -as [type]
+    $chosen = $scalar
+    foreach ($name in @('vector', 'vector4')) {
+        if (-not (Add-PCDoctorLoadKernel -Name $name)) { continue }
+        $candidate = $script:LoadKernelTypes[$name] -as [type]
+        if (-not $candidate::Usable) { continue }
+        if ([PCDoctorLoadTest]::Agree($candidate, $scalar)) { $chosen = $candidate; break }
+        Write-Verbose "The $name load kernel gave a different answer from the scalar one; not used."
+    }
+    $script:LoadKernel = $chosen
+    return $chosen
+}
+
 function Start-PCDoctorLoadTest {
     # Starts the load test on $Threads threads (default, 0: every logical
     # processor, in every processor group). Returns the number of threads.
     param([int]$Threads = 0)
-    if (-not ('PCDoctorLoadTest' -as [type])) { Add-PCDoctorType -Source $script:LoadTestSource }
+    $kernel = Select-PCDoctorLoadKernel
     if ($Threads -le 0) { $Threads = [PCDoctorLoadTest]::LogicalProcessorCount() }
-    return [PCDoctorLoadTest]::Start($Threads)
+    return [PCDoctorLoadTest]::Start($Threads, $kernel)
 }
 
 function Get-PCDoctorLoadTestStatus {
-    # Where the load test is now: seconds, units and errors per thread, and
-    # the first error's time (-1: none yet).
+    # Where the load test is now: seconds, units and errors per thread, the
+    # first error's time (-1: none yet), and the kernel it runs (Load:
+    # vector, vector4 or scalar; Lanes: numbers per instruction).
     if (-not ('PCDoctorLoadTest' -as [type])) { return $null }
     return [pscustomobject]@{
         Running           = [PCDoctorLoadTest]::Running
@@ -3895,6 +4277,9 @@ function Get-PCDoctorLoadTestStatus {
         Units             = [long[]][PCDoctorLoadTest]::Units()
         Errors            = [long[]][PCDoctorLoadTest]::Errors()
         FirstErrorSeconds = [PCDoctorLoadTest]::FirstErrorSeconds
+        Load              = [PCDoctorLoadTest]::Kernel
+        Lanes             = [PCDoctorLoadTest]::Lanes
+        LoadVersion       = $script:LoadTestVersion
     }
 }
 

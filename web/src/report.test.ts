@@ -143,6 +143,13 @@ describe("keyReadings and pcRows", () => {
     expect(keyReadings(run({}))).toEqual([]);
   });
 
+  it("gives the CPU load test score with its load test version", () => {
+    const score = (evidence: Record<string, unknown>) =>
+      keyReadings(run({ findings: [finding("cpu.stress_errors", "info", { evidence })] })).find((r) => r.label === "CPU load test score")?.value;
+    expect(score({ units_per_second: 18234.4, load_version: 2 })).toBe("18,234 work units per second (load test version 2)");
+    expect(score({ units_per_second: 66613.5 })).toBe("66,614 work units per second");
+  });
+
   it("leaves out parts that are not known", () => {
     expect(pcRows(run({ device: { cpu: "Ryzen 5 5600", gpu: "", os: null }, ram_gb: null }))).toEqual([["CPU", "Ryzen 5 5600"]]);
     expect(pcRows(run({})).map(([label]) => label)).toEqual(["CPU", "GPU", "RAM", "Board", "Windows"]);

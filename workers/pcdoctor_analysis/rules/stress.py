@@ -19,6 +19,9 @@ from ..model import Finding, Severity, Thresholds
 from . import rule
 
 MAX_THREADS = 1024  # a list longer than this is not from the collector
+# The kernels of load test version 2 (collector 1.0.9 from 2026-12-19):
+# vector (Vector<T>, AVX2 on most PCs), vector4 (SSE) or scalar code.
+LOADS = ("vector", "vector4", "scalar")
 
 
 def _number(value: Any) -> float | None:
@@ -69,6 +72,16 @@ def read_stress_test(run: RunData) -> dict[str, Any] | None:
         first = None
     score = _number(test.get("units_per_second"))
     kind = test.get("kind")
+    # Load test version 1 wrote no load_version; version 2 is a much heavier
+    # load, so scores of different versions are not comparable.
+    if "load_version" in test:
+        version = _count(test.get("load_version"))
+        if version is not None and not 0 < version < 1000:
+            version = None
+    else:
+        version = 1
+    load = test.get("load")
+    lanes = _count(test.get("load_lanes"))
     return {
         "kind": kind if kind in ("cpu", "power") else "cpu",
         "seconds": seconds,
@@ -82,6 +95,9 @@ def read_stress_test(run: RunData) -> dict[str, Any] | None:
         "stopped_early": test.get("stopped_early") is True,
         "peak_cpu_power_w": _number(test.get("peak_cpu_power_w")),
         "peak_gpu_power_w": _number(test.get("peak_gpu_power_w")),
+        "load_version": version,
+        "load": load if load in LOADS else None,
+        "load_lanes": lanes if lanes is not None and 0 < lanes <= 64 else None,
     }
 
 
@@ -109,7 +125,11 @@ def stress_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
     length = _duration(test["seconds"])
     evidence = {k: v for k, v in test.items() if v is not None}
     score = test["units_per_second"]
-    score_text = f" Score: {score:,.0f} work units per second." if score is not None else ""
+    version = test["load_version"]
+    version_text = f" (load test version {version})" if version is not None else ""
+    score_text = (
+        f" Score: {score:,.0f} work units per second{version_text}." if score is not None else ""
+    )
     if test["errors"] == 0:
         early = (
             " It was stopped early, so it proves less than a full run."
@@ -130,7 +150,8 @@ def stress_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
                 ),
                 next_checks=[
                     "Compare the score with the same PC after a repair (or a similar PC): a "
-                    "much lower score at the same settings points at heat or power limits.",
+                    "much lower score at the same settings points at heat or power limits. "
+                    "Only compare scores of the same load test version.",
                 ],
                 evidence=evidence,
             )

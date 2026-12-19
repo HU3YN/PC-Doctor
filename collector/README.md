@@ -386,8 +386,13 @@ score (work units per second, in all and per thread) and the error count in
 uploads it and opens the diagnosis: the heat and throttling checks judge the
 readings, and `cpu.stress_errors` the errors. The score and the error count
 also appear on the dashboard's Monitor page, under the session's load test
-results. The score is only comparable between runs of the same collector
-version.
+results. The load (version 2, from 2026-12-19) keeps every floating-point
+unit busy: each thread turns 1024 pairs of numbers and mixes 2048 integers
+in its own 16 KB, with the widest vector instructions this PowerShell can
+use (`vector`: `Vector<T>`, 8 numbers per instruction with AVX2; `vector4`:
+SSE, 4; `scalar`: plain code), and the monitor names the one it uses when
+the test starts. The score is only comparable between runs of the same load
+test version and kernel (`load_version` and `load` in `stress_test`).
 
 ```powershell
 .\Watch-PCDoctor.ps1                                         # readings in this window only

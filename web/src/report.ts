@@ -130,7 +130,11 @@ export function keyReadings(run: RunDetail): Reading[] {
   }
   const stress = run.findings.find((finding) => finding.code === "cpu.stress_errors");
   const score = num(stress?.evidence.units_per_second);
-  if (score !== null) out.push({ label: "CPU load test score", value: `${formatNumber(Math.round(score))} work units per second` });
+  // Load test version 2 (2026-12-19) is a much heavier load: scores of
+  // different versions are not comparable, so the version goes with it.
+  const version = num(stress?.evidence.load_version);
+  const versionText = version !== null ? ` (load test version ${version})` : "";
+  if (score !== null) out.push({ label: "CPU load test score", value: `${formatNumber(Math.round(score))} work units per second${versionText}` });
   return out;
 }
 

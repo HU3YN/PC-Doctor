@@ -360,11 +360,22 @@ means the same as `null`.
   or `null`), `check` (what each unit computes, in words), and
   `peak_cpu_power_w` / `peak_gpu_power_w` (the highest `cpu_power_w` and
   `gpu_power_w` in `sensors.csv` during the test, or `null` without a
-  reading). A work unit is a fixed floating-point and integer sequence whose
-  answer is worked out once when the test starts and compared bit for bit
-  after every unit. The score depends on the collector version and the
-  PowerShell it ran in, so compare scores only between runs of the same
-  version. The `cpu.stress_errors` rule reads it; every other rule ignores
+  reading), `load_version` (the load test's version: missing in runs of
+  version 1; 2 from 2026-12-19), `load` (the kernel that ran: `vector` for
+  `Vector<T>`, AVX2 on most PCs; `vector4` for SSE, 4 numbers per
+  instruction; `scalar` for plain code; from version 2) and `load_lanes`
+  (numbers per instruction: 8 with AVX2, 4, or 1). A work unit is a fixed
+  floating-point and integer sequence whose answer is worked out once when
+  the test starts and compared bit for bit after every unit. Version 1 was
+  one chain of square roots and divisions that kept the CPU waiting (a
+  Ryzen 7 9800X3D drew 84 W under it); version 2 turns 1024 pairs of
+  numbers and mixes 2048 integers, 1024 passes per unit, in 16 KB per
+  thread, so every floating-point unit stays busy. Every kernel computes
+  the same numbers, and a vector kernel is used only when its answer equals
+  the scalar kernel's. The score depends on the load test version, the
+  kernel and the PowerShell it ran in, so compare scores only between runs
+  with the same `load_version` and `load`. The `cpu.stress_errors` rule
+  reads it (and names the version next to the score); every other rule ignores
   it, and a field of the wrong shape counts as missing. In a stress run
   `capture.temperature_driver.removed` is `null`: the driver is still in use
   when the run is saved, and the monitor removes it when it stops.

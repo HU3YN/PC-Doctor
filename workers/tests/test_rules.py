@@ -1722,6 +1722,28 @@ def test_a_load_test_run_is_not_judged_as_a_game_capture():
         assert any(f.code == "cpu.stress_errors" for f in result.findings)
 
 
+def test_stress_errors_names_the_load_test_version():
+    # Load test version 2 (2026-12-19) is a much heavier load than version 1,
+    # whose runs carry no load_version: the scores are not comparable.
+    from pcdoctor_analysis.rules import stress
+
+    old = one(stress.stress_errors(_stress_run(), T))
+    assert old.evidence["load_version"] == 1
+    assert "(load test version 1)" in old.summary
+    assert "load" not in old.evidence and "load_lanes" not in old.evidence
+    new = one(stress.stress_errors(_stress_run(load_version=2, load="vector4", load_lanes=4), T))
+    assert new.evidence["load_version"] == 2
+    assert new.evidence["load"] == "vector4" and new.evidence["load_lanes"] == 4
+    assert "812 work units per second (load test version 2)." in new.summary
+    assert any("same load test version" in step for step in new.next_checks)
+    # Junk is left out, not passed on.
+    odd = one(stress.stress_errors(_stress_run(load_version="2", load="turbo", load_lanes=4096), T))
+    assert "load_version" not in odd.evidence
+    assert "load" not in odd.evidence and "load_lanes" not in odd.evidence
+    assert "load test version" not in odd.summary
+    assert "load_version" not in one(stress.stress_errors(_stress_run(load_version=0), T)).evidence
+
+
 def test_stress_errors_does_not_trust_a_per_thread_list_that_disagrees():
     from pcdoctor_analysis.rules import stress
 

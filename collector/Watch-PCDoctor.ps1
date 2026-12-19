@@ -255,6 +255,8 @@ function Start-Test {
         Write-Note ("CPU load test started: all {0} threads at full load for {1} min, every result checked for errors." -f $threads, $minutes) -Color Cyan
         Write-Note 'Watch the temperatures. Press S to stop early (the result is still saved).' -Color Cyan
     }
+    $kernel = Get-PCDoctorLoadTestStatus
+    if ($kernel -and $kernel.Load) { Write-Note ('Load: {0} math, {1} number(s) per instruction (load test version {2}).' -f $kernel.Load, $kernel.Lanes, $kernel.LoadVersion) }
 }
 
 function Save-StressRun {
@@ -286,7 +288,8 @@ function Save-StressRun {
     $result = ConvertTo-PCDoctorStressResult -Kind $Test.Kind -RequestedSeconds $LoadSeconds -Seconds $Status.Seconds `
         -Units $Status.Units -Errors $Status.Errors -FirstErrorSeconds $Status.FirstErrorSeconds -StoppedEarly $Test.StoppedEarly `
         -PeakCpuPowerW (Get-PCDoctorSamplePeak -Samples $samples -Column 'cpu_power_w') `
-        -PeakGpuPowerW (Get-PCDoctorSamplePeak -Samples $samples -Column 'gpu_power_w')
+        -PeakGpuPowerW (Get-PCDoctorSamplePeak -Samples $samples -Column 'gpu_power_w') `
+        -Load $Status.Load -Lanes $Status.Lanes
     # The Monitor page lists the result with the session's other load tests.
     if ($live) { Send-PCDoctorLiveBatch -Live $live -Lines @(ConvertTo-PCDoctorLiveBenchmarkLine -Result $result -StartSeconds $Test.StartElapsed -EndSeconds $EndElapsed) }
     $runWarnings = New-Object System.Collections.Generic.List[string]
