@@ -944,6 +944,37 @@ def _busy_cpu_perf(run: RunData, t: Thresholds) -> float | None:
     return median(busy) if len(busy) >= 10 else None
 
 
+def _on_laptop(run: RunData) -> bool:
+    """A laptop: the collector says so, or the PC has a battery."""
+    from .battery import battery_facts  # late: battery registers its own rules
+
+    system = run.specs.get("system") if isinstance(run.specs, dict) else None
+    if isinstance(system, dict) and str(system.get("type", "")).lower() == "laptop":
+        return True
+    return battery_facts(run) is not None
+
+
+def _battery_use(run: RunData) -> tuple[int, int] | None:
+    """(entries on battery, all entries) from the battery report's recent
+    usage, or None without usable numbers."""
+    report = run.specs.get("battery_report") if isinstance(run.specs, dict) else None
+    usage = report.get("recent_usage") if isinstance(report, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    on_battery, entries = usage.get("on_battery"), usage.get("entries")
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (on_battery, entries)):
+        return None
+    if not 0 <= on_battery <= entries or entries == 0:
+        return None
+    return on_battery, entries
+
+
+def _cpu_throttling_found(run: RunData, t: Thresholds) -> bool:
+    from . import thermal  # late: thermal registers its own rules
+
+    return any(f.severity is not Severity.INFO for f in thermal.cpu_throttling(run, t) or [])
+
+
 @rule(
     "cpu.firmware_speed_limit",
     "cpu",
@@ -962,7 +993,14 @@ def firmware_speed_limit(run: RunData, t: Thresholds) -> list[Finding] | None:
     perf = _busy_cpu_perf(run, t)
     slow_now = perf is not None and perf < t.firmware_limit_perf_pct
     long_limit = seconds is not None and seconds >= t.firmware_limit_warn_s
-    serious = long_limit or slow_now
+    laptop = _on_laptop(run)
+    # On a laptop, and above all a thin one on battery, the firmware holds
+    # the CPU back as routine power management (real HP Spectre x360,
+    # 2026-12-18: 11 events, "31038 minutes" in total, on battery 300 of 321
+    # recent entries, while the load test ran at 174% of base speed). There
+    # it warns only with a problem measured in the same run.
+    routine = laptop and long_limit and not slow_now and not _cpu_throttling_found(run, t)
+    serious = (long_limit or slow_now) and not routine
     if seconds is None:
         how_long = ""
     elif seconds >= 120:
@@ -978,7 +1016,22 @@ def firmware_speed_limit(run: RunData, t: Thresholds) -> list[Finding] | None:
             f"During this capture the busy CPU also ran at only about {perf:.0f}% of its "
             "rated speed (median), so the limit is costing performance now. "
         )
-    if serious:
+    if routine:
+        use = _battery_use(run)
+        on_battery = (
+            f" This laptop ran on battery for {use[0]} of the last {use[1]} entries in its "
+            "battery report."
+            if use and use[0] * 2 > use[1]
+            else ""
+        )
+        summary += (
+            "On a laptop this is usually routine power management: the firmware lowers the "
+            "processor's speed on battery, when the battery saver is on, or to keep a thin "
+            f"laptop cool and quiet.{on_battery} Nothing else in this run shows the "
+            "CPU held back under load, so on its own this is not a fault. It matters only if "
+            "the laptop is slow under load while plugged into its own charger."
+        )
+    elif serious:
         summary += (
             "The BIOS or embedded controller is holding the CPU back - on a laptop usually "
             "because of heat, a weak or third-party charger, or a worn battery; on a desktop "
@@ -998,16 +1051,29 @@ def firmware_speed_limit(run: RunData, t: Thresholds) -> list[Finding] | None:
             title=(
                 f"Firmware limited the CPU's speed ({len(events)} event(s))"
                 if serious
+                else f"Firmware lowered the CPU's speed to save power ({len(events)} event(s))"
+                if routine
                 else f"Short firmware speed limits on the CPU ({len(events)} event(s))"
             ),
             summary=summary,
-            next_checks=[
-                "Check CPU temperatures and clean the cooling.",
-                "On a laptop: use the original charger at its full wattage and check battery "
-                "health.",
-                "Update the BIOS and check its power and thermal limit settings.",
-            ],
+            next_checks=(
+                [
+                    "If the laptop feels slow, plug in its own charger, set Windows to Best "
+                    "performance (Settings > System > Power), and run the CPU load test: a CPU "
+                    "that holds its base speed under load is fine.",
+                    "If it is slow on the charger too: check CPU temperatures, clean the "
+                    "vents and update the BIOS.",
+                ]
+                if routine
+                else [
+                    "Check CPU temperatures and clean the cooling.",
+                    "On a laptop: use the original charger at its full wattage and check "
+                    "battery health.",
+                    "Update the BIOS and check its power and thermal limit settings.",
+                ]
+            ),
             evidence={
+                "laptop": laptop,
                 "count": len(events),
                 "first": first,
                 "last": last,

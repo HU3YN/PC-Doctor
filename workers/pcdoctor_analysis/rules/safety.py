@@ -36,10 +36,32 @@ def _letters(drives: list[str]) -> str:
     return "drives " + ", ".join(drives[:-1]) + f" and {drives[-1]}"
 
 
+def _and(parts: list[str]) -> str:
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + f" and {parts[-1]}"
+
+
 def _drive(value: Any) -> str | None:
     if isinstance(value, str) and re.fullmatch(r"[A-Za-z]:", value):
         return value.upper()
     return None
+
+
+_CONVERTING = ("encrypting", "decrypting")
+
+
+def conversion_text(conversion: Any, percent: Any, where: str) -> str | None:
+    """ "decrypting C: (36% still encrypted)" for a drive BitLocker is
+    encrypting or decrypting right now; None for any other state."""
+    if conversion not in _CONVERTING:
+        return None
+    text = f"{conversion} {where}"
+    if isinstance(percent, bool) or not isinstance(percent, int | float):
+        return text
+    if not math.isfinite(percent) or not 0 <= percent <= 100:
+        return text
+    if conversion == "decrypting":
+        return f"{text} ({percent:.0f}% still encrypted)"
+    return f"{text} ({percent:.0f}% done)"
 
 
 @rule(
@@ -58,6 +80,7 @@ def bitlocker_on(run: RunData, t: Thresholds) -> list[Finding] | None:
     read = 0
     protected: list[str] = []
     suspended: list[str] = []
+    converting: dict[str, str] = {}
     for entry in bitlocker["drives"][:26]:
         if not isinstance(entry, dict):
             continue
@@ -73,6 +96,9 @@ def bitlocker_on(run: RunData, t: Thresholds) -> list[Finding] | None:
         read += 1
         if encrypted and protection in _KEY_NEEDED:
             (suspended if protection == "suspended" else protected).append(letter)
+            busy = conversion_text(entry.get("conversion"), entry.get("percent_encrypted"), letter)
+            if busy:
+                converting[letter] = busy
     if read == 0:
         return None
     every = protected + suspended
@@ -86,7 +112,22 @@ def bitlocker_on(run: RunData, t: Thresholds) -> list[Finding] | None:
         "without it, Windows can ask for the key at the next start and the data may be locked "
         "out for good."
     )
-    if suspended and not protected:
+    decrypting = [d for d in every if converting.get(d, "").startswith("decrypting ")]
+    if converting:
+        summary += (
+            " Right now BitLocker is "
+            + _and(list(converting.values()))
+            + (
+                ". While it works the drive is busy and slower than normal, so a disk test run now "
+                "is not a fair measure."
+            )
+        )
+        if decrypting and len(decrypting) == len(every):
+            summary += (
+                " Once decryption finishes the drive is no longer encrypted and no key is "
+                "needed; until then it still is."
+            )
+    elif suspended and not protected:
         summary += (
             " Protection is suspended right now. It can come back on by itself, after a set "
             "number of restarts or once Windows finishes setting up device encryption, so the "
@@ -97,7 +138,11 @@ def bitlocker_on(run: RunData, t: Thresholds) -> list[Finding] | None:
             code="safety.bitlocker_on",
             category="os",
             severity=Severity.INFO,
-            title=f"BitLocker is on for {which}",
+            title=(
+                f"BitLocker is decrypting {_letters(decrypting)}"
+                if decrypting and len(decrypting) == len(every)
+                else f"BitLocker is on for {which}"
+            ),
             summary=summary,
             next_checks=[
                 "Before any work, ask the customer for the recovery key (48 digits). With a "
@@ -109,7 +154,11 @@ def bitlocker_on(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "If the key cannot be found, back up the customer's files first, while Windows "
                 "still starts.",
             ],
-            evidence={"drives": every, "suspended": suspended},
+            evidence={
+                "drives": every,
+                "suspended": suspended,
+                **({"converting": converting} if converting else {}),
+            },
         )
     ]
 

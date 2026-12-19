@@ -180,6 +180,23 @@ def _evidence(test: dict[str, Any], results: dict[str, dict[str, float]]) -> dic
     }
 
 
+def bitlocker_busy(test: dict[str, Any]) -> str | None:
+    """ "decrypting C: (36% still encrypted)" when BitLocker was encrypting or
+    decrypting the tested drive at the start or the end of the test
+    (collector 1.0.9, ``bitlocker_start`` / ``bitlocker_end``), else None."""
+    from .safety import conversion_text  # late: keeps the rules' registration order
+
+    letter = _text(test.get("drive_letter"), 1)
+    where = f"{letter.upper()}:" if letter and letter.isalpha() else "the drive"
+    for key in ("bitlocker_start", "bitlocker_end"):
+        state = test.get(key)
+        if isinstance(state, dict):
+            text = conversion_text(state.get("conversion"), state.get("percent_encrypted"), where)
+            if text:
+                return text
+    return None
+
+
 @rule(
     "storage.slow_disk",
     "storage",
@@ -272,6 +289,32 @@ def slow_disk(run: RunData, t: Thresholds) -> list[Finding] | None:
             )
         ]
     evidence["slow"] = slow
+    busy = bitlocker_busy(test)
+    if busy:
+        # Real HP Spectre, 2026-12-18: BitLocker started decrypting C: just
+        # before the test; a healthy NVMe drive measured 253 MB/s and 30-46 ms
+        # stalls. The drive was busy, not slow.
+        evidence["bitlocker"] = busy
+        return [
+            Finding(
+                code="storage.slow_disk",
+                category="storage",
+                severity=Severity.INFO,
+                title=f"Disk test of {drive} ran while BitLocker was busy",
+                summary=(
+                    f"PC Doctor's disk test measured {drive}: " + "; ".join(slow) + ". "
+                    f"But BitLocker was {busy} during the test, which reads and rewrites the "
+                    "whole drive in the background. The speeds are not a fair measure of the "
+                    "drive."
+                ),
+                next_checks=[
+                    "Let BitLocker finish (Control Panel > BitLocker Drive Encryption shows "
+                    "the progress; keep the PC on and plugged in), then run the disk test "
+                    "again.",
+                ],
+                evidence=evidence,
+            )
+        ]
     checks = [
         "Look at this run's other storage findings first: a drive with wear, reallocated "
         "sectors or uncorrectable errors that is also slow is failing. Back up first.",

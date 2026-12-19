@@ -69,6 +69,35 @@ def _is_laptop(run: RunData) -> bool:
     return isinstance(system, dict) and str(system.get("type", "")).lower() == "laptop"
 
 
+_ON_BOARD = ("on board", "onboard", "on-board", "soldered")
+
+
+def soldered_memory(run: RunData) -> bool:
+    """The RAM is soldered to the board (LPDDR, a slot named "on board"), or
+    the laptop lists no plug-in stick (DIMM or SODIMM) at all. Such memory
+    runs at the speed the laptop maker set: there is no XMP/EXPO profile to
+    turn on and no stick to move or add."""
+    modules = _modules(run)
+    if not modules:
+        return False
+    for m in modules:
+        if str(m.get("type") or "").upper().startswith("LPDDR"):
+            return True
+        where = f"{m.get('slot') or ''} {m.get('bank') or ''}".lower()
+        if any(word in where for word in _ON_BOARD):
+            return True
+    if _is_laptop(run):
+        forms = {str(m.get("form_factor") or "").upper() for m in modules}
+        return not forms & {"DIMM", "SODIMM"}
+    return False
+
+
+def no_xmp_advice(run: RunData) -> bool:
+    """True on a laptop or with soldered memory: laptop firmware almost never
+    offers XMP/EXPO, so "turn XMP on" is advice the owner cannot follow."""
+    return _is_laptop(run) or soldered_memory(run)
+
+
 _CHANNEL_RE = re.compile(r"(?<![A-Z0-9])CHANNEL[\s_-]*([A-Z]|\d+)(?![A-Z0-9])")
 _SOCKET_RE = re.compile(r"(?<![A-Z0-9])P(\d+)(?![A-Z0-9])")
 
@@ -211,6 +240,37 @@ def slow_speed(run: RunData, t: Thresholds) -> list[Finding] | None:
     )
     if not (below_rated or at_default):
         return []
+    if soldered_memory(run):
+        # Soldered (LPDDR) laptop memory runs at the speed the laptop maker
+        # set, often below the chips' rating (real HP Spectre, 2026-12-18:
+        # LPDDR4 rated 4267, run at 3733, the platform's maximum). There is
+        # no XMP and nothing to change.
+        return []
+    if _is_laptop(run):
+        return [
+            Finding(
+                code="memory.slow_speed",
+                category="memory",
+                severity=Severity.INFO,
+                title=f"RAM runs at {configured:.0f} MHz but is rated for {rated:.0f} MHz",
+                summary=(
+                    f"The memory is rated for {rated:.0f} MHz but is running at "
+                    f"{configured:.0f} MHz. In a laptop that is usually the fastest speed the "
+                    "processor or the laptop's firmware supports, not a fault: most laptops "
+                    "have no XMP setting, and a faster stick simply runs at the supported "
+                    "speed."
+                ),
+                next_checks=[
+                    "Check the laptop maker's specifications for the supported memory speed. "
+                    "If it matches, nothing is wrong.",
+                ],
+                evidence={
+                    "configured_speed_mhz": configured,
+                    "rated_speed_mhz": rated or None,
+                    "type": kind or None,
+                },
+            )
+        ]
     if below_rated:
         title = f"RAM runs at {configured:.0f} MHz but is rated for {rated:.0f} MHz"
         summary = (

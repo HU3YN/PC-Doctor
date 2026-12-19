@@ -501,10 +501,11 @@ def stutter(run: RunData, t: Thresholds) -> list[Finding] | None:
         ]
     if any(g.where == "unknown" for g in gaps):
         checks.append(_FREEZE_CHECKS[0])
-    from .system import _xmp_off_advised  # late: system registers its own rules
+    from .system import _xmp_off_advised, no_xmp_advice  # late: system registers its own rules
 
-    if _xmp_off_advised(run, t):
-        # Memory errors or crashes in this run say to turn XMP off.
+    if no_xmp_advice(run) or _xmp_off_advised(run, t):
+        # Memory errors or crashes in this run say to turn XMP off, or the
+        # laptop has no XMP to turn on.
         checks = [_NO_XMP_ON if c == _STUTTER_CHECKS[-1] else c for c in checks]
     if apart is not None and not _stutters(stats, t):
         # The hitches are the reason, not the 1% low (which can look fine):
@@ -834,7 +835,31 @@ def cpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
     if gpu >= t.cpu_limited_gpu_load_below_pct or cpu < t.cpu_limited_core_load_pct:
         return []
     what = "busiest CPU core" if has_core else "CPU"
-    from .system import _xmp_off_advised  # late: system registers its own rules
+    from .system import (  # late: system registers its own rules
+        _xmp_off_advised,
+        no_xmp_advice,
+        soldered_memory,
+    )
+
+    if soldered_memory(run):
+        ram_step = ""  # soldered RAM: nothing to add, move or speed up
+    elif no_xmp_advice(run):
+        ram_step = (
+            "Check RAM: a laptop with one plug-in stick and a free slot gains from a matching "
+            "second stick. Laptop memory speed is set by the laptop maker; there is no XMP to "
+            "turn on."
+        )
+    elif _xmp_off_advised(run, t):
+        ram_step = (
+            "Check RAM first: use two sticks, and turn XMP/EXPO on once the memory "
+            "errors or crashes this run found are fixed - slow or single-channel RAM "
+            "makes a CPU limit much worse."
+        )
+    else:
+        ram_step = (
+            "Check RAM first: turn on XMP/EXPO and use two sticks - slow or "
+            "single-channel RAM makes a CPU limit much worse."
+        )
 
     return [
         Finding(
@@ -849,18 +874,15 @@ def cpu_limited(run: RunData, t: Thresholds) -> list[Finding] | None:
                 "more stutter."
             ),
             next_checks=[
-                (
-                    "Check RAM first: use two sticks, and turn XMP/EXPO on once the memory "
-                    "errors or crashes this run found are fixed - slow or single-channel RAM "
-                    "makes a CPU limit much worse."
-                    if _xmp_off_advised(run, t)
-                    else "Check RAM first: turn on XMP/EXPO and use two sticks - slow or "
-                    "single-channel RAM makes a CPU limit much worse."
-                ),
-                "Close background programs and check for thermal throttling on the CPU.",
-                "Lower CPU-heavy settings (crowd density, view distance, physics) or raise "
-                "resolution - raising resolution costs nothing while the CPU is the limit.",
-                "If the CPU is old for the graphics card, a CPU upgrade is the real fix.",
+                step
+                for step in (
+                    ram_step,
+                    "Close background programs and check for thermal throttling on the CPU.",
+                    "Lower CPU-heavy settings (crowd density, view distance, physics) or raise "
+                    "resolution - raising resolution costs nothing while the CPU is the limit.",
+                    "If the CPU is old for the graphics card, a CPU upgrade is the real fix.",
+                )
+                if step
             ],
             evidence={
                 "gpu_load_median_pct": round(gpu, 1),
