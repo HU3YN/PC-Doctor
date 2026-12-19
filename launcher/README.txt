@@ -27,8 +27,9 @@ THE PC DOCTOR WINDOW
                                      it; the diagnosis then opens by itself.
     - Game capture                   5 minutes while you play: stutter,
                                      heat. Start the game first.
-    - Memory test                    tests the RAM: Quick (one pass),
-                                     Standard (three passes), or Windows'
+    - Memory test                    tests the RAM: Quick (whole passes
+                                     for 3 minutes), Standard (15 minutes,
+                                     at least three passes), or Windows'
                                      own test at the next restart, which
                                      also reaches the memory Windows uses.
                                      Windows asks to allow it; the result
@@ -62,7 +63,7 @@ THE PC DOCTOR WINDOW
                                      load test (5 minutes, with or without
                                      the CPU temperature driver) and a
                                      quick Memory test; the dialog shows
-                                     about how long they take (about 30
+                                     about how long they take (about 17
                                      minutes for all). Windows asks to
                                      allow it once, at the start: all the
                                      steps run in one administrator

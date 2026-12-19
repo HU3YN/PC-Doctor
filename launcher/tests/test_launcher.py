@@ -517,6 +517,14 @@ def test_the_workup_steps_have_the_kinds_and_limits_of_the_buttons():
     assert "limit = $(if ($quick) { 180 } else { 600 })" in body
     assert "$limit = $(if ($choice.size -gt 1024) { 90 } else { 45 })" in TRAY
     assert "$limit = $(if ($choice -eq 'Standard') { 600 } else { 180 })" in TRAY
+    # The estimates come from a real workup (Ryzen 9800X3D, 32 GB DDR5):
+    # check 10 s, disk 1 GB 65 s, network and CPU their time plus seconds,
+    # memory Quick 3 minutes. The dialog said about 32 minutes for what took
+    # 9.5 (2026-12-18).
+    assert "label = 'Check this PC'; minutes = 2;" in body
+    assert "minutes = $(if ($size -gt 1024) { 5 } else { 2 })" in body
+    assert body.count("minutes = [int]($seconds / 60) + 1;") == 2
+    assert "minutes = $(if ($quick) { 4 } else { 16 })" in body
     # The ids the state file may name are exactly the steps.
     ids = set(re.findall(r"id = '(\w+)'", body))
     state = _function("Read-WorkupState")
@@ -633,6 +641,11 @@ def test_the_workup_dialog_shows_the_time_and_needs_a_step():
         "Memory test, quick",
     ):
         assert text in dialog, text
+    assert "(about 2 minutes, needs 8 GB free)" in dialog
+    assert "whole passes for 3 minutes (about 4 minutes)" in dialog
+    # The README's total is the dialog's sum for every step: 2+2+3+6+4.
+    readme = " ".join((LAUNCHER / "README.txt").read_text(encoding="ascii").split())
+    assert "(about 17 minutes for all)" in readme
     assert "Windows asks to allow it once" in dialog
     assert "$box.AutoCheck = $true" in _function("New-WorkupBox")
     assert "ConvertFrom-WorkupPlan -Plan $plan" in TRAY[TRAY.index("if ($Check) {") :]

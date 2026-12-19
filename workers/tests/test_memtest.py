@@ -166,3 +166,23 @@ def test_memory_given_back_partway_is_not_called_fully_tested():
     (clean,) = memtest.memory_test_errors(memory_run(), T)
     assert "given back" not in clean.summary
     assert "gb_given_back" not in clean.evidence
+
+
+def test_a_clean_test_of_a_few_seconds_is_not_called_good_evidence():
+    # The owner's DDR5 desktop finished a whole old-style Quick pass over
+    # 14.1 GB in 9.5 s, and the finding called that good evidence.
+    run = memory_run(bytes_tested=int(14.1 * GIB), duration_seconds=9.5)
+    (found,) = memtest.memory_test_errors(run, T)
+    assert found.severity is Severity.INFO
+    assert "in 9.5 seconds" in found.summary
+    assert "not strong evidence" in found.summary
+    assert "good evidence" not in found.summary
+    assert "memory Windows" in found.summary
+    # A Quick test of today (whole passes for at least 3 minutes) is.
+    (found,) = memtest.memory_test_errors(memory_run(duration_seconds=181.2), T)
+    assert "in 3 minutes" in found.summary and "good evidence" in found.summary
+    assert "at least 15 minutes" in found.next_checks[1]
+    # No duration (an older or odd record): the old wording, no time named.
+    (found,) = memtest.memory_test_errors(memory_run(duration_seconds=None), T)
+    assert "good evidence" in found.summary
+    assert "minute" not in found.summary and "seconds" not in found.summary

@@ -78,8 +78,11 @@ function ConvertFrom-WorkupPlan([string]$Plan) {
     # The steps of a workup plan, in order: a comma-separated list made by
     # Get-WorkupPlan. The administrator window runs only what this returns,
     # so anything else throws: only these five scripts, with these arguments.
-    # minutes: the estimate shown before it starts; limit: when the window
-    # gives up waiting for its result (as the buttons do).
+    # minutes: the estimate shown before it starts, from a real workup on a
+    # Ryzen 9800X3D with 32 GB DDR5 (check 10 s, disk 1 GB 65 s, network and
+    # CPU their time plus seconds, memory Quick 3 minutes plus setup) with a
+    # margin for slower PCs; limit: when the window gives up waiting for its
+    # result (as the buttons do), generous for slow PCs.
     $steps = New-Object System.Collections.Generic.List[hashtable]
     $seen = @{}
     if (-not $Plan) { throw 'The workup plan is empty.' }
@@ -91,7 +94,7 @@ function ConvertFrom-WorkupPlan([string]$Plan) {
         } elseif ($token -cmatch '^disk:([A-Z]):(1024|4096)\z') {
             $size = [int]$Matches[2]
             $step = @{ id = 'disk'; kind = 'disk'; script = 'Test-PCDoctorDisk.ps1'; arguments = "-Drive $($Matches[1]) -SizeMB $size -NonInteractive"
-                label = "Disk test ($($Matches[1]):, $($size / 1024) GB)"; minutes = $(if ($size -gt 1024) { 15 } else { 6 }); limit = $(if ($size -gt 1024) { 90 } else { 45 }) }
+                label = "Disk test ($($Matches[1]):, $($size / 1024) GB)"; minutes = $(if ($size -gt 1024) { 5 } else { 2 }); limit = $(if ($size -gt 1024) { 90 } else { 45 }) }
         } elseif ($token -cmatch '^network:(120|600|1800)\z') {
             $seconds = [int]$Matches[1]
             $step = @{ id = 'network'; kind = 'network'; script = 'Test-PCDoctorNetwork.ps1'; arguments = "-Seconds $seconds -NonInteractive"
@@ -108,7 +111,7 @@ function ConvertFrom-WorkupPlan([string]$Plan) {
         } elseif ($token -cmatch '^memory:(Quick|Standard)\z') {
             $quick = $Matches[1] -ceq 'Quick'
             $step = @{ id = 'memory'; kind = 'memory'; script = 'Test-PCDoctorMemory.ps1'; arguments = "-Duration $($Matches[1]) -NonInteractive"
-                label = $(if ($quick) { 'Memory test (quick)' } else { 'Memory test (three passes)' }); minutes = $(if ($quick) { 15 } else { 45 }); limit = $(if ($quick) { 180 } else { 600 }) }
+                label = $(if ($quick) { 'Memory test (quick, 3 minutes)' } else { 'Memory test (standard, 15 minutes)' }); minutes = $(if ($quick) { 4 } else { 16 }); limit = $(if ($quick) { 180 } else { 600 }) }
         } else {
             throw "Not a workup step: '$token'"
         }
@@ -804,11 +807,11 @@ function Show-MemoryTestChoice {
     $panel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
     $panel.Padding = (New-Pad 24 20 24 16)
     $intro = New-Text 'Tests the RAM by writing patterns to most of the free memory and reading them back, on every CPU thread. Close other programs first; the PC is slow while it runs. Windows asks to allow it.' 0 $false
-    $quick = New-Button 'Quick: one pass' $true
+    $quick = New-Button 'Quick: about 3 minutes' $true
     $quick.DialogResult = [System.Windows.Forms.DialogResult]::Yes
-    $standard = New-Button 'Standard: three passes' $false
+    $standard = New-Button 'Standard: about 15 minutes' $false
     $standard.DialogResult = [System.Windows.Forms.DialogResult]::No
-    $limits = New-Text 'A test inside Windows cannot reach the memory Windows itself uses, so a clean result is good evidence, not proof. Errors are strong evidence of a bad stick or slot, or of XMP/EXPO settings the PC cannot run.' 9 $true
+    $limits = New-Text 'Each runs whole passes of every pattern until its time is up; one pass takes only seconds on a modern PC. A test inside Windows cannot reach the memory Windows itself uses, so a clean result is good evidence, not proof. Errors are strong evidence of a bad stick or slot, or of XMP/EXPO settings the PC cannot run.' 9 $true
     $boot = New-Button 'Windows memory test at next restart' $false
     $boot.DialogResult = [System.Windows.Forms.DialogResult]::Retry
     $bootNote = New-Text 'Windows Memory Diagnostic runs before Windows starts, so it also tests the memory Windows uses. The next Check this PC reads its result.' 9 $true
@@ -1154,7 +1157,7 @@ function Update-WorkupChoice {
     if (-not $parts) { return }
     $parts.temps.Enabled = $parts.cpu.Checked
     $plan = Get-WorkupChoicePlan
-    $parts.total.Text = if ($plan) { "About $(Get-WorkupMinutes -Plan $plan) minutes in all (the memory test takes longer on a PC with a lot of RAM)." } else { 'Tick at least one step.' }
+    $parts.total.Text = if ($plan) { "About $(Get-WorkupMinutes -Plan $plan) minutes in all (a slow PC takes a little longer)." } else { 'Tick at least one step.' }
     $parts.start.Enabled = [bool]$plan
 }
 
@@ -1193,7 +1196,7 @@ function Show-WorkupChoice {
     $intro = New-Text 'Runs the steps you tick one after another, by themselves, in one window. Windows asks to allow it once, when it starts; after that you can walk away. Each result is sent to PC Doctor when it is ready. At the end this window lists every step''s result and the Runs page opens.' 0 $false
     $parts = @{ system = '' }
     $parts.check = New-WorkupBox 'Check this PC (about 2 minutes)'
-    $parts.disk = New-WorkupBox "Disk test, 1 GB on the Windows drive $($system): (about 6 minutes, needs 8 GB free)"
+    $parts.disk = New-WorkupBox "Disk test, 1 GB on the Windows drive $($system): (about 2 minutes, needs 8 GB free)"
     if ($drives -contains $system) { $parts.system = $system }
     else {
         $parts.disk.Text = 'Disk test: the Windows drive is not ready to test'
@@ -1205,7 +1208,7 @@ function Show-WorkupChoice {
     $parts.temps = New-WorkupBox 'Read the CPU temperature during it: installs a small driver (PawnIO) for the test and removes it again'
     $parts.temps.Margin = (New-Pad 22 0 0 6)
     $parts.temps.MaximumSize = New-Object System.Drawing.Size((Px 358), 0)
-    $parts.memory = New-WorkupBox 'Memory test, quick: one pass (about 15 minutes)'
+    $parts.memory = New-WorkupBox 'Memory test, quick: whole passes for 3 minutes (about 4 minutes)'
     $parts.total = New-Text '' 0 $false
     $parts.total.Margin = (New-Pad 0 10 0 10)
     $note = New-Text 'Close other programs first: the disk, CPU and memory tests load the PC, and the PC is slow while they run. Stop the workup in the PC Doctor window to run no further steps.' 9 $true

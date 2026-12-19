@@ -67,9 +67,12 @@ export function testsRun(run: RunDetail): string[] {
     const gb = num(memory.evidence.gb_tested);
     const passes = num(memory.evidence.passes_completed);
     const errors = num(memory.evidence.errors_total);
+    const seconds = num(memory.evidence.duration_seconds);
     const parts: string[] = [];
     if (gb !== null) parts.push(`${formatNumber(gb)} GB tested`);
     if (passes !== null) parts.push(`${formatNumber(passes)} ${passes === 1 ? "full pass" : "full passes"}`);
+    // How long it ran matters: one pass takes only seconds on a modern PC.
+    if (seconds !== null) parts.push(`in ${formatDuration(seconds)}`);
     if (errors !== null) parts.push(errors === 0 ? "no errors" : plural(errors, "error"));
     tests.push(["Memory test", parts.join(", ")].filter(Boolean).join(": "));
   }

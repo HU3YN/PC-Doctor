@@ -21,6 +21,9 @@ $script:MemChunkBytes = [int64]64MB
 $script:MemMinimumTestBytes = [int64]256MB
 # How many failed reads are kept in the manifest (all are counted).
 $script:MemFirstErrorsKept = 20
+# A clean result from a test shorter than this is weak evidence: one pass
+# on a modern PC takes seconds (14 GB in under 10 s on a DDR5 desktop).
+$script:MemShortTestSeconds = 180
 
 $script:MemTestSource = @'
 using System;
@@ -205,7 +208,8 @@ namespace PCDoctorMemory
         public long ReserveBytes { get; set; }
         public long BackoffBelowBytes { get; set; }
         public long ReleaseUntilBytes { get; set; }
-        public int Passes { get; set; }          // 0 = until stopped
+        public int Passes { get; set; }          // at least this many passes; 0 = until stopped
+        public double MinSeconds { get; set; }   // and whole passes until this long has run
         public int Threads { get; set; }
         public ulong Seed { get; set; }
         public bool TryLock { get; set; }
@@ -286,7 +290,9 @@ namespace PCDoctorMemory
             }
         }
 
-        // Of the whole test (a set number of passes) or of this pass (until stopped).
+        // Of the whole test (passes and time, whichever is further from done)
+        // or of this pass (until stopped). Once the time is up, the end is
+        // the end of the pass that is running.
         public double Percent
         {
             get
@@ -298,12 +304,28 @@ namespace PCDoctorMemory
                 if (inStep > 1.0) { inStep = 1.0; }
                 double done = stepIndex + inStep;
                 double total = steps;
+                double percent;
                 if (Passes > 0)
                 {
-                    done += (double)currentPass * steps;
-                    total = (double)Passes * steps;
+                    int pass = currentPass;
+                    done += (double)pass * steps;
+                    double elapsed = ElapsedSeconds;
+                    if (MinSeconds > 0 && elapsed >= MinSeconds)
+                    {
+                        total = (double)Math.Max(Passes, pass + 1) * steps;
+                        percent = 100.0 * done / total;
+                    }
+                    else
+                    {
+                        total = (double)Passes * steps;
+                        percent = Math.Min(100.0, 100.0 * done / total);
+                        if (MinSeconds > 0) { percent = Math.Min(percent, 100.0 * elapsed / MinSeconds); }
+                    }
                 }
-                double percent = 100.0 * done / total;
+                else
+                {
+                    percent = 100.0 * done / total;
+                }
                 if (percent < 0) { percent = 0; }
                 if (percent > 100) { percent = 100; }
                 return percent;
@@ -372,7 +394,7 @@ namespace PCDoctorMemory
                 stepsPerPass = steps.Count;
                 phase = "testing";
                 Interlocked.Exchange(ref startTimestamp, Stopwatch.GetTimestamp());
-                for (int pass = 0; Passes <= 0 || pass < Passes; pass++)
+                for (int pass = 0; Passes <= 0 || pass < Passes || ElapsedSeconds < MinSeconds; pass++)
                 {
                     currentPass = pass;
                     for (int s = 0; s < steps.Count && !stopRequested; s++)
@@ -798,7 +820,9 @@ function Initialize-PCDoctorMemoryTester {
 function Get-PCDoctorMemoryTestSource { $script:MemTestSource }
 
 function Get-PCDoctorMemoryTestPasses {
-    # Quick: one pass. Standard: three. UntilStopped: 0 (no end).
+    # The fewest whole passes. Quick: one. Standard: three. UntilStopped: 0
+    # (no end). The test also goes on, in whole passes, until
+    # Get-PCDoctorMemoryTestMinSeconds have run.
     param([string]$Duration)
     switch ($Duration) {
         'Quick' { return 1 }
@@ -806,6 +830,26 @@ function Get-PCDoctorMemoryTestPasses {
         'UntilStopped' { return 0 }
         default { throw "Unknown duration '$Duration'" }
     }
+}
+
+function Get-PCDoctorMemoryTestMinSeconds {
+    # The shortest time the test runs, in whole passes: one pass takes only
+    # seconds on a modern PC. Quick: 3 minutes. Standard: 15. UntilStopped:
+    # 0 (it runs until stopped anyway).
+    param([string]$Duration)
+    switch ($Duration) {
+        'Quick' { return 180 }
+        'Standard' { return 900 }
+        'UntilStopped' { return 0 }
+        default { throw "Unknown duration '$Duration'" }
+    }
+}
+
+function Format-PCDoctorMemoryTestTime {
+    # 185 -> "3:05"
+    param([double]$Seconds)
+    $whole = [int64][math]::Floor([math]::Max(0.0, $Seconds))
+    return ('{0}:{1:00}' -f [int64][math]::Floor($whole / 60), ($whole % 60))
 }
 
 function Get-PCDoctorMemoryTestPlan {
@@ -860,10 +904,18 @@ function Format-PCDoctorMemoryTestProgress {
         [int]$Passes,             # 0 = until stopped
         [string]$Pattern,
         [double]$GigabytesPerSecond,
-        [int64]$Errors
+        [int64]$Errors,
+        [double]$MinSeconds = 0,  # whole passes until this long has run; 0 = passes only
+        [double]$ElapsedSeconds = 0
     )
     $pct = [math]::Floor([math]::Min(100.0, [math]::Max(0.0, $Percent)))  # doubles: Max(0, 42.7) would round to 43
-    $passText = if ($Passes -gt 0) { "pass $($Pass + 1) of $Passes" } else { "pass $($Pass + 1) (until stopped; % of this pass)" }
+    if ($Passes -gt 0 -and $MinSeconds -gt 0) {
+        $passText = "pass $($Pass + 1), $(Format-PCDoctorMemoryTestTime $ElapsedSeconds) of at least $(Format-PCDoctorMemoryTestTime $MinSeconds)"
+    } elseif ($Passes -gt 0) {
+        $passText = "pass $($Pass + 1) of $Passes"
+    } else {
+        $passText = "pass $($Pass + 1) (until stopped; % of this pass)"
+    }
     $speed = $GigabytesPerSecond.ToString('0.0', $script:MemInvariant)
     return ('{0,3}%  {1}  {2}  {3} GB/s  errors: {4}' -f $pct, $passText, $Pattern, $speed, $Errors)
 }
@@ -912,6 +964,7 @@ function ConvertTo-PCDoctorMemoryTestRecord {
     param(
         [string]$Duration,
         [int]$PassesPlanned,
+        [double]$MinSeconds = 0,
         $Plan,
         $Result,
         [string[]]$PatternNames
@@ -931,8 +984,9 @@ function ConvertTo-PCDoctorMemoryTestRecord {
     return [ordered]@{
         duration                 = $durationName
         passes_planned           = $(if ($PassesPlanned -gt 0) { $PassesPlanned } else { $null })
+        min_seconds              = $(if ($PassesPlanned -gt 0 -and $MinSeconds -gt 0) { [int64]$MinSeconds } else { $null })
         passes_completed         = $completed
-        finished                 = ($PassesPlanned -gt 0 -and $completed -ge $PassesPlanned)
+        finished                 = ($PassesPlanned -gt 0 -and $completed -ge $PassesPlanned -and $seconds -ge $MinSeconds)
         stop_reason              = $reason
         patterns                 = @($PatternNames)
         bytes_tested             = [int64]$Result.BytesAtStart
@@ -969,8 +1023,13 @@ function Format-PCDoctorMemoryTestVerdict {
         # Free memory ran out between the plan and the test: no evidence either way.
         $lines.Add("Only $tested could be taken for the test, too little to tell anything. Close other programs and run it again.")
     } elseif ($passes -ge 1) {
-        $lines.Add("No errors: $tested tested, $passes full pass(es).")
-        $lines.Add('Good evidence the RAM is sound, but not proof: a test inside Windows cannot reach the memory Windows itself is using.')
+        $seconds = [double]$Record.duration_seconds
+        $lines.Add("No errors: $tested tested, $passes full pass(es) in $(Format-PCDoctorMemoryTestTime $seconds).")
+        if ($seconds -lt $script:MemShortTestSeconds) {
+            $lines.Add('Some evidence the RAM is sound, not strong: the test ran only a short time. Run Quick (3 minutes) or Standard (15 minutes) to the end.')
+        } else {
+            $lines.Add('Good evidence the RAM is sound, but not proof: a test inside Windows cannot reach the memory Windows itself is using.')
+        }
         $lines.Add('For the rest, use "Windows memory test at next restart".')
     } else {
         $lines.Add("No errors so far, but not one full pass was finished ($tested tested). Run it again for longer.")

@@ -23,8 +23,15 @@
     The memory it used is given back when it ends.
 
 .PARAMETER Duration
-    Quick (one pass), Standard (three passes) or UntilStopped (until Q, Esc
-    or Ctrl+C). Without it, the script asks.
+    Quick (whole passes for at least 3 minutes), Standard (at least 15
+    minutes and three passes) or UntilStopped (until Q, Esc or Ctrl+C).
+    Without it, the script asks. One pass over all the patterns takes only
+    seconds on a modern PC, which is too short to be good evidence.
+
+.PARAMETER MinSeconds
+    Run whole passes until at least this many seconds have run, instead of
+    the duration's own time (3 or 15 minutes). 0 runs only the duration's
+    passes. For a short test on a slow machine, or the automated tests.
 
 .PARAMETER BootTest
     Open Windows Memory Diagnostic, which tests the RAM at the next restart,
@@ -57,6 +64,8 @@
 param(
     [ValidateSet('Quick', 'Standard', 'UntilStopped')]
     [string]$Duration,
+    [ValidateRange(0, 86400)]
+    [int]$MinSeconds = 0,
     [switch]$BootTest,
     [ValidateRange(0, 4194304)]
     [int]$MaxMegabytes = 0,
@@ -117,8 +126,8 @@ Write-Host ''
 
 if (-not $Duration -and -not $BootTest) {
     if ($interactive) {
-        Write-Host '  1) Quick       one pass of every pattern'
-        Write-Host '  2) Standard    three passes'
+        Write-Host '  1) Quick       about 3 minutes (whole passes of every pattern)'
+        Write-Host '  2) Standard    about 15 minutes (at least three passes)'
         Write-Host '  3) Until I stop it (Q, Esc or Ctrl+C)'
         Write-Host '  4) Windows memory test at next restart (also tests the memory Windows uses)'
         $choice = (Read-PCDoctorAnswer -Prompt '  Choose 1, 2, 3 or 4 [1]').Trim()
@@ -200,6 +209,8 @@ Write-Step 'Preparing the test ...'
 $compileError = $null
 try { Initialize-PCDoctorMemoryTester } catch { $compileError = $_.Exception.Message }
 $passes = Get-PCDoctorMemoryTestPasses -Duration $Duration
+$leastSeconds = Get-PCDoctorMemoryTestMinSeconds -Duration $Duration
+if ($PSBoundParameters.ContainsKey('MinSeconds') -and $passes -gt 0) { $leastSeconds = $MinSeconds }
 $tester = $null
 $plan = $null
 if ($compileError) {
@@ -225,6 +236,7 @@ if ($compileError) {
         $tester.BackoffBelowBytes = $plan.backoff_below_bytes
         $tester.ReleaseUntilBytes = $plan.release_until_bytes
         $tester.Passes = $passes
+        $tester.MinSeconds = [double]$leastSeconds
         $tester.Seed = [uint64]([long]$started.Ticks -band 0x7FFFFFFFFFFFFFFF)
     }
 }
@@ -247,7 +259,8 @@ if ($tester) {
             }
             if ($tester.Phase -eq 'testing') {
                 $line = Format-PCDoctorMemoryTestProgress -Percent $tester.Percent -Pass $tester.CurrentPass -Passes $passes `
-                    -Pattern $tester.CurrentPattern -GigabytesPerSecond $tester.GigabytesPerSecond -Errors $tester.FaultsTotal
+                    -Pattern $tester.CurrentPattern -GigabytesPerSecond $tester.GigabytesPerSecond -Errors $tester.FaultsTotal `
+                    -MinSeconds $leastSeconds -ElapsedSeconds $tester.ElapsedSeconds
             } else {
                 $line = "{0}: {1} of {2}" -f $tester.Phase, (Format-PCDoctorMemorySize $tester.BytesAllocated), (Format-PCDoctorMemorySize $plan.test_bytes)
             }
@@ -275,7 +288,7 @@ if ($tester) {
 # ---- the result ----------------------------------------------------------
 $record = $null
 if ($tester) {
-    $record = ConvertTo-PCDoctorMemoryTestRecord -Duration $Duration -PassesPlanned $passes -Plan $plan -Result $tester `
+    $record = ConvertTo-PCDoctorMemoryTestRecord -Duration $Duration -PassesPlanned $passes -MinSeconds $leastSeconds -Plan $plan -Result $tester `
         -PatternNames ([PCDoctorMemory.Tester]::PatternNames)
     if ([int64]$record.bytes_tested -gt 0 -and -not $record.pages_locked) {
         $log.Add('Windows did not let the test lock all of its memory in RAM; some of it may have been moved to the page file while it ran.')

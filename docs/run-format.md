@@ -203,8 +203,11 @@ means the same as `null`.
   `programdata`, `appdata`, `user_folder`, `other`, or `unknown` when the
   command gives no folder; worked out on the PC from the full path, which is
   not kept), `found` (`false` when the file is not there, `null` when it
-  could not be looked at), `publisher` (the signer's organisation, else the
-  file's CompanyName, at most 64 characters), `signature` (`valid`, `none`,
+  could not be looked at), `publisher` (the file's CompanyName, else the
+  signer's organisation; the signer when the CompanyName claims Microsoft
+  and a valid signer is someone else; at most 64 characters; before
+  2026-12-19 the signer came first, so drivers' helper programs signed by
+  Microsoft's hardware compatibility signer showed Microsoft), `signature` (`valid`, `none`,
   `invalid` for a hash mismatch or untrusted signer, or `null` when not
   checked: at most 80 checks per run, and Microsoft's files in the Windows
   folder are not checked) and `microsoft` (the publisher is Microsoft). The
@@ -232,8 +235,12 @@ means the same as `null`.
   has `mode` `memory_test`, a `specs.json` (for the RAM modules) and no
   events, disks or capture. `null` when the test could not be prepared (the
   reason is in `warnings`). Fields: `duration` (`quick`, `standard` or
-  `until_stopped`), `passes_planned` (1, 3, or `null` for until stopped),
-  `passes_completed`, `finished` (every planned pass ran), `stop_reason`
+  `until_stopped`), `passes_planned` (the fewest whole passes: 1, 3, or
+  `null` for until stopped), `min_seconds` (from 2026-12-19: the shortest
+  time the test runs, in whole passes: 180 for quick, 900 for standard,
+  `null` for until stopped or in older runs, which ran exactly
+  `passes_planned` passes), `passes_completed`, `finished` (every planned
+  pass ran and, when `min_seconds` is set, at least that long), `stop_reason`
   (`null`, `stopped` by the person, `low_memory` when other programs needed
   the memory, `error`), `patterns` (the pattern names, in the order they
   run), `bytes_tested` (the test area at the start), `bytes_at_end`,

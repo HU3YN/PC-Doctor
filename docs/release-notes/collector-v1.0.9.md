@@ -7,6 +7,20 @@ writes (SHA-256, verify command, bundled tools).
 
 ## What changed since 1.0.8
 
+From the first full bench workup on a real PC (Ryzen 9800X3D, 32 GB DDR5,
+2026-12-18):
+
+- The memory test runs for a set time in whole passes: Quick at least
+  3 minutes, Standard at least 15 minutes and three passes (see below).
+- The Full bench workup dialog's estimates come from that run's timings with
+  a margin: about 17 minutes for every step, where it said about 32 and the
+  run took 9.5. The time limits stay generous.
+- Startup programs name the file's own company before its signer. Realtek's
+  and AMD's helpers in the driver store are signed by Microsoft's hardware
+  compatibility signer and showed "Microsoft Corporation". A file that
+  claims to be Microsoft's but is validly signed by someone else still shows
+  the signer.
+
 Fixes from an independent review of 1.0.8 (2026-12-15).
 
 - Event messages keep no file names. A file-system corruption event (Ntfs
@@ -59,7 +73,12 @@ grace period is a note) and `safety.no_restore_point` (a note).
   reserve (1 GB or 15% of the RAM, whichever is larger), runs solid,
   checkerboard, walking ones and zeros, own address, moving inversions and
   seeded random patterns over it on every CPU thread, and reads them back.
-  Quick is one pass, Standard three, or it runs until you stop it. It gives
+  Quick runs whole passes for at least 3 minutes, Standard for at least 15
+  minutes and three passes, or it runs until you stop it (one pass took
+  9.5 seconds over 14.1 GB on a DDR5 desktop, so a one-pass Quick test was
+  too short to be good evidence). The record says how long it had to run
+  (`min_seconds`); a clean run shorter than 3 minutes is called some
+  evidence, not good evidence. It gives
   memory back if other programs need it. The test is C# compiled when it
   starts; nothing is downloaded.
 - The result is a run with a new `memory_test` field in `manifest.json` and

@@ -73,6 +73,17 @@ describe("testsRun", () => {
       "CPU load test: 10 min, no calculation errors",
       "Memory test: 12.5 GB tested, 1 full pass, 3 errors",
     ]);
+    // A clean run says how long it ran: one pass takes seconds on a modern PC.
+    const clean = testsRun(
+      run({
+        findings: [
+          finding("memory.test_errors", "info", {
+            evidence: { gb_tested: 14.1, passes_completed: 19, duration_seconds: 184.2, errors_total: 0 },
+          }),
+        ],
+      }),
+    );
+    expect(clean).toContain("Memory test: 14.1 GB tested, 19 full passes, in 3 min 4 s, no errors");
   });
 
   it("names the disk test and the network test, with or without their numbers", () => {

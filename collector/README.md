@@ -187,8 +187,11 @@ Double-click **`MemoryTest.cmd`** (or use **Memory test** in the PC Doctor
 window). Like `PCDoctor.cmd` it asks Windows for administrator rights. Then
 choose:
 
-- **Quick**: one pass of every pattern.
-- **Standard**: three passes.
+- **Quick**: whole passes of every pattern until at least 3 minutes have run
+  (one pass over 14 GB takes under 10 seconds on a DDR5 desktop, too short
+  to be good evidence).
+- **Standard**: whole passes until at least 15 minutes and three passes have
+  run.
 - **Until I stop it**: passes until you press Q, Esc or Ctrl+C.
 - **Windows memory test at next restart**: opens Windows Memory Diagnostic
   (`mdsched.exe`). It has no documented switch to book the test without its

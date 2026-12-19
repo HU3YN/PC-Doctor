@@ -19,7 +19,7 @@ BeforeAll {
         [pscustomobject]@{ Pass = $Pass; Pattern = $Pattern; Expected = $Expected; Actual = $Actual; Offset = $Offset; Differing = $Differing; BitNumbers = $Bits }
     }
 
-    function Invoke-SmallTest([int]$FaultPattern = -1, [int64]$FaultOffset = 0, [uint64]$FaultMask = 0, [int]$Passes = 1) {
+    function Invoke-SmallTest([int]$FaultPattern = -1, [int64]$FaultOffset = 0, [uint64]$FaultMask = 0, [int]$Passes = 1, [double]$MinSeconds = 0) {
         Initialize-PCDoctorMemoryTester
         $tester = New-Object PCDoctorMemory.Tester ([int64]64MB)
         $tester.TargetBytes = 128MB
@@ -27,6 +27,7 @@ BeforeAll {
         $tester.BackoffBelowBytes = 0
         $tester.ReleaseUntilBytes = 0
         $tester.Passes = $Passes
+        $tester.MinSeconds = $MinSeconds
         $tester.Threads = 2
         $tester.FaultPattern = $FaultPattern
         $tester.FaultPass = 0
@@ -85,6 +86,17 @@ Describe 'Get-PCDoctorMemoryTestPasses' {
     }
 }
 
+Describe 'Get-PCDoctorMemoryTestMinSeconds' {
+    It 'is at least 3 minutes, 15 minutes, or nothing (until stopped)' {
+        # One pass over 14.1 GB took 9.5 s on a DDR5 desktop: a one-pass
+        # Quick test was too short to be good evidence.
+        Get-PCDoctorMemoryTestMinSeconds -Duration Quick | Should -Be 180
+        Get-PCDoctorMemoryTestMinSeconds -Duration Standard | Should -Be 900
+        Get-PCDoctorMemoryTestMinSeconds -Duration UntilStopped | Should -Be 0
+        { Get-PCDoctorMemoryTestMinSeconds -Duration Forever } | Should -Throw
+    }
+}
+
 Describe 'Format-PCDoctorMemoryTestProgress' {
     It 'shows percent, pass, pattern, speed and errors' {
         $line = Format-PCDoctorMemoryTestProgress -Percent 42.7 -Pass 1 -Passes 3 -Pattern 'moving inversions' -GigabytesPerSecond 9.84 -Errors 0
@@ -95,6 +107,13 @@ Describe 'Format-PCDoctorMemoryTestProgress' {
         $line = Format-PCDoctorMemoryTestProgress -Percent 150 -Pass 4 -Passes 0 -Pattern 'random' -GigabytesPerSecond 0 -Errors 7
         $line | Should -Match '^100%  pass 5 \(until stopped'
         $line | Should -Match 'errors: 7$'
+    }
+
+    It 'shows the time run and the least time when the test is time based' {
+        $line = Format-PCDoctorMemoryTestProgress -Percent 40 -Pass 7 -Passes 1 -Pattern 'random' -GigabytesPerSecond 32.5 -Errors 0 -MinSeconds 180 -ElapsedSeconds 72.9
+        $line | Should -Be ' 40%  pass 8, 1:12 of at least 3:00  random  32.5 GB/s  errors: 0'
+        Format-PCDoctorMemoryTestTime -Seconds 900 | Should -Be '15:00'
+        Format-PCDoctorMemoryTestTime -Seconds -3 | Should -Be '0:00'
     }
 }
 
@@ -148,6 +167,7 @@ Describe 'Summarising errors' {
         }
         $record = ConvertTo-PCDoctorMemoryTestRecord -Duration Quick -PassesPlanned 1 -Plan $plan -Result $result -PatternNames $names
         $record.duration | Should -Be 'quick'
+        $record.min_seconds | Should -BeNullOrEmpty
         $record.finished | Should -BeTrue
         $record.stop_reason | Should -BeNullOrEmpty
         $record.bytes_tested | Should -Be 20GB
@@ -186,6 +206,36 @@ Describe 'Summarising errors' {
         $text = (Format-PCDoctorMemoryTestVerdict -Record $tiny) -join ' '
         $text | Should -Match 'too little to tell'
         $text | Should -Not -Match 'No errors'
+    }
+
+    It 'records the least time, is finished only once it has run, and calls a short test weak evidence' {
+        $names = @('solid zeros', 'random')
+        $plan = Get-PCDoctorMemoryTestPlan -TotalBytes 32GB -AvailableBytes 26GB
+        $result = [pscustomobject]@{
+            PassesCompleted = 19; BytesAtStart = 14GB; BytesAtEnd = 14GB; BytesGivenBack = 0; LockedBytesAtStart = 14GB
+            Threads = 16; ElapsedSeconds = 184.2; BytesProcessed = 5000GB; FaultsTotal = 0; StopReason = $null
+            FaultsByPattern = [long[]]@(0, 0); FaultBits = (New-Object 'long[]' 64); Faults = @()
+        }
+        $record = ConvertTo-PCDoctorMemoryTestRecord -Duration Quick -PassesPlanned 1 -MinSeconds 180 -Plan $plan -Result $result -PatternNames $names
+        $record.min_seconds | Should -Be 180
+        $record.passes_planned | Should -Be 1
+        $record.finished | Should -BeTrue
+        $text = (Format-PCDoctorMemoryTestVerdict -Record $record) -join ' '
+        $text | Should -Match 'No errors: 14\.0 GB tested, 19 full pass\(es\) in 3:04\.'
+        $text | Should -Match 'Good evidence'
+
+        # Stopped after one pass and 9.5 s: not finished, and not good evidence.
+        $result.PassesCompleted = 1
+        $result.ElapsedSeconds = 9.5
+        $result.StopReason = 'stopped'
+        $short = ConvertTo-PCDoctorMemoryTestRecord -Duration Quick -PassesPlanned 1 -MinSeconds 180 -Plan $plan -Result $result -PatternNames $names
+        $short.finished | Should -BeFalse
+        $text = (Format-PCDoctorMemoryTestVerdict -Record $short) -join ' '
+        $text | Should -Match 'not strong'
+        $text | Should -Not -Match 'Good evidence'
+
+        $until = ConvertTo-PCDoctorMemoryTestRecord -Duration UntilStopped -PassesPlanned 0 -MinSeconds 0 -Plan $plan -Result $result -PatternNames $names
+        $until.min_seconds | Should -BeNullOrEmpty
     }
 }
 
@@ -255,6 +305,17 @@ Describe 'The compiled memory test' {
         @($tester.Faults[0].BitNumbers) | Should -Be @(0)
     }
 
+    It 'runs whole passes until the least time has run' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        $tester = Invoke-SmallTest -MinSeconds 3
+        $tester.ErrorText | Should -BeNullOrEmpty
+        $tester.StopReason | Should -BeNullOrEmpty
+        $tester.ElapsedSeconds | Should -BeGreaterOrEqual 3
+        $tester.PassesCompleted | Should -BeGreaterOrEqual 1
+        $tester.BytesProcessed | Should -Be (128MB * $tester.StepsPerPass * $tester.PassesCompleted)
+        $tester.Percent | Should -Be 100
+        $tester.FaultsTotal | Should -Be 0
+    }
+
     It 'puts the working set limits back as they were' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
         Initialize-PCDoctorMemoryTester
         $before = [PCDoctorMemory.Tester]::WorkingSetLimits()
@@ -287,7 +348,7 @@ Describe 'Test-PCDoctorMemory.ps1' {
         $out = Join-Path $TestDrive 'runs'
         $shell = (Get-Process -Id $PID).Path
         $script = Join-Path $PSScriptRoot '..\Test-PCDoctorMemory.ps1'
-        & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Duration Quick -MaxMegabytes 256 -NonInteractive -OutputDir $out | Out-Host
+        & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Duration Quick -MinSeconds 5 -MaxMegabytes 256 -NonInteractive -OutputDir $out | Out-Host
         $LASTEXITCODE | Should -Be 0
         $folder = Get-ChildItem -LiteralPath $out -Directory | Select-Object -First 1
         $folder.Name | Should -Match '^PCDoctor-memtest-\d{8}-\d{6}$'
@@ -297,7 +358,12 @@ Describe 'Test-PCDoctorMemory.ps1' {
         $manifest.mode | Should -Be 'memory_test'
         $manifest.label | Should -Be 'Memory test (quick)'
         $manifest.memory_test.bytes_tested | Should -Be 256MB
-        $manifest.memory_test.passes_completed | Should -Be 1
+        # Quick runs whole passes for at least 3 minutes; -MinSeconds 5
+        # keeps this test short.
+        $manifest.memory_test.passes_completed | Should -BeGreaterOrEqual 1
+        $manifest.memory_test.min_seconds | Should -Be 5
+        $manifest.memory_test.duration_seconds | Should -BeGreaterOrEqual 5
+        $manifest.memory_test.finished | Should -BeTrue
         $manifest.memory_test.errors_total | Should -Be 0
         @($manifest.memory_test.patterns).Count | Should -Be 10
         $specs = Get-Content -LiteralPath (Join-Path $folder.FullName 'specs.json') -Raw | ConvertFrom-Json

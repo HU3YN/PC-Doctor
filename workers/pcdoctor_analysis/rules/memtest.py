@@ -18,6 +18,10 @@ GIB = 1024**3
 # The collector does not start a test on less than this (MemMinimumTestBytes
 # in collector/PCDoctorMemoryTest.psm1): below it a clean result says little.
 MIN_TESTED_BYTES = 256 * 1024**2
+# A Quick test runs whole passes for at least 3 minutes (collector 1.0.9 and
+# later). One pass on a modern PC takes seconds (14 GB in under 10 s on a
+# DDR5 desktop), so a clean run shorter than this is weak evidence.
+SHORT_TEST_SECONDS = 180
 
 NEXT_STEPS_ON_ERRORS = [
     "Turn XMP/EXPO (or any memory overclock) off in the BIOS and run the test again. "
@@ -49,6 +53,11 @@ def _number(value: Any) -> float | None:
     except OverflowError:  # a 400-digit integer from a hostile upload
         return None
     return value if math.isfinite(value) and value >= 0 else None
+
+
+def _minutes(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    return f"{minutes} minutes" if minutes != 1 else "1 minute"
 
 
 def _gb(value: int | None) -> str:
@@ -187,23 +196,35 @@ def memory_test_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             f"needed it, so that part may have missed some steps; {kept} stayed in the "
             "test from start to end"
         )
+    if seconds is not None and seconds < SHORT_TEST_SECONDS:
+        lead += f", in {seconds:g} seconds"
+        weight = (
+            ". A test that short is some evidence the RAM is sound, not strong evidence: "
+            "one pass on a modern PC takes only seconds, and many faults show only after "
+            "minutes of testing. A test inside Windows also cannot reach the memory "
+            "Windows and running programs were using."
+        )
+    else:
+        if seconds is not None:
+            lead += f", in {_minutes(seconds)}"
+        weight = (
+            ". That is good evidence the RAM is sound, not proof: a test inside "
+            "Windows cannot reach the memory Windows and running programs were using, "
+            "and some faults only show when the PC is warm or after many passes."
+        )
     return [
         Finding(
             code="memory.test_errors",
             category="memory",
             severity=Severity.INFO,
             title=title,
-            summary=(
-                lead + ". That is good evidence the RAM is sound, not proof: a test inside "
-                "Windows cannot reach the memory Windows and running programs were using, "
-                "and some faults only show when the PC is warm or after many passes."
-            ),
+            summary=lead + weight,
             next_checks=[
                 "For the memory Windows uses, run Windows Memory Diagnostic at the next "
                 "restart (the Memory test button in the PC Doctor window, or mdsched.exe); "
                 "the next Check this PC reads its result.",
-                "If crashes go on, run the Standard test (three passes), or leave it running "
-                "for an hour with the case closed and the PC warm.",
+                "If crashes go on, run the Standard test (at least 15 minutes), or leave it "
+                "running for an hour with the case closed and the PC warm.",
             ],
             evidence=evidence,
         )
