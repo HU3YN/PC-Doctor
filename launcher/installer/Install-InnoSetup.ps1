@@ -37,7 +37,11 @@ if (-not $iscc) {
     $iscc = Find-Iscc
 }
 if (-not $iscc) { throw 'Inno Setup was installed, but ISCC.exe was not found.' }
-$found = [string](Get-Item -LiteralPath $iscc).VersionInfo.ProductVersion
+# ISCC.exe's file version reads 0.0.0.0 on the runner (CI, 2026-12-20); its
+# banner, "Inno Setup 6.x.y Command-Line Compiler", names the real one.
+$banner = (& $iscc '/?' 2>&1 | Out-String)
+$match = [regex]::Match($banner, 'Inno Setup (\d+(?:\.\d+)+)')
+$found = $(if ($match.Success) { $match.Groups[1].Value } else { '' })
 Write-Host "Inno Setup $found at $iscc"
-if (-not $found.StartsWith($major)) { throw "Expected Inno Setup 6, found $found." }
+if (-not $found.StartsWith($major)) { throw "Expected Inno Setup 6, found '$found'." }
 $iscc
