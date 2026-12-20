@@ -108,22 +108,43 @@ works unchanged.
 
 ## Run it
 
-### On the master computer: the ready-to-run download (nothing to install)
+### On the master computer: Setup (the easy way)
 
-1. Download `PCDoctor-dashboard-windows.zip` from the newest
-   [dashboard release](https://github.com/HU3YN/PC-Doctor/releases) and unzip it
+1. Download `PCDoctor-Setup-<version>.exe` from the newest
+   [dashboard release](https://github.com/HU3YN/PC-Doctor/releases) and run it.
+   It is not code-signed, so Windows SmartScreen warns: choose **More info >
+   Run anyway** (the release page has its SHA-256 and a `gh attestation
+   verify` command to check it first).
+2. Click **Install**, then **Finish** with "Start PC Doctor" ticked. Your
+   browser opens PC Doctor; the first time, choose a name and a password.
+
+No administrator rights are needed: Setup installs for your Windows account
+only, into `%LOCALAPPDATA%\Programs\PC Doctor`, with a Start menu shortcut
+(and a desktop one if ticked), and PC Doctor is listed in Settings > Apps,
+where it is removed. The uninstaller asks whether to delete your data too
+(default: keep it). Running a newer Setup updates PC Doctor: it closes the
+running copy first and keeps your data. The PC Doctor window says when a newer
+release is out (it asks GitHub at start and once a day; "Check for updates"
+turns that off) and its button opens the release page; nothing is downloaded
+by itself. [`launcher/installer/`](launcher/installer/) builds the Setup with
+Inno Setup from the same files as the zip below.
+
+### On the master computer: the portable zip (nothing installed)
+
+1. Download `PCDoctor-dashboard-windows.zip` from the same release and unzip it
    somewhere it can stay, inside your own folders (for example Documents), not
    straight into `C:\` or onto a USB stick where other accounts could change it.
 2. Double-click **`PC Doctor.cmd`**. Your browser opens PC Doctor; the first
    time, choose a name and a password. That is all the setup there is.
 
-Python, the dashboard, the collector and photo reading are inside the zip. PC
+Python, the dashboard, the collector and photo reading are inside (in the zip
+and in the Setup). PC
 Doctor runs in the background; its small PC Doctor window opens the dashboard,
 lets other PCs and phones in (and shows the address to use), starts it with
 Windows, or quits. Closing the window keeps it running; starting PC Doctor
-again brings the window back. The first start puts a PC Doctor shortcut on the desktop and in the Start
+again brings the window back. The first start from the zip puts a PC Doctor shortcut on the desktop and in the Start
 menu. Your data is kept in `%LOCALAPPDATA%\PC Doctor`, so a newer zip unzipped
-elsewhere picks up where the old one left off. Every file in the zip is pinned:
+elsewhere (or a Setup) picks up where the old one left off. Every file in the zip is pinned:
 Python and Tesseract by the SHA-256 in `launcher/portable.json`, every Python
 package by the hashes in `api/requirements.lock`. `README.txt` in the zip has the
 details; [`launcher/`](launcher/) builds it.
