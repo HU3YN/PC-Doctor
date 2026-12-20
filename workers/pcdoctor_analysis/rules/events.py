@@ -945,12 +945,17 @@ def _busy_cpu_perf(run: RunData, t: Thresholds) -> float | None:
 
 
 def _on_laptop(run: RunData) -> bool:
-    """A laptop: the collector says so, or the PC has a battery."""
+    """A laptop: the collector says so, or it does not say and the PC has a
+    battery. A desktop's UPS on USB shows up as a battery too, so a PC the
+    collector calls a desktop or a server stays one."""
     from .battery import battery_facts  # late: battery registers its own rules
 
     system = run.specs.get("system") if isinstance(run.specs, dict) else None
-    if isinstance(system, dict) and str(system.get("type", "")).lower() == "laptop":
+    kind = str(system.get("type", "")).lower() if isinstance(system, dict) else ""
+    if kind == "laptop":
         return True
+    if kind in ("desktop", "server"):
+        return False
     return battery_facts(run) is not None
 
 

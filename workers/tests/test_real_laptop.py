@@ -182,6 +182,17 @@ def test_battery_null_with_a_battery_report_is_still_a_battery():
     assert finding.evidence["from_battery_report"] is True
 
 
+def test_a_desktop_with_a_ups_battery_is_not_a_laptop():
+    # A UPS on USB is a battery to Windows, with a battery report: the
+    # desktop's firmware limit must still warn, not read as laptop power saving.
+    specs = laptop_specs(system={"type": "desktop"})
+    run = make_run(specs=specs, events=LIMIT_EVENTS)
+    (finding,) = events.firmware_speed_limit(run, T)
+    assert finding.severity is Severity.WARNING
+    assert finding.evidence["laptop"] is False
+    assert "laptop" not in finding.title.lower()
+
+
 def test_firmware_limit_on_a_laptop_still_warns_with_a_slow_cpu_or_throttling():
     slow = make_sensors(cpu_perf_pct=[60.0] * 30, cpu_load_pct=[90.0] * 30)
     run = make_run(specs=laptop_specs(), events=LIMIT_EVENTS, sensors=slow)

@@ -186,3 +186,17 @@ def test_a_clean_test_of_a_few_seconds_is_not_called_good_evidence():
     (found,) = memtest.memory_test_errors(memory_run(duration_seconds=None), T)
     assert "good evidence" in found.summary
     assert "minute" not in found.summary and "seconds" not in found.summary
+
+
+def test_a_long_test_stopped_inside_its_first_pass_is_not_called_good_evidence():
+    # One pass over a lot of RAM can take longer than the 3-minute minimum;
+    # stopped after 5 minutes inside pass one, not every pattern reached all
+    # of the memory (the console says "not one full pass was finished").
+    run = memory_run(
+        passes_completed=0, finished=False, stop_reason="stopped", duration_seconds=300
+    )
+    (found,) = memtest.memory_test_errors(run, T)
+    assert "did not finish a pass" in found.title
+    assert "in 5 minutes" in found.summary
+    assert "good evidence" not in found.summary
+    assert "only some evidence" in found.summary

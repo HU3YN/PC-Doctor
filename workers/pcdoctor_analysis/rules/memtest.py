@@ -204,6 +204,16 @@ def memory_test_errors(run: RunData, t: Thresholds) -> list[Finding] | None:
             "minutes of testing. A test inside Windows also cannot reach the memory "
             "Windows and running programs were using."
         )
+    elif passes < 1:
+        # A long test stopped inside its first pass (a PC with a lot of RAM):
+        # not every pattern reached all of the memory.
+        if seconds is not None:
+            lead += f", in {_minutes(seconds)}"
+        weight = (
+            ". Without one full pass that is only some evidence the RAM is sound: not every "
+            "pattern reached all of the memory. A test inside Windows also cannot reach the "
+            "memory Windows and running programs were using."
+        )
     else:
         if seconds is not None:
             lead += f", in {_minutes(seconds)}"
