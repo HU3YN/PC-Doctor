@@ -373,6 +373,7 @@ export function figures(kind: BenchProgress["kind"], live: BenchLive | null, lim
         chart: true,
       },
       { key: "cpu_power_w", label: "CPU power", value: num(live.cpu_power_w), unit: "W", digits: 0, tone: "plain", chart: true },
+      errorsFigure(live),
       {
         key: "cpu_clock_mhz",
         label: "CPU clock",
@@ -392,7 +393,6 @@ export function figures(kind: BenchProgress["kind"], live: BenchLive | null, lim
         sub: threads === null ? undefined : `${threads} threads${live.load ? `, ${loadName(live.load)}` : ""}`,
         chart: true,
       },
-      errorsFigure(live),
     ];
   }
   if (kind === "memory") {

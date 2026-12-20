@@ -138,11 +138,11 @@ describe("bench status", () => {
 describe("bench live numbers", () => {
   it("shows CPU numbers with the temperature judged against the limits", () => {
     const list = figures("cpu", { cpu_temp_c: 92, cpu_power_w: 140, cpu_clock_mhz: 4850, units_per_s: 1000, errors: 0, threads: 16 }, LIMITS);
-    expect(list.map((f) => f.key)).toEqual(["cpu_temp_c", "cpu_power_w", "cpu_clock_mhz", "units_per_s", "errors"]);
+    expect(list.map((f) => f.key)).toEqual(["cpu_temp_c", "cpu_power_w", "errors", "cpu_clock_mhz", "units_per_s"]);
     expect(list[0]?.tone).toBe("warning");
-    expect(list[2]?.value).toBeCloseTo(4.85);
-    expect(list[4]?.tone).toBe("ok");
-    expect(figures("cpu", { cpu_temp_c: 101, errors: 3 }, LIMITS)[4]?.tone).toBe("critical");
+    expect(list[3]?.value).toBeCloseTo(4.85);
+    expect(list[2]?.tone).toBe("ok");
+    expect(figures("cpu", { cpu_temp_c: 101, errors: 3 }, LIMITS)[2]?.tone).toBe("critical");
     expect(figures("cpu", { cpu_temp_c: null }, LIMITS)[0]?.sub).toBe("Not read on this PC");
   });
 

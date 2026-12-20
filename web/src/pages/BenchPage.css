@@ -269,8 +269,19 @@
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 14px;
 }
+/* five numbers (CPU): three big ones above, two below */
+.bench-figures.n5 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.bench-figures.n5 > :nth-child(-n + 3) {
+  grid-column: span 2;
+}
+.bench-figures.n5 > :nth-child(n + 4) {
+  grid-column: span 3;
+}
 .bench-figure {
   --tone: var(--series-1);
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -308,7 +319,8 @@
   color: var(--tone);
 }
 .bench-figure-value {
-  font-size: var(--bench-big);
+  /* as big as fits: the row's longest number decides (--chars) */
+  font-size: min(var(--bench-big), calc(100cqi / (var(--chars, 4) * 0.58 + 0.2)));
   line-height: 1;
   font-weight: 600;
   letter-spacing: -0.045em;
@@ -945,15 +957,19 @@
     font-size: 22px;
     line-height: 28px;
   }
-  .bench-figures {
+  .bench-figures,
+  .bench-figures.n5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+  .bench-figures.n5 > :nth-child(n) {
+    grid-column: auto;
   }
   .bench-figure {
     padding: 14px;
   }
   .bench-figure-value {
-    font-size: 34px;
+    font-size: min(34px, calc(100cqi / (var(--chars, 4) * 0.6 + 0.3)));
   }
   .bench-figure-value.words,
   .bench-figure-value.missing {

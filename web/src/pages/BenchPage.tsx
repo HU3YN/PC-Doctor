@@ -3,7 +3,7 @@
 // and writes its status every second; this page reads it through
 // GET /api/bench and asks the window to start or stop through the API.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import {
@@ -438,8 +438,13 @@ function LiveNumbers({ progress, history, limits }: { progress: BenchProgress; h
   if (progress.kind === "check") return <CheckSteps progress={progress} />;
   const list = figures(progress.kind, progress.live, limits);
   if (list.length === 0) return null;
+  // One size for the whole row, small enough for its longest number.
+  const longest = Math.max(
+    3,
+    ...list.filter((f) => f.text === undefined && f.value !== null).map((f) => figureText(f.value, f.digits).length + f.unit.length * 0.4),
+  );
   return (
-    <div className={`bench-figures n${list.length}`}>
+    <div className={`bench-figures n${list.length}`} style={{ "--chars": longest } as CSSProperties}>
       {list.map((figure) => (
         <BigFigure key={figure.key} figure={figure} history={history.series[figure.key]} />
       ))}
