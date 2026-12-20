@@ -848,9 +848,10 @@ def test_the_setup_build_uses_the_zips_files_and_its_version():
     pattern = r"'^PC Doctor dashboard (\d{1,9}(?:\.\d{1,9}){0,3})(?:\s|\z)'"
     assert pattern in build
     assert pattern in _function("Get-BundleVersion")
+    # The runner's own Inno Setup 6, else Chocolatey's; only version 6 passes.
     pin = (INSTALLER / "Install-InnoSetup.ps1").read_text(encoding="ascii")
-    assert re.search(r"^\$version = '\d+\.\d+\.\d+'$", pin, re.MULTILINE)
-    assert "--version $version" in pin
+    assert "Inno Setup 6\\ISCC.exe" in pin
+    assert "$major = '6.'" in pin and "StartsWith($major)" in pin
 
 
 def test_ci_and_the_release_build_and_try_the_setup():

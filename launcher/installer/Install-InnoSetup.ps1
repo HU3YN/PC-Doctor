@@ -5,10 +5,9 @@
 
 .DESCRIPTION
     Inno Setup is free (jrsoftware.org) and builds PC Doctor's Setup from
-    PCDoctor.iss. It comes from Chocolatey's "innosetup" package at the exact
-    version below; Chocolatey checks the SHA-256 of the installer it
-    downloads against the one in that package. Change the version here only,
-    both workflows use this script. Run it as administrator (as the runner
+    PCDoctor.iss. The copy already on GitHub's Windows runner is used, or
+    else Chocolatey's current "innosetup" package; any Inno Setup 6 is
+    accepted. Both workflows use this script. Run it as administrator (as the runner
     does); on your own PC you can instead install Inno Setup 6 yourself and
     pass its ISCC.exe to Build-Installer.ps1.
 #>
@@ -16,17 +15,29 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$version = '6.4.3'
+# GitHub's Windows runner images come with Inno Setup 6 already installed;
+# use that copy when it is there. Otherwise install Chocolatey's current
+# "innosetup" package (Chocolatey checks the SHA-256 of the installer it
+# downloads). A fixed version was pinned first, but Chocolatey no longer
+# had it (CI, 2026-12-20), so any Inno Setup 6 is accepted and its version
+# is printed in the build log.
+$major = '6.'
 
-& choco install innosetup --version $version --yes --no-progress --allow-downgrade | Out-Host
-if ($LASTEXITCODE -ne 0) { throw "choco install innosetup $version failed (exit code $LASTEXITCODE)." }
+function Find-Iscc {
+    @(
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+        "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+}
 
-$iscc = @(
-    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
-) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+$iscc = Find-Iscc
+if (-not $iscc) {
+    & choco install innosetup --yes --no-progress | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed (exit code $LASTEXITCODE)." }
+    $iscc = Find-Iscc
+}
 if (-not $iscc) { throw 'Inno Setup was installed, but ISCC.exe was not found.' }
-$found = (Get-Item -LiteralPath $iscc).VersionInfo.ProductVersion
-Write-Host "Inno Setup $found at $iscc (pinned: $version)"
-if (-not ([string]$found).StartsWith($version)) { throw "Expected Inno Setup $version, found $found." }
+$found = [string](Get-Item -LiteralPath $iscc).VersionInfo.ProductVersion
+Write-Host "Inno Setup $found at $iscc"
+if (-not $found.StartsWith($major)) { throw "Expected Inno Setup 6, found $found." }
 $iscc
