@@ -167,7 +167,7 @@ export function optionsFor(kind: BenchKind, options: BenchOptions): BenchOptions
 // The window's own estimates (Get-WorkupPlan in the launcher): measured on a
 // fast PC with a margin for slower ones. A workup runs its steps with the
 // window's defaults: disk C: 1 GB, network 2 minutes, CPU 2 minutes, memory quick.
-const STEP_SECONDS: Record<BenchStepId, number> = { check: 120, disk: 120, network: 180, cpu: 180, memory: 240 };
+const STEP_SECONDS: Record<BenchStepId, number> = { check: 120, disk: 120, network: 180, cpu: 360, memory: 240 };
 
 /** About how long a test takes, in seconds; null for one that runs until stopped. */
 export function estimateSeconds(kind: BenchKind, options: BenchOptions): number | null {

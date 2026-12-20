@@ -442,9 +442,14 @@ def test_start_writes_one_request_file(this_pc, folder):
 
 def test_options_left_out_are_left_to_the_window(this_pc, folder):
     write_status(folder, _status())
-    for body in ({"kind": "check"}, {"kind": "monitor", "options": {}}):
+    for body in (
+        {"kind": "check"},
+        {"kind": "monitor", "options": {}},
+        {"kind": "monitor", "options": {"temps": True}},
+    ):
         assert this_pc.post("/api/bench/start", json=body).status_code == 202
-    assert [r["options"] for r in requests_in(folder)] == [{}, {}]
+    options = sorted((r["options"] for r in requests_in(folder)), key=len)
+    assert options == [{}, {}, {"temps": True}]
 
 
 @pytest.mark.parametrize(

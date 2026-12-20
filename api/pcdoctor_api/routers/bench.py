@@ -68,6 +68,12 @@ class LoadOptions(_Strict):
     temps: StrictBool = None
 
 
+class MonitorOptions(_Strict):
+    # The window's monitor reads temperatures only when asked (it installs
+    # the sensor driver while it runs).
+    temps: StrictBool = None
+
+
 class MemoryOptions(_Strict):
     duration: Literal["Quick", "Standard"] = None
 
@@ -128,7 +134,7 @@ class StartWorkup(_Strict):
 
 class StartMonitor(_Strict):
     kind: Literal["monitor"]
-    options: NoOptions = NoOptions()
+    options: MonitorOptions = MonitorOptions()
 
 
 StartBody = Annotated[
