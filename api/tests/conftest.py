@@ -57,6 +57,9 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
 
         live.store = live.MemoryStore()
         live.ingest_limit.reset()
+        from pcdoctor_api.routers import bench
+
+        bench.request_limit.reset()
         # Most tests act as the signed-in master; the "guest" fixture is everyone else.
         code = auth.setup_code(get_settings().data_dir)
         created = test_client.post("/api/auth/setup", json={**MASTER, "setup_code": code})

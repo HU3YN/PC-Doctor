@@ -321,6 +321,26 @@ and `sensors.csv`, without program names. They are held in memory (or in
 Redis) for at most 6 hours, never written to the database, and visible only
 to the master. The session's address can only add samples; it reads nothing.
 
+## Test center
+
+The Test center page starts the PC Doctor window's tests (Check this PC, the
+disk, network, memory, CPU load and power tests, the full bench workup and
+the monitor) and shows their progress. Nothing new leaves the PC. The page
+and the window talk through one folder on this PC (`bench` in PC Doctor's
+data folder, readable only by this Windows user): the dashboard server writes
+one small request file per start or stop (the test's name and its fixed
+options, such as a drive letter, a size or a duration, and the time), and
+the window writes `status.json` with the test's progress. The progress holds
+only numbers (temperatures, speeds, error counts, ping times to the router
+and two public addresses named by those fixed words, Wi-Fi signal strength in
+percent) and fixed words, never user or computer names, paths, network
+names, IP or MAC addresses. The server checks every field before the page
+gets it, drops anything else, and replaces anything that looks like a folder
+path in a message with `[folder]`. Only the master sees it, and tests can be
+started only from the browser on this PC. Request files are deleted by the
+window once read; the results are saved and uploaded to this PC's own
+dashboard exactly as when the tests are started from the window's buttons.
+
 ## The monitor and the CPU load test (from collector 1.0.9)
 
 **Monitor this PC** in the portable dashboard's PC Doctor window runs the

@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     # a local Host) and only with this key. Empty (the default) = that route
     # is off. Watching the session still needs the master's sign-in.
     launcher_key: str = Field(default="", max_length=200)
+    # Set only by the portable PC Doctor window: the folder it shares with
+    # this server for the Test center (status.json, requests\). Empty (the
+    # default) = the Test center is off. See services/bench.py.
+    bench_dir: Path | None = None
     # How many proxies we run in front of the API, each adding one address to
     # X-Forwarded-For. Docker Compose: 1 (nginx). k3s: 2 (Traefik, then nginx).
     # The caller's address is that many places from the right; anything further

@@ -187,6 +187,9 @@ MASTER_ONLY = [
     ("get", "/api/live/abc"),
     ("delete", "/api/live/abc"),
     ("post", "/api/live/abc/benchmark"),
+    ("get", "/api/bench"),
+    ("post", "/api/bench/start"),
+    ("post", "/api/bench/stop"),
     ("get", "/api/settings/shop"),
     ("put", "/api/settings/shop"),
 ]
