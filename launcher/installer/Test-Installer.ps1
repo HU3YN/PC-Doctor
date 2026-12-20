@@ -150,3 +150,7 @@ try {
     Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|pcdoctor_api' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
+# Reached only when every step passed (a failure exits 1 above). Without
+# this, the exit code of the last program run here (an uninstaller, a
+# taskkill) leaked out and failed the CI step after "Setup test passed."
+exit 0
