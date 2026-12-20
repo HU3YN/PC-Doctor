@@ -39,7 +39,11 @@ if (-not $iscc) {
 if (-not $iscc) { throw 'Inno Setup was installed, but ISCC.exe was not found.' }
 # ISCC.exe's file version reads 0.0.0.0 on the runner (CI, 2026-12-20); its
 # banner, "Inno Setup 6.x.y Command-Line Compiler", names the real one.
+# Windows PowerShell turns a native program's error output into errors, which
+# 'Stop' would throw on: read the banner with errors allowed.
+$ErrorActionPreference = 'Continue'
 $banner = (& $iscc '/?' 2>&1 | Out-String)
+$ErrorActionPreference = 'Stop'
 $match = [regex]::Match($banner, 'Inno Setup (\d+(?:\.\d+)+)')
 $found = $(if ($match.Success) { $match.Groups[1].Value } else { '' })
 Write-Host "Inno Setup $found at $iscc"
