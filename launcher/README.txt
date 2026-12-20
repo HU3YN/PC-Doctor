@@ -35,9 +35,23 @@ START FROM THE ZIP (portable, nothing installed)
   After the first start there is a "PC Doctor" shortcut on the desktop and
   in the Start menu. (An installed copy leaves its shortcuts to Setup.)
 
+THE TEST CENTER
+  Every check and test runs in the background, with no black command
+  window. Start them and watch them live in the dashboard: Tests in the
+  menu (the Test center, http://127.0.0.1:8080/bench). It shows each
+  test's progress, time left and live numbers (CPU temperature, power and
+  clock, memory passes and errors, disk speed, ping times and Wi-Fi
+  signal), has a Stop button, and opens the result when it is done. Tests
+  that need administrator rights still show Windows' own question first:
+  answer Yes on this PC. The Test center starts tests only on the PC that
+  runs PC Doctor, from its own browser (not from another PC or phone).
+  Stop ends a test early and keeps what it measured so far, which is
+  still sent. Quitting PC Doctor stops a running test.
+
 THE PC DOCTOR WINDOW
-  Starting PC Doctor opens a small PC Doctor window with everything in it:
-    - Open PC Doctor                 the dashboard in your browser
+  Starting PC Doctor opens a small PC Doctor window. Its buttons start the
+  same tests as the Test center, and one line shows how far the running
+  test is:
     - Check this PC                  about a minute: crashes, shutdowns,
                                      failing drives. Windows asks to allow
                                      it; the diagnosis then opens by itself.
@@ -82,17 +96,17 @@ THE PC DOCTOR WINDOW
                                      about how long they take (about 17
                                      minutes for all). Windows asks to
                                      allow it once, at the start: all the
-                                     steps run in one administrator
-                                     window. Each result is sent to PC
-                                     Doctor as it is ready. At the end the
-                                     PC Doctor window lists each step
-                                     (passed, failed with WARNING or
-                                     CRITICAL, or skipped) and the Runs
-                                     page opens. The same button stops it:
-                                     the step running then finishes (Q or
-                                     Esc in the workup window ends a disk,
-                                     network or memory test early), the
-                                     rest do not run.
+                                     steps then run by themselves. Each
+                                     result is sent to PC Doctor as it is
+                                     ready. At the end the PC Doctor
+                                     window lists each step (passed,
+                                     failed with WARNING or CRITICAL, or
+                                     skipped) and the Runs page opens. The
+                                     same button stops it: the step
+                                     running ends early and keeps its
+                                     result so far, the rest do not run.
+    - Stop the test                  shown while a test runs: ends it
+                                     early, keeping its result so far.
     - Save event logs                the System, Application and Setup
                                      event logs as .evtx files for Event
                                      Viewer: the last 30 days or the whole
@@ -107,8 +121,10 @@ THE PC DOCTOR WINDOW
     - Monitor this PC                live temperatures, loads, clocks and
                                      power in your browser every second,
                                      with the full sensor list. Windows
-                                     asks to allow it. It runs in its own
-                                     window: press Q there to stop it.
+                                     asks to allow it. It runs in the
+                                     background: Stop the test (or Stop in
+                                     the Test center) ends it, and Show
+                                     the live page brings its page back.
     - CPU load test                  every CPU thread at full load for the
                                      time you choose (5 minutes by default),
                                      every result checked for calculation
@@ -116,8 +132,11 @@ THE PC DOCTOR WINDOW
                                      throttling, errors, score) opens by
                                      itself. The power test is the same
                                      while you start the graphics load test
-                                     on the live page in the browser. In a
-                                     running monitor: L or P in its window.
+                                     on the live page in the browser, which
+                                     opens for it.
+    - Open PC Doctor / Open the Test center
+                                     the dashboard, or its Test center, in
+                                     your browser
     - Let other PCs and phones in    so other PCs on your network can
                                      download the collector and phones can
                                      send photos. Trusted networks only.
@@ -126,7 +145,8 @@ THE PC DOCTOR WINDOW
                                      about Python: allow it on private
                                      networks only. Switching it restarts
                                      PC Doctor: a running monitor's live
-                                     page ends (start the monitor again).
+                                     page ends (stop the monitor and start
+                                     it again).
     - Start PC Doctor when I sign in to Windows
     - Check for updates              on by default: at start and then once
                                      a day PC Doctor asks GitHub whether a

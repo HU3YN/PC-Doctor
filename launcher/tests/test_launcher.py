@@ -114,11 +114,20 @@ def test_server_is_local_unless_lan_is_on():
 
 
 def test_elevated_check_refused_from_a_folder_others_can_change():
-    start_check = TRAY[
-        TRAY.index("function Start-Check") : TRAY.index("function Watch-Check")
-    ]
-    guard = start_check.index("$script:openFolder")
-    assert guard < start_check.index("Start-Process -FilePath")
+    """Every test goes through Start-BenchJob, which asks Get-BenchRefusal
+    (the folder guard) before anything starts; the buttons ask it before
+    their questions too."""
+    start = _function("Start-BenchJob")
+    assert start.index("Get-BenchRefusal -Kind $job.kind") < start.index(
+        "Start-HiddenProcess"
+    )
+    refusal = _function("Get-BenchRefusal")
+    assert (
+        "$script:openFolder -and ($Kind -eq 'network' -or $env:PCDOCTOR_NO_ELEVATE -ne '1')"
+        in refusal
+    )
+    check = _function("Start-Check")
+    assert check.index("Show-BenchRefusal -Kind 'check'") < check.index("MessageBox")
 
 
 def test_single_address_is_not_unrolled():
@@ -192,15 +201,20 @@ def test_the_launcher_key_goes_only_to_the_server():
 
 
 def test_the_monitor_runs_elevated_only_from_a_safe_folder_and_opens_the_page_here():
-    monitor = _function("Start-Monitor")
-    assert "$script:openFolder" in monitor  # the same guard as Check this PC
-    assert "-Verb RunAs" in monitor
-    assert "Watch-PCDoctor.ps1" in monitor
-    # The live page is opened by this window (not elevated), never by the monitor.
-    assert 'Start-Process "$script:url/live/$id"' in monitor
+    assert "Show-BenchRefusal -Kind 'monitor'" in _function("Start-Monitor")
+    assert "Show-BenchRefusal -Kind 'cpu'" in _function("Start-LoadTest")
+    assert "return 'Watch-PCDoctor.ps1'" in _function("Get-BenchScriptName")
+    command = _function("Get-BenchCommand")
+    assert "'-LiveUrl ' + $script:direct + $Job.livePath" in command
+    # The live page is opened by this window (not elevated), never by the
+    # monitor: for the buttons, and for the power test (its graphics load).
+    connect = _function("Connect-BenchJob")
+    assert 'Start-Process "$script:url/live/$($Job.liveSession)"' in connect
+    assert "$Job.origin -eq 'window' -or $Job.kind -eq 'power'" in connect
     # A check never picks up a load test's zip, and the monitor's zips are uploaded.
     assert "-notlike 'PCDoctor-stress-*'" in _function("Watch-Check")
     assert "PCDoctor-stress-*.zip" in _function("Watch-Monitor")
+    assert "bench = $run.bench" in _function("Watch-Monitor")
     assert "Monitor this PC" in README and "CPU load test" in README
 
 
@@ -218,10 +232,14 @@ def test_every_run_says_what_kind_it_is():
     """Watch-Check picks the zip and the words by kind: a run without one
     took memory test zips as a check's result."""
     runs = re.findall(r"\$script:checkRun = @\{[^}]*\}", TRAY)
-    assert len(runs) == 5
-    assert all("kind = '" in run for run in runs), runs
-    kinds = {re.search(r"kind = '(\w+)'", run).group(1) for run in runs}
-    assert kinds == {"check", "memory", "disk", "network", "stress"}
+    assert len(runs) == 2
+    assert all("kind = " in run for run in runs), runs
+    assert "kind = 'stress'" in _function("Watch-Monitor")
+    assert "kind = $Job.command.zipKind" in _function("Connect-BenchJob")
+    command = _function("Get-BenchCommand")
+    kinds = set(re.findall(r"\$command\.zipKind = '(\w+)'", command))
+    assert "zipKind = 'check'" in command  # the default: a check's
+    assert kinds | {"check"} == {"check", "memory", "disk", "network", "stress"}
     watch = _function("Watch-Check")
     assert "-notlike 'PCDoctor-stress-*'" in watch
     assert "(Get-ZipKind -Name $_.Name) -eq $job.kind" in watch
@@ -259,43 +277,70 @@ def test_the_zip_names_match_what_the_tests_write(script, prefix):
 
 
 def test_the_disk_and_network_tests_start_like_the_memory_test():
-    disk = _function("Start-DiskTest")
-    assert "DiskTest.cmd" in disk and "-NonInteractive" in disk
-    assert "$script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1'" in disk
-    assert "progress = $diskProgressFile" in disk and "lastSign = Get-Date" in disk
-    network = _function("Start-NetworkTest")
-    assert "NetworkTest.cmd" in network and "-NonInteractive" in network
-    assert "-Verb RunAs" not in network
-    assert "progress = $networkProgressFile" in network
-    assert "'disk-test-progress.txt'" in TRAY and "'network-test-progress.txt'" in TRAY
+    command = _function("Get-BenchCommand")
+    for script in (
+        "Collect-PCDoctor.ps1",
+        "Test-PCDoctorDisk.ps1",
+        "Test-PCDoctorNetwork.ps1",
+        "Test-PCDoctorMemory.ps1",
+        "Watch-PCDoctor.ps1",
+    ):
+        assert f"$command.file = '{script}'" in command, script
+    assert "' -NonInteractive'" in command
+    # Only the network test runs without administrator rights.
+    assert command.count("$command.elevated = $false") == 1
+    network = command[command.index("'network' {") : command.index("'memory' {")]
+    assert "$command.elevated = $false" in network
+    # The progress file doubles as the sign of life Watch-Check reads.
+    assert "progress = $Job.progressFile" in _function("Connect-BenchJob")
+    assert "lastSign = Get-Date" in _function("Connect-BenchJob")
+    # No .cmd (with its console and "press any key") is started any more.
+    for cmd in ("PCDoctor.cmd'", "DiskTest.cmd", "NetworkTest.cmd", "MemoryTest.cmd"):
+        assert f"Join-Path $collectorDir '{cmd}" not in TRAY
 
 
 def test_a_new_run_never_replaces_one_taken_while_a_question_was_open():
-    """The timer ticks while a question is open, and Watch-Monitor can hand a
-    load test's zip to $script:checkRun meanwhile. Asked again after the last
-    question, just before the run starts."""
+    """The timer ticks while a question is open: a Test center request can
+    start a test meanwhile. Asked again after the last question, just
+    before the run starts (and Start-BenchJob asks once more)."""
     for name in (
         "Start-Check",
         "Start-MemoryTest",
         "Start-DiskTest",
         "Start-NetworkTest",
+        "Start-Workup",
+        "Start-LoadTest",
+        "Start-Monitor",
     ):
         body = _function(name)
+        body = body[: body.index("\n}\n")]
         assert body.count("if (Test-CheckBusy) { return }") == 2, name
         last_busy = body.rindex("Test-CheckBusy")
-        choice = re.search(r"Show-\w+TestChoice", body)
-        last_question = max(
-            body.rindex("MessageBox]::Show"), choice.start() if choice else -1
+        question = max(
+            body.rfind("MessageBox]::Show"),
+            body.rfind("Choice"),
+            body.rfind("Show-LoadTestDialog"),
+            body.rfind("Read-TemperatureChoice"),
         )
-        assert last_question < last_busy < body.index("Start-Process -FilePath"), name
-    assert "Test-CheckBusy" in _function("Start-LoadTest")
+        assert question < last_busy < body.index("Start-WindowJob"), name
+    assert "$busy = Get-BusyReason" in _function("Start-BenchJob")
+    busy = _function("Get-BusyReason")
+    for state in (
+        "$script:benchJob",
+        "$script:workup",
+        "$script:monitorRun",
+        "$script:checkRun",
+    ):
+        assert state in busy, state
 
 
 def test_a_memory_test_whose_window_closed_does_not_lock_the_buttons_for_hours():
     watch = _function("Watch-Check")
     assert "$job.progress" in watch and "LastWriteTime -gt $job.lastSign" in watch
-    for name in ("Start-MemoryTest", "Start-DiskTest", "Start-NetworkTest"):
-        assert "lastSign = Get-Date" in _function(name), name
+    # A test whose process ended without a zip is over 20 seconds later.
+    bench = _function("Watch-BenchJob")
+    assert "((Get-Date) - $job.exitedAt).TotalSeconds -gt 20" in bench
+    assert "$alive = -not $job.process.HasExited" in bench
 
 
 def test_failures_are_seen_by_the_ci_check():
@@ -374,9 +419,12 @@ def test_a_test_still_running_past_its_limit_is_not_given_up():
     assert "if (-not $gaveUp -and $job.progress" not in watch
     assert "if ($job.progress -and -not $job.zip)" in watch
     assert "$gaveUp = $quiet -gt 5 -or $minutes -gt 2 * $job.limit" in watch
-    start = _function("Start-NetworkTest")
+    command = _function("Get-BenchCommand")
+    network = command[command.index("'network' {") : command.index("'memory' {")]
     extra = int(
-        re.search(r"\$limit = \[int\]\(\$seconds / 60\) \+ (\d+)", start).group(1)
+        re.search(
+            r"\$command\.limit = \[int\]\(\$o\.seconds / 60\) \+ (\d+)", network
+        ).group(1)
     )
     seconds = 1800
     limit = seconds // 60 + extra
@@ -520,8 +568,12 @@ def test_the_workup_steps_have_the_kinds_and_limits_of_the_buttons():
     assert "limit = $(if ($size -gt 1024) { 90 } else { 45 })" in body
     assert "limit = [int]($seconds / 60) + 15" in body
     assert "limit = $(if ($quick) { 180 } else { 600 })" in body
-    assert "$limit = $(if ($choice.size -gt 1024) { 90 } else { 45 })" in TRAY
-    assert "$limit = $(if ($choice -eq 'Standard') { 600 } else { 180 })" in TRAY
+    command = _function("Get-BenchCommand")
+    assert "$command.limit = $(if ($o.size_mb -gt 1024) { 90 } else { 45 })" in command
+    assert (
+        "$command.limit = $(if ($o.duration -eq 'Standard') { 600 } else { 180 })"
+        in command
+    )
     # The estimates come from a real workup (Ryzen 9800X3D, 32 GB DDR5):
     # check 10 s, disk 1 GB 65 s, network and CPU their time plus seconds,
     # memory Quick 3 minutes. The dialog said about 32 minutes for what took
@@ -540,7 +592,9 @@ def test_the_workup_steps_have_the_kinds_and_limits_of_the_buttons():
 def test_the_workup_window_starts_before_anything_of_the_launcher():
     """As administrator the script runs the steps and exits: no data folder,
     settings, server, mutex or window of the launcher."""
-    dispatch = TRAY.index("if ($Workup) { exit (Invoke-WorkupRunner -Plan $Workup) }")
+    dispatch = TRAY.index(
+        "if ($Workup) { exit (Invoke-WorkupRunner -Plan $Workup -Job $BenchJob) }"
+    )
     assert dispatch < TRAY.index("New-Item -ItemType Directory -Path $dataDir")
     assert dispatch < TRAY.index("$script:settings = Read-Settings")
     assert dispatch < TRAY.index("function Start-Server")
@@ -551,22 +605,25 @@ def test_the_workup_window_starts_before_anything_of_the_launcher():
 
 
 def test_the_workup_asks_for_administrator_once():
+    command = _function("Get-BenchCommand")
+    assert "'\" -Workup \"' + $Job.plan + '\"'" in command
+    assert "' -BenchJob \"' + $Job.dir + '\"'" in command
+    assert "Join-Path $PSScriptRoot 'PCDoctor-Tray.ps1'" in command
+    # Elevated once, through the one hidden start.
+    assert "$info.Verb = 'runas'" in _function("Start-HiddenProcess")
+    assert "$env:PCDOCTOR_NO_ELEVATE -ne '1'" in _function("Test-RunElevated")
     start = _function("Start-Workup")
-    assert start.count("-Verb RunAs") == 1
-    assert "$env:PCDOCTOR_NO_ELEVATE -eq '1'" in start
-    assert "'\" -Workup \"' + $plan + '\"'" in start
-    assert "Join-Path $PSScriptRoot 'PCDoctor-Tray.ps1'" in start
-    # The same guard as the other elevated buttons.
-    assert "$script:openFolder -and $env:PCDOCTOR_NO_ELEVATE -ne '1'" in start
-    assert start.index("$script:openFolder") < start.index("Start-Process -FilePath")
+    # The same guard as the other elevated buttons, before the dialog.
+    assert start.index("Show-BenchRefusal -Kind 'workup'") < start.index(
+        "Show-WorkupChoice"
+    )
     # Busy asked again after the last question, as for the buttons.
     assert start.count("if (Test-CheckBusy) { return }") == 2
     last_busy = start.rindex("Test-CheckBusy")
     assert start.index("Show-WorkupChoice") < last_busy
-    assert last_busy < start.index("Start-Process -FilePath")
-    # The monitor and a workup never run side by side.
-    assert "$script:monitorRun" in start
-    assert "$script:workup" in _function("Start-Monitor")
+    assert last_busy < start.index("Start-WindowJob")
+    # The monitor and a workup never run side by side (one job at a time).
+    assert "$script:monitorRun" in _function("Get-BusyReason")
     runner = _function("Invoke-WorkupRunner")
     assert "-Verb RunAs" not in runner
     assert "-NoNewWindow" in runner
@@ -581,14 +638,19 @@ def test_stop_runs_no_further_step():
         'Write-WorkupState "started'
     )
     assert 'Write-WorkupState "skipped $($step.id)"' in loop
-    stop = _function("Stop-Workup")
+    assert "Stop-BenchJob" in _function("Stop-Workup")
+    stop = _function("Stop-BenchJob")
     assert "Set-Content -LiteralPath $workupStopFile" in stop
-    assert "$w.stopping = $true" in stop
+    assert "$script:workup.stopping = $true" in stop
+    # The running step stops early too: the job's stop file, per step.
+    assert "$jobStop = Join-Path $Job 'stop'" in runner
+    assert "($jobStop -and (Test-Path -LiteralPath $jobStop))" in runner
     # Quitting PC Doctor stops it too: nobody would send its results.
     assert "Set-Content -LiteralPath $workupStopFile" in _function("Exit-Tray")
+    assert "if ($script:benchJob) { Stop-BenchJob }" in _function("Exit-Tray")
     # A new workup starts without an old stop or state file.
     start = _function("Start-Workup")
-    assert "@($workupStopFile, $workupStateFile," in start
+    assert "@($workupStopFile, $workupStateFile)" in _function("Start-BenchJob")
     # The button is its Stop button.
     assert "if ($script:workup) { Stop-Workup; return }" in start
     menu = _function("Update-Menu")
@@ -693,10 +755,8 @@ def test_no_second_workup_runs_beside_one_still_running():
     assert held.index("catch [System.IO.FileNotFoundException]") < held.index(
         "catch [System.IO.IOException] {\n        return $true"
     )
-    start = _function("Start-Workup")
-    assert start.index("if (Test-WorkupWindowOpen) {") < start.index(
-        "Show-WorkupChoice"
-    )
+    refusal = _function("Get-BenchRefusal")
+    assert "$Kind -eq 'workup' -and (Test-WorkupWindowOpen)" in refusal
     assert "$workupLockFile = Join-Path $workupRuns 'workup-lock.txt'" in TRAY
     # The CI check holds the lock and sees it.
     check = TRAY[TRAY.index("if ($Check) {") :]
@@ -946,3 +1006,304 @@ def test_the_update_check_is_documented():
     assert "api.github.com" in README
     threat = (REPO / "docs" / "threat-model.md").read_text(encoding="utf-8")
     assert "The update check" in threat and "PC Doctor's Setup" in threat
+
+
+# ---------------------------------------------------------------- Test center
+
+
+def test_the_bench_folder_is_the_contracts_and_only_the_server_is_told():
+    assert "$benchDir = Join-Path $homeDir 'bench'" in TRAY
+    assert "$benchRequests = Join-Path $benchDir 'requests'" in TRAY
+    assert "$benchJobs = Join-Path $benchDir 'jobs'" in TRAY
+    assert "$benchStatusFile = Join-Path $benchDir 'status.json'" in TRAY
+    assert (
+        "if ($script:benchReady) { $info.EnvironmentVariables['PCDOCTOR_BENCH_DIR'] = $benchDir }"
+        in _function("Start-Server")
+    )
+    assert "$env:PCDOCTOR_BENCH_DIR" not in TRAY
+    # Made by the launcher, user-only from the start, never a link and never
+    # open to other accounts; otherwise the Test center stays off.
+    init = _function("Initialize-BenchFolder")
+    assert "foreach ($folder in @($benchDir, $benchRequests, $benchJobs))" in init
+    assert "New-UserOnlyFolder $folder" in init
+    assert "ReparsePoint" in init and "Test-FolderOpenToOthers -Folder $folder" in init
+    folder = _function("New-UserOnlyFolder")
+    assert "SetAccessRuleProtection($true, $false)" in folder
+    assert "'S-1-5-18', 'S-1-5-32-544'" in folder
+    assert "[System.IO.Directory]::CreateDirectory($Path, $security)" in folder
+    # Tests left running hidden by a launcher that was killed are stopped,
+    # only by the one launcher (after the mutex), before its server starts.
+    assert "'stop'), 'stop')" in init
+    main = TRAY[TRAY.index("$mutex = New-Object System.Threading.Mutex") :]
+    assert (
+        main.index("exit 0")
+        < main.index("Initialize-BenchFolder")
+        < main.index("Start-Server")
+    )
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    assert check.index("Initialize-BenchFolder") < check.index("Start-Server")
+
+
+def test_old_job_folders_are_removed_file_by_file():
+    """PowerShell 5.1's Remove-Item -Recurse can follow a link: only the
+    files a job writes are removed, then the empty folder."""
+    remove = _function("Remove-BenchJobFolder")
+    assert "-Recurse" not in remove
+    assert "[System.IO.Directory]::Delete($Path, $false)" in remove
+
+
+def _ps_list(body: str, start: str) -> list[str]:
+    line = body[body.index(start) :].split("\n", 1)[0]
+    return re.findall(r"'([^']+)'", line.split("@(", 1)[1])
+
+
+def test_requests_take_only_the_contracts_kinds_and_options():
+    assert _ps_list(TRAY, "$benchKinds = @(") == [
+        "check",
+        "disk",
+        "network",
+        "cpu",
+        "power",
+        "memory",
+        "workup",
+        "monitor",
+    ]
+    assert _ps_list(TRAY, "$benchSteps = @(") == [
+        "check",
+        "disk",
+        "network",
+        "cpu",
+        "memory",
+    ]
+    options = _function("ConvertTo-BenchOptions")
+    allowed = dict(re.findall(r"'(\w+)' \{ \$allowed = @\(([^)]*)\) \}", options))
+    allowed = {k: re.findall(r"'(\w+)'", v) for k, v in allowed.items()}
+    assert allowed == {
+        "disk": ["drive", "size_mb"],
+        "network": ["seconds"],
+        "cpu": ["seconds", "temps"],
+        "power": ["seconds", "temps"],
+        "memory": ["duration"],
+        "workup": ["steps", "temps"],
+        # Not in the first contract: the monitor reads temperatures only
+        # with the driver, so it takes temps too.
+        "monitor": ["temps"],
+    }
+    # check takes no options at all: nothing else is allowed.
+    assert "$allowed = @()" in options
+    assert "Get-JsonExtraName $Options $allowed" in options
+    # The values the Test center offers, nothing else, with exact types.
+    assert "@(1024, 4096) -notcontains $size" in options
+    assert "@(120, 600, 1800) -notcontains $seconds" in options
+    assert "@(60, 120, 300, 600, 900, 1800) -notcontains $seconds" in options
+    assert "Get-BenchEnum $duration @('Quick', 'Standard')" in options
+    assert "$drive -cnotmatch '^[A-Za-z]\\z'" in options
+    assert "$temps -isnot [bool]" in options
+    assert "Test-IsJsonInteger $size" in options
+    assert "if ($index -le $last)" in options  # in order, each once
+    # Field names are matched with their case.
+    assert "$property.Name -ceq $Name" in _function("Get-JsonValue")
+    assert "$Allowed -cnotcontains $property.Name" in _function("Get-JsonExtraName")
+
+
+def test_a_request_is_read_once_recent_and_by_its_own_name():
+    request = _function("ConvertFrom-BenchRequest")
+    assert "$id -cnotmatch $benchIdPattern" in request
+    assert (
+        "$benchIdPattern = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z'"
+        in TRAY
+    )
+    assert "$version -ne 1" in request and "$Text.Length -gt 4096" in request
+    assert "TotalMinutes) -gt 2" in request
+    # A stop has only v, id and action; a start may add kind and options.
+    assert "$allowed = @('v', 'id', 'action', 'requested_at')" in request
+    assert "$allowed += @('kind', 'options')" in request
+    watch = _function("Watch-Requests")
+    # The server's .<id>.tmp files are never read; only <id>.json.
+    pattern = re.search(r"\$_\.Name -cmatch '([^']+)'", watch).group(1)
+    regex = re.compile(pattern.replace("\\z", "\\Z"))
+    assert regex.match("6f1c2b8e-3d1a-4f5e-9b7c-1a2b3c4d5e6f.json")
+    assert not regex.match(".6f1c2b8e-3d1a-4f5e-9b7c-1a2b3c4d5e6f.tmp")
+    assert not regex.match(".6f1c.json")
+    assert not regex.match("a.json.tmp")
+    # Age by the file's own time (stop requests carry no requested_at).
+    assert "($now - $file.LastWriteTimeUtc).TotalMinutes) -gt 2" in watch
+    assert watch.index("Remove-Item -LiteralPath $file.FullName") < watch.index(
+        "Invoke-BenchRequest"
+    )
+    assert "ReparsePoint" in watch and "$file.Length -le 4096" in watch
+    # The start request's id is the job's id.
+    invoke = _function("Invoke-BenchRequest")
+    assert "-Id $Request.id -Origin 'app'" in invoke
+    assert "Add-BenchRefused" in invoke
+
+
+def test_no_test_shows_a_console_window():
+    hidden = _function("Start-HiddenProcess")
+    assert (
+        "$info.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden" in hidden
+    )
+    assert "$info.CreateNoWindow = $true" in hidden
+    assert "$info.UseShellExecute = $false" in hidden
+    assert "$info.FileName = $powershellExe" in hidden
+    # Every test, the workup and the event logs start there.
+    assert "Start-HiddenProcess -Arguments $job.command.arguments" in _function(
+        "Start-BenchJob"
+    )
+    assert "Start-HiddenProcess -Arguments $command" in _function("Save-EventLogs")
+    # Nothing else starts PowerShell or a .cmd with a window: the only other
+    # PowerShell start is the workup's steps, in its own hidden console.
+    starts = re.findall(r"Start-Process[^\n]*", TRAY)
+    for line in starts:
+        assert ".cmd" not in line, line
+        if "$powershell" in line or "powershell" in line.lower():
+            assert "-NoNewWindow" in line, line
+    assert "-Verb RunAs" not in TRAY
+
+
+def test_the_status_file_has_the_contracts_shape():
+    status = _function("Write-BenchStatus")
+    keys = re.findall(
+        r"^\s+(\w+) = ", status[status.index("$status = [ordered]@{") :], re.MULTILINE
+    )
+    assert keys[:6] == ["v", "updated_at", "app_version", "busy", "job", "history"]
+    assert "-Depth 12 -Compress" in status
+    assert "[System.IO.File]::Replace($temporary, $benchStatusFile, $null)" in status
+    assert "$every = $(if ($busy) { 0.9 } else { 4.9 })" in status
+    job = _function("ConvertTo-BenchJobStatus")
+    for key in (
+        "id",
+        "kind",
+        "label",
+        "started_at",
+        "state",
+        "progress",
+        "run_id",
+        "run_url",
+        "error",
+        "steps",
+    ):
+        assert f"{key} = " in job, key
+    assert '"/runs/$($Job.runId)"' in job
+    assert "'^[A-Za-z0-9_-]{1,64}\\z'" in _function("Test-RunId")
+    assert "Test-RunId $answer.run.id" in _function("Watch-Check")
+    history = _function("Complete-BenchJob")
+    for key in ("id", "kind", "label", "finished_at", "state", "run_id", "run_url"):
+        assert f"{key} = " in history, key
+    assert "$script:benchHistory.Count -gt 10" in history
+    steps = _function("Update-BenchSteps")
+    for key in ("id", "label", "state", "run_id", "progress"):
+        assert f"{key} = " in steps, key
+    states = set(re.findall(r"\{ '(\w+)' \}", steps)) | {"failed"}
+    assert states == {"pending", "running", "passed", "skipped", "failed"}
+    assert "\"yyyy-MM-dd'T'HH:mm:ss'Z'\"" in _function("Format-BenchTime")
+    # Job states: exactly the contract's.
+    used = set(re.findall(r"-State '(\w+)'", TRAY)) | set(
+        re.findall(r"\$job\.state = '(\w+)'", TRAY)
+    )
+    used |= set(re.findall(r"'(stopped|done)' \}", TRAY))
+    assert used <= {
+        "waiting_for_admin",
+        "running",
+        "uploading",
+        "done",
+        "failed",
+        "stopped",
+    }
+    assert {"waiting_for_admin", "running", "uploading", "failed", "stopped"} <= used
+
+
+def test_progress_files_pass_on_only_known_fields():
+    live = _function("ConvertTo-BenchLive")
+    for name in (
+        "mb_s",
+        "iops",
+        "errors",
+        "wifi_signal_pct",
+        "last_ms",
+        "loss_pct",
+        "median_ms",
+        "pass",
+        "passes_min",
+        "pattern",
+        "gb_s",
+        "gb_tested",
+        "threads",
+        "units_per_s",
+        "cpu_temp_c",
+        "cpu_power_w",
+        "cpu_clock_mhz",
+        "load",
+        "step",
+        "test",
+    ):
+        assert f"'{name}'" in live, name
+    assert "@('router', '1.1.1.1', '8.8.8.8')" in live
+    progress = _function("ConvertTo-BenchProgress")
+    assert "Get-PlainText (Get-JsonValue $Object 'phase') 120" in progress
+    assert "Get-PlainText (Get-JsonValue $Object 'message') 300" in progress
+    assert "'^PCDoctor-[A-Za-z0-9_.-]{1,100}\\.zip\\z'" in progress
+    assert "@('ok', 'stopped', 'error')" in progress
+    number = _function("Get-BenchNumber")
+    assert "IsNaN" in number and "IsInfinity" in number
+    read = _function("Read-BenchProgress")
+    assert "$item.Length -gt 65536" in read and "ReparsePoint" in read
+
+
+def test_stop_uses_the_stop_file_and_quitting_stops_a_hidden_test():
+    stop = _function("Stop-BenchJob")
+    assert "[System.IO.File]::WriteAllText($job.stopFile, 'stop')" in stop
+    command = _function("Get-BenchCommand")
+    assert (
+        "' -ProgressJson \"' + $Job.progressFile + '\" -StopFile \"' + $Job.stopFile + '\"'"
+        in command
+    )
+    assert "Test-ScriptTakesProgress -Path $path" in command
+    # The tests never delete the stop file: the launcher does at the end.
+    assert "Remove-Item -LiteralPath $Job.stopFile" in _function("Complete-BenchJob")
+    assert "if ($script:benchJob) { Stop-BenchJob }" in _function("Exit-Tray")
+    assert "-not $script:benchJob" in _function("Confirm-Quit")
+    # A hidden monitor never runs for ever.
+    assert "-MaxSeconds 43200" in command
+
+
+def test_the_collector_scripts_take_the_test_center_parameters_when_merged():
+    """Test-ScriptTakesProgress looks for these exact declarations; a
+    collector from before them runs without live progress."""
+    takes = _function("Test-ScriptTakesProgress")
+    assert "'\\[string\\]\\$ProgressJson\\b'" in takes
+    assert "'\\[string\\]\\$StopFile\\b'" in takes
+
+
+def test_the_window_is_a_small_launcher_with_the_test_center():
+    window = _function("New-Window")
+    assert "$ui.quick = New-Button 'Check this PC' $true" in window
+    assert "$ui.open = New-Button 'Open PC Doctor' $false" in window
+    assert "$ui.bench = New-Button 'Open the Test center' $false" in window
+    assert 'Start-Process "$script:url/bench"' in window
+    assert "$ui.stop = New-Button 'Stop the test' $false" in window
+    order = window[window.index("foreach ($control in @($title") :]
+    assert (
+        order.index("$ui.checkRow")
+        < order.index("$ui.workup")
+        < order.index("$ui.checkNote")
+    )
+    assert "Confirm-BenchStop" in window
+    assert "Open the Test center" in README
+
+
+def test_the_ci_check_drives_the_test_center():
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    assert "ConvertFrom-BenchRequest -Text $text -Now $now" in check
+    assert "ConvertTo-BenchProgress (ConvertFrom-Json" in check
+    assert "Write-BenchStatus -Force" in check
+    for kind in (
+        '"kind":"check"',
+        '"kind":"workup"',
+        '"kind":"cpu"',
+        '"kind":"network"',
+        '"kind":"monitor"',
+    ):
+        assert kind in check, kind
+    assert '"action":"stop"' in check
+    assert "MainWindowHandle -ne [IntPtr]::Zero" in check
