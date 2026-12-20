@@ -344,6 +344,35 @@ Describe 'The load test kernels' {
     # compiles to optimized code and gets exactly the scalar answer. Only a
     # real PC shows the power and temperature.
     BeforeAll {
+        if ($PSVersionTable.PSEdition -ne 'Core') {
+            # Windows PowerShell 5.1 takes Vector<T> from the collector's own
+            # System.Numerics.Vectors (tools\lhm, from 1.0.10). The unit tests
+            # run before anything fetches the tools, so fetch that one package
+            # here by its pin, as collector_build.py does.
+            $pins = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\temperature-tools.json') -Raw | ConvertFrom-Json
+            $pin = @($pins.libraries) | Where-Object { [string]$_.id -eq 'system.numerics.vectors' } | Select-Object -First 1
+            $lhm = Join-Path $TestDrive 'tools\lhm'
+            $null = New-Item -ItemType Directory -Path $lhm -Force
+            $package = Join-Path $TestDrive 'vectors.nupkg'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $url = 'https://api.nuget.org/v3-flatcontainer/{0}/{1}/{0}.{1}.nupkg' -f $pin.id, $pin.version
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                try {
+                    Invoke-WebRequest -Uri $url -OutFile $package -UseBasicParsing -TimeoutSec 60
+                    break
+                } catch {
+                    if ($attempt -ge 3) { throw }
+                    Start-Sleep -Seconds (5 * $attempt)
+                }
+            }
+            (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash | Should -Be ([string]$pin.sha256).ToUpperInvariant()
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($package)
+            try {
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry([string]$pin.dll), (Join-Path $lhm 'System.Numerics.Vectors.dll'), $true)
+            } finally { $archive.Dispose() }
+            & (Get-Module PCDoctorCollector) { param($Dir) $script:LoadToolsDir = $Dir; $script:LoadKernel = $null } (Join-Path $TestDrive 'tools')
+        }
         $script:Kernel = InModuleScope PCDoctorCollector { Select-PCDoctorLoadKernel }
         $script:Built = InModuleScope PCDoctorCollector {
             $built = @{}
@@ -356,17 +385,24 @@ Describe 'The load test kernels' {
         $script:Built.scalar | Should -BeTrue
         # PowerShell 7 has Vector<T>; Windows PowerShell 5.1 has at least
         # Vector4 (.NET Framework 4.6 and later).
-        ($script:Built.vector -or $script:Built.vector4) | Should -BeTrue
-        if ($PSVersionTable.PSEdition -eq 'Core') { $script:Built.vector | Should -BeTrue }
+        $script:Built.vector4 | Should -BeTrue
+        # Vector<T>: built into PowerShell 7, and on Windows PowerShell 5.1
+        # from the bundled System.Numerics.Vectors.
+        $script:Built.vector | Should -BeTrue
     }
 
-    It 'runs a vector kernel, not scalar code, on a CPU with SSE or AVX' {
-        $script:Kernel.Name | Should -BeIn @('PCDoctorLoadKernelVector', 'PCDoctorLoadKernelVector4')
-        if ($PSVersionTable.PSEdition -eq 'Core') {
-            $script:Kernel.Name | Should -Be 'PCDoctorLoadKernelVector'
-            # GitHub's runners have AVX2: 8 floats per instruction.
-            [PCDoctorLoadKernelVector]::Lanes | Should -BeGreaterOrEqual 4
-        }
+    It 'runs the Vector<T> kernel, not Vector4 or scalar code, on a CPU with AVX2' {
+        # GitHub's runners have AVX2: 8 floats per instruction, on Windows
+        # PowerShell 5.1 as on PowerShell 7.
+        $script:Kernel.Name | Should -Be 'PCDoctorLoadKernelVector'
+        [PCDoctorLoadKernelVector]::Lanes | Should -BeGreaterOrEqual 8
+    }
+
+    It 'takes Vector<T> on Windows PowerShell 5.1 from the bundled, checked file' -Skip:($PSVersionTable.PSEdition -eq 'Core') {
+        $vectors = @([PCDoctorLoadKernelVector].Assembly.GetReferencedAssemblies() | Where-Object { $_.Name -eq 'System.Numerics.Vectors' })
+        $vectors.Count | Should -Be 1
+        $vectors[0].Version | Should -Be ([version]'4.1.6.0')
+        [System.Numerics.Vector[float]].Assembly.GetName().Version | Should -Be ([version]'4.1.6.0')
     }
 
     It 'has every kernel get exactly the scalar answer' {
@@ -427,6 +463,17 @@ public static class PCDoctorFaultyLoadKernel {
         $errors | Should -BeGreaterThan 0
         $errors | Should -BeLessThan $units
         $status.FirstErrorSeconds | Should -BeGreaterOrEqual 0
+    }
+}
+
+Describe 'Get-PCDoctorVectorsLibrary' {
+    It 'takes only the pinned System.Numerics.Vectors.dll' {
+        $tools = Join-Path $TestDrive 'tools'
+        $lhm = Join-Path $tools 'lhm'
+        $null = New-Item -ItemType Directory -Path $lhm -Force
+        & (Get-Module PCDoctorCollector) { param($Dir) Get-PCDoctorVectorsLibrary -ToolsDir $Dir } $tools | Should -BeNullOrEmpty
+        [System.IO.File]::WriteAllBytes((Join-Path $lhm 'System.Numerics.Vectors.dll'), [byte[]](1..64))
+        & (Get-Module PCDoctorCollector) { param($Dir) Get-PCDoctorVectorsLibrary -ToolsDir $Dir } $tools | Should -BeNullOrEmpty
     }
 }
 

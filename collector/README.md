@@ -391,7 +391,12 @@ unit busy: each thread turns 1024 pairs of numbers and mixes 2048 integers
 in its own 16 KB, with the widest vector instructions this PowerShell can
 use (`vector`: `Vector<T>`, 8 numbers per instruction with AVX2; `vector4`:
 SSE, 4; `scalar`: plain code), and the monitor names the one it uses when
-the test starts. The score is only comparable between runs of the same load
+the test starts. Windows PowerShell 5.1 (the PC Doctor window) has no
+`Vector<T>` of its own: from 1.0.10 it takes it from
+`tools\lhm\System.Numerics.Vectors.dll`, which the zip already carries for the
+temperature reader (package 4.6.1, MIT), after checking it against its
+SHA-256 in `temperature-tools.json`. A copy without it (from git, before the
+temperature files are fetched) runs `vector4`. The score is only comparable between runs of the same load
 test version and kernel (`load_version` and `load` in `stress_test`).
 
 ```powershell

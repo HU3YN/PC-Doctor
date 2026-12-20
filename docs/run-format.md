@@ -362,8 +362,10 @@ means the same as `null`.
   `gpu_power_w` in `sensors.csv` during the test, or `null` without a
   reading), `load_version` (the load test's version: missing in runs of
   version 1; 2 from 2026-12-19), `load` (the kernel that ran: `vector` for
-  `Vector<T>`, AVX2 on most PCs; `vector4` for SSE, 4 numbers per
-  instruction; `scalar` for plain code; from version 2) and `load_lanes`
+  `Vector<T>`, AVX2 on most PCs, on Windows PowerShell 5.1 from collector
+  1.0.10 with the bundled `tools/lhm/System.Numerics.Vectors.dll`;
+  `vector4` for SSE, 4 numbers per instruction; `scalar` for plain code;
+  from version 2) and `load_lanes`
   (numbers per instruction: 8 with AVX2, 4, or 1). A work unit is a fixed
   floating-point and integer sequence whose answer is worked out once when
   the test starts and compared bit for bit after every unit. Version 1 was

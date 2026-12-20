@@ -13,7 +13,7 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
-$script:CollectorVersion = '1.0.9'
+$script:CollectorVersion = '1.0.10'
 $script:SchemaVersion = 1
 $script:Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $script:ForegroundUnavailable = $false
@@ -3998,8 +3998,8 @@ $script:LoadKernelTypes = [ordered]@{
 
 $script:LoadKernelSources = @{
     # Vector<T>: as wide as the CPU and the runtime allow (8 floats with
-    # AVX2). Built into PowerShell 7; on Windows PowerShell 5.1 only from
-    # System.Numerics.Vectors 4.1, which some PCs have from other programs.
+    # AVX2). Built into PowerShell 7; on Windows PowerShell 5.1 from
+    # System.Numerics.Vectors 4.1.x, which the collector carries (from 1.0.10).
     vector  = @'
 using System;
 using System.Numerics;
@@ -4202,29 +4202,124 @@ public static class PCDoctorLoadKernelScalar {
 '@
 }
 
+# Vector<T> on Windows PowerShell 5.1 comes from System.Numerics.Vectors
+# 4.1.x, which .NET Framework does not have (only a facade of 4.0.0.0). The
+# collector carries it: tools\lhm\System.Numerics.Vectors.dll, package 4.6.1
+# (assembly 4.1.6.0, no dependencies on .NET Framework 4.6.2 and later),
+# fetched from nuget.org and checked by SHA-256 with the temperature
+# libraries (temperature-tools.json). It is read once, checked against its
+# pin, and loaded from those checked bytes, so no file can be swapped between
+# the check and the load. $script:LoadToolsDir: the tools folder (a test
+# points it elsewhere).
+$script:LoadToolsDir = Join-Path $PSScriptRoot 'tools'
+
+# Hands the checked System.Numerics.Vectors to the runtime when the load
+# kernel asks for it: an assembly loaded from bytes is not found by name on
+# its own. Written in C#, not as a PowerShell handler, because the kernel's
+# threads have no PowerShell to run one. Answers only for
+# System.Numerics.Vectors 4.1 or later, up to the loaded version, with
+# Microsoft's key.
+$script:LoadVectorsResolverSource = @'
+using System;
+using System.Reflection;
+
+public static class PCDoctorVectorsResolver {
+    static readonly object gate = new object();
+    static Assembly loaded;
+    public static string Register(byte[] image) {
+        lock (gate) {
+            if (loaded == null) {
+                loaded = Assembly.Load(image);
+                AppDomain.CurrentDomain.AssemblyResolve += Resolve;
+            }
+            return loaded.FullName;
+        }
+    }
+    static Assembly Resolve(object sender, ResolveEventArgs args) {
+        Assembly have = loaded;
+        if (have == null || args == null || args.Name == null) { return null; }
+        AssemblyName wanted;
+        try { wanted = new AssemblyName(args.Name); } catch (Exception) { return null; }
+        AssemblyName own = have.GetName();
+        if (!string.Equals(wanted.Name, own.Name, StringComparison.OrdinalIgnoreCase)) { return null; }
+        if (wanted.Version != null && (wanted.Version < new Version(4, 1, 0, 0) || wanted.Version > own.Version)) { return null; }
+        byte[] token = wanted.GetPublicKeyToken();
+        if (token != null && token.Length > 0 && BitConverter.ToString(token) != BitConverter.ToString(own.GetPublicKeyToken())) { return null; }
+        return have;
+    }
+}
+'@
+
+function Get-PCDoctorVectorsLibrary {
+    # The bundled System.Numerics.Vectors.dll, read once and checked against
+    # its pin in temperature-tools.json: @{ Path; Bytes }, or $null when it
+    # is missing or not the pinned file.
+    param([string]$ToolsDir = $script:LoadToolsDir)
+    $pinFile = Join-Path $PSScriptRoot 'temperature-tools.json'
+    try { $pins = Get-Content -LiteralPath $pinFile -Raw -ErrorAction Stop | ConvertFrom-Json } catch { return $null }
+    $pin = @($pins.libraries) | Where-Object { [string]$_.id -eq 'system.numerics.vectors' } | Select-Object -First 1
+    if (-not $pin -or -not $pin.dll_sha256) { return $null }
+    $name = (([string]$pin.dll) -split '/')[-1]
+    if ($name -ne 'System.Numerics.Vectors.dll') { return $null }
+    $path = Join-Path (Join-Path $ToolsDir 'lhm') $name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    try { $bytes = [System.IO.File]::ReadAllBytes($path) } catch { return $null }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $hash = [System.BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') } finally { $sha.Dispose() }
+    if ($hash -ne ([string]$pin.dll_sha256).ToUpperInvariant()) {
+        Write-Verbose "$path is not the pinned file; not used."
+        return $null
+    }
+    return [ordered]@{ Path = $path; Bytes = $bytes }
+}
+
 function Add-PCDoctorLoadKernel {
     # Compiles one kernel of the load test ('vector', 'vector4' or
     # 'scalar'); $true when its type is there. $false when this PowerShell
     # cannot build it (no Vector<T> on Windows PowerShell 5.1 without
-    # System.Numerics.Vectors 4.1).
+    # System.Numerics.Vectors 4.1: the bundled copy is missing or not the
+    # pinned file, and no other program put it in the GAC).
     param([ValidateSet('vector', 'vector4', 'scalar')][string]$Name)
     $typeName = $script:LoadKernelTypes[$Name]
     if ($typeName -as [type]) { return $true }
     $references = New-Object System.Collections.Generic.List[string]
+    $compileFolder = $null
     if ($Name -ne 'scalar' -and $PSVersionTable.PSEdition -ne 'Core') {
         # Windows PowerShell 5.1 compiles with csc.exe, which needs the
         # assembly's file. On .NET Framework 4.6+ Vector4 is in
         # System.Numerics 4.0.0.0 (System.Numerics.Vectors 4.0.0.0 is only a
         # facade, not in the GAC: CI on 2026-12-19 fell back to scalar code
         # when only that was tried). Vector<T> is only in
-        # System.Numerics.Vectors 4.1.x (from its package, in the GAC when
-        # another program put it there).
+        # System.Numerics.Vectors 4.1.x: the collector's own copy first,
+        # then one in the GAC if another program put it there.
+        if ($Name -eq 'vector') {
+            $library = Get-PCDoctorVectorsLibrary
+            if ($library) {
+                try {
+                    if (-not ('PCDoctorVectorsResolver' -as [type])) { Add-PCDoctorType -Source $script:LoadVectorsResolverSource }
+                    Write-Verbose ('Bundled ' + [PCDoctorVectorsResolver]::Register($library.Bytes))
+                    $reference = $library.Path
+                    if (Test-PCDoctorAdmin) {
+                        # As administrator, csc.exe reads the checked bytes
+                        # from a folder only administrators can write, not
+                        # from the collector's folder (a USB stick, Downloads).
+                        $compileFolder = New-PCDoctorSecureFolder -Prefix 'pcdoctor-vec'
+                        $reference = Join-Path $compileFolder 'System.Numerics.Vectors.dll'
+                        [System.IO.File]::WriteAllBytes($reference, [byte[]]$library.Bytes)
+                    }
+                    $references.Add($reference)
+                } catch {
+                    Write-Verbose "The bundled System.Numerics.Vectors could not be loaded: $($_.Exception.Message)"
+                }
+            }
+        }
         $names = $(if ($Name -eq 'vector') {
                 @('System.Numerics.Vectors, Version=4.1.4.0', 'System.Numerics.Vectors, Version=4.1.3.0')
             } else {
                 @('System.Numerics, Version=4.0.0.0', 'System.Numerics.Vectors, Version=4.0.0.0')
             })
         foreach ($assemblyName in $names) {
+            if ($references.Count -gt 0) { break }
             try {
                 $assembly = [System.Reflection.Assembly]::Load("$assemblyName, Culture=neutral, PublicKeyToken=b77a5c561934e089")
             } catch {
@@ -4235,7 +4330,7 @@ function Add-PCDoctorLoadKernel {
                     continue
                 }
             }
-            if ($assembly.Location) { $references.Add($assembly.Location); break }
+            if ($assembly.Location) { $references.Add($assembly.Location) }
         }
         if ($references.Count -eq 0) { return $false }
     }
@@ -4245,6 +4340,8 @@ function Add-PCDoctorLoadKernel {
     } catch {
         Write-Verbose "The $Name load kernel did not compile: $($_.Exception.Message)"
         return $false
+    } finally {
+        if ($compileFolder) { Remove-Item -LiteralPath $compileFolder -Recurse -Force -ErrorAction SilentlyContinue }
     }
     return [bool]($typeName -as [type])
 }

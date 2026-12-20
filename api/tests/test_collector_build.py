@@ -112,6 +112,25 @@ def test_the_real_pins_are_complete_and_well_formed():
         assert lib.name in listing and lib.version in listing
 
 
+def test_the_load_test_vectors_library_stays_pinned():
+    """The CPU load test on Windows PowerShell 5.1 takes Vector<T> from
+    tools/lhm/System.Numerics.Vectors.dll (collector 1.0.10): the package
+    4.6.1, whose .NET Framework DLL is assembly 4.1.6.0 with no dependencies.
+    PCDoctorCollector.psm1 looks it up by this id and file name, and the
+    Pester test pins its assembly version, so a change here needs both."""
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[2] / "collector"
+    pins = json.loads((folder / "temperature-tools.json").read_text(encoding="utf-8"))
+    vectors = [lib for lib in pins["libraries"] if lib["id"] == "system.numerics.vectors"]
+    assert len(vectors) == 1
+    assert vectors[0]["version"] == "4.6.1"
+    assert vectors[0]["dll"] == "lib/net462/System.Numerics.Vectors.dll"
+    module = (folder / "PCDoctorCollector.psm1").read_text(encoding="ascii")
+    assert "'system.numerics.vectors'" in module
+    assert "'System.Numerics.Vectors.dll'" in module
+
+
 def test_verified_temperature_tools_and_licences_are_packed(client, monkeypatch, tmp_path):
     from pcdoctor_api.config import get_settings
 
