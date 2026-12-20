@@ -9,7 +9,7 @@ from typing import Any
 
 from pcdoctor_analysis.loader import RunData
 from pcdoctor_analysis.model import Severity, Thresholds
-from pcdoctor_analysis.rules import disktest, events, performance, safety, system
+from pcdoctor_analysis.rules import battery, disktest, events, performance, safety, system
 
 from .conftest import make_frames, make_run, make_sensors
 
@@ -162,6 +162,24 @@ def test_battery_alone_makes_it_a_laptop():
     specs = laptop_specs(system={"type": "unknown"})
     run = make_run(specs=specs, events=LIMIT_EVENTS)
     assert events.firmware_speed_limit(run, T)[0].severity is Severity.INFO
+
+
+def test_battery_null_with_a_battery_report_is_still_a_battery():
+    # This HP has no root/wmi battery classes, so specs.json "battery" is
+    # null in every run; only powercfg's battery report has the numbers.
+    specs = laptop_specs(battery=None, system={"type": "unknown"})
+    facts = battery.battery_facts(make_run(specs=specs))
+    assert facts is not None and facts.from_report and facts.cycles == 114
+    assert events._on_laptop(make_run(specs=specs))
+    # 95.8% health: judged (an empty list, not None for "cannot tell"), no finding.
+    run = make_run(specs=specs)
+    assert system.battery_worn(run, T) == []
+    assert not battery.battery_cycles_high(run, T)
+    # The same laptop with a worn battery is judged from the report.
+    specs["battery_report"]["full_charge_capacity_mwh"] = 30000
+    (finding,) = system.battery_worn(make_run(specs=specs), T)
+    assert finding.severity is Severity.WARNING
+    assert finding.evidence["from_battery_report"] is True
 
 
 def test_firmware_limit_on_a_laptop_still_warns_with_a_slow_cpu_or_throttling():
