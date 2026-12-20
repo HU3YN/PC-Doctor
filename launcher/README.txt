@@ -1,10 +1,26 @@
 PC Doctor - dashboard for Windows
 =================================
 
-Nothing to install: Python, the dashboard, the collector and photo reading
-are all in this folder.
+Python, the dashboard, the collector and photo reading are all in this
+folder. There are two ways to get it, with the same files: the Setup
+(PCDoctor-Setup-<version>.exe) or this zip.
 
-START
+INSTALL WITH SETUP (the easy way)
+  1. Run PCDoctor-Setup-<version>.exe from the dashboard release.
+     Windows SmartScreen may say it protected your PC: choose More info >
+     Run anyway. The Setup is not code-signed (check it with the SHA-256 or
+     "gh attestation verify" on the release page).
+  2. Click Install. No administrator rights are needed: it installs for
+     your Windows account only, into %LOCALAPPDATA%\Programs\PC Doctor,
+     with a Start menu shortcut and, if ticked, a desktop shortcut.
+  3. Leave "Start PC Doctor" ticked and click Finish. Your browser opens PC
+     Doctor. The first time, choose a name and a password.
+
+  To update, run the newer Setup: it closes PC Doctor first, replaces the
+  program and keeps your data. To remove it: Settings > Apps > Installed
+  apps > PC Doctor > Uninstall (see REMOVE).
+
+START FROM THE ZIP (portable, nothing installed)
   1. Unzip the whole folder somewhere it can stay, inside your own folders
      (for example Documents). Not straight into C:\, onto a second drive
      or onto a USB stick: there other accounts on this PC could change its
@@ -17,7 +33,7 @@ START
      password. That is all the setup there is.
 
   After the first start there is a "PC Doctor" shortcut on the desktop and
-  in the Start menu.
+  in the Start menu. (An installed copy leaves its shortcuts to Setup.)
 
 THE PC DOCTOR WINDOW
   Starting PC Doctor opens a small PC Doctor window with everything in it:
@@ -112,6 +128,18 @@ THE PC DOCTOR WINDOW
                                      PC Doctor: a running monitor's live
                                      page ends (start the monitor again).
     - Start PC Doctor when I sign in to Windows
+    - Check for updates              on by default: at start and then once
+                                     a day PC Doctor asks GitHub whether a
+                                     newer dashboard release is out. If one
+                                     is, the window says so at the top,
+                                     with a "Download the update" button
+                                     that opens the release page in your
+                                     browser. Nothing is downloaded or
+                                     installed by itself. The request is an
+                                     ordinary HTTPS request to
+                                     api.github.com and sends nothing about
+                                     this PC or you; if it fails, only the
+                                     log says so. Untick it to stop asking.
     - Open the data folder / Open the log
     - Quit PC Doctor                 asks first while a check, test or
                                      the monitor is still running
@@ -129,8 +157,10 @@ THE PC DOCTOR WINDOW
 YOUR DATA
   Runs, photos, the work log and settings are kept in
       %LOCALAPPDATA%\PC Doctor
-  not in this folder. To update: Quit from the PC Doctor window, unzip the new version,
-  start it (the shortcuts move to the new copy), then delete the old folder.
+  not in the program folder, so updating or uninstalling the program keeps
+  them. To update an installed copy, run the newer Setup. To update the zip:
+  Quit from the PC Doctor window, unzip the new version, start it (the
+  shortcuts move to the new copy), then delete the old folder.
   Back up the work log from the dashboard (Work log > Back up) now and then.
 
   Optional settings go in a file named .env in that folder, for example
@@ -138,7 +168,14 @@ YOUR DATA
   for the AI helper. Quit and start PC Doctor again after changing it.
 
 REMOVE
-  In the PC Doctor window, click "Remove PC Doctor from this PC...". It
+  Installed with Setup: Settings > Apps > Installed apps > PC Doctor >
+  Uninstall, or "Remove PC Doctor from this PC..." in the PC Doctor window,
+  which starts the same uninstaller. It closes PC Doctor, removes the
+  program folder and the shortcuts, then asks whether to delete your data
+  too; No (the default) keeps it for a later install. To keep a copy of the
+  work log first, use Work log > Back up in the dashboard.
+
+  From the zip: in the PC Doctor window, click "Remove PC Doctor from this PC...". It
   asks twice, can save everything as one zip in your Documents folder
   first, then stops PC Doctor and deletes your account, runs, photos, work
   log, settings and the shortcuts. Then delete this folder yourself (it
@@ -155,4 +192,6 @@ INSIDE
   python\      Python (the Python Software Foundation's Windows build)
   tesseract\   Tesseract OCR (UB Mannheim's Windows build), for photos
   app\         the PC Doctor dashboard, collector and this launcher
-  VERSION.txt  which versions these are
+  VERSION.txt  which versions these are (the update check reads the
+               first line)
+  INSTALLED.txt  only in a copy installed by Setup

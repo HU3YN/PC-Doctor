@@ -20,6 +20,9 @@ LAUNCHER = Path(__file__).resolve().parent.parent
 TRAY = (LAUNCHER / "PCDoctor-Tray.ps1").read_text(encoding="ascii")
 BUILD = (LAUNCHER / "Build-Portable.ps1").read_text(encoding="ascii")
 README = (LAUNCHER / "README.txt").read_text(encoding="ascii")
+INSTALLER = LAUNCHER / "installer"
+ISS = (INSTALLER / "PCDoctor.iss").read_text(encoding="ascii")
+REPO = LAUNCHER.parent
 
 
 def load_start():
@@ -161,6 +164,8 @@ def test_scripts_are_ascii(path):
         "Open the log",
         "Quit PC Doctor",
         "Remove PC Doctor from this PC...",
+        "Check for updates",
+        "Download the update",
     ],
 )
 def test_readme_names_what_the_window_has(label):
@@ -715,3 +720,229 @@ def test_a_key_pressed_in_one_workup_step_does_not_stop_the_next():
     ):
         text = (LAUNCHER.parent / "collector" / module).read_text(encoding="ascii")
         assert f"function {key}" in text and "[Console]::KeyAvailable" in text
+
+
+# ---------------------------------------------------------------- Setup
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(p for p in INSTALLER.iterdir() if p.is_file()),
+    ids=lambda p: p.name,
+)
+def test_installer_files_are_ascii(path):
+    assert max(path.read_bytes(), default=0) < 128
+
+
+def _iss_section(name: str) -> str:
+    start = ISS.index(f"[{name}]")
+    end = ISS.find("\n[", start + 1)
+    return ISS[start : end if end > 0 else None]
+
+
+def test_setup_installs_for_this_user_only_where_the_folder_guard_passes():
+    setup = _iss_section("Setup")
+    assert "PrivilegesRequired=lowest" in setup
+    assert "PrivilegesRequiredOverridesAllowed" not in setup
+    assert r"DefaultDirName={localappdata}\Programs\PC Doctor" in setup
+    assert "DisableDirPage=yes" in setup
+    # A fixed AppId: an update finds the copy it replaces.
+    assert re.search(r"^AppId=\{\{[0-9A-F-]{36}\}$", setup, re.MULTILINE)
+    assert "OutputBaseFilename=PCDoctor-Setup-{#AppVersion}" in setup
+    assert "UninstallDisplayName=PC Doctor" in setup
+
+
+def test_setup_shortcuts_are_the_ones_the_launcher_would_make():
+    """Same names and target as Get-ShortcutPaths and Set-Shortcut, so an
+    install replaces a zip copy's shortcuts instead of adding a pair."""
+    icons = _iss_section("Icons")
+    assert r'Name: "{userprograms}\PC Doctor"' in icons
+    assert r'Name: "{userdesktop}\PC Doctor"' in icons
+    assert "Tasks: desktopicon" in icons
+    assert icons.count(r'Filename: "{app}\python\pythonw.exe"') == 2
+    assert icons.count(r'Parameters: "-I ""{app}\app\launcher\start.pyw"""') == 2
+    assert (
+        "Join-Path ([Environment]::GetFolderPath('Programs')) 'PC Doctor.lnk'" in TRAY
+    )
+    assert "Join-Path ([Environment]::GetFolderPath('Desktop')) 'PC Doctor.lnk'" in TRAY
+    assert '$link.Arguments = "-I $Arguments"' in TRAY
+    run = _iss_section("Run")
+    assert 'Description: "Start PC Doctor"' in run
+    assert "postinstall" in run and "skipifsilent" in run
+
+
+def test_setup_marks_the_copy_installed_and_the_launcher_reads_it():
+    assert 'Source: "INSTALLED.txt"; DestDir: "{app}"' in ISS
+    assert (INSTALLER / "INSTALLED.txt").is_file()
+    assert "$installedMarker = Join-Path $bundle 'INSTALLED.txt'" in TRAY
+    assert "$script:installed = Test-Path -LiteralPath $installedMarker" in TRAY
+
+
+def test_setup_closes_the_running_launcher_by_its_own_names():
+    mutex = re.search(r"TrayMutex = '([^']+)'", ISS).group(1)
+    event = re.search(r"QuitEventName = '([^']+)'", ISS).group(1)
+    assert f"'{mutex}', [ref]$created" in TRAY
+    assert f"'{event}')" in TRAY
+    assert "if not ClosePCDoctor then" in _iss_function("PrepareToInstall")
+    uninstall = _iss_function("CurUninstallStepChanged")
+    assert "usAppMutexCheck" in uninstall and "ClosePCDoctor" in uninstall
+    # The launcher quits when asked, as for Quit (server stopped first).
+    watch = _function("Watch-Server")
+    assert "$script:quitEvent.WaitOne(0)" in watch
+    assert watch.index("$script:quitEvent") < watch.index("Exit-Tray")
+    # Made only by the launcher that holds the mutex.
+    main = TRAY[TRAY.index("$mutex = New-Object System.Threading.Mutex") :]
+    assert main.index("exit 0") < main.index("$script:quitEvent = New-Object")
+
+
+def _iss_function(name: str) -> str:
+    start = re.search(rf"^(function|procedure) {name}\b", ISS, re.MULTILINE).start()
+    end = ISS.find("\nend;\n", start)
+    return ISS[start:end]
+
+
+def test_uninstall_keeps_the_data_unless_asked_and_deletes_only_its_folders():
+    uninstall = _iss_function("CurUninstallStepChanged")
+    assert r"ExpandConstant('{localappdata}\PC Doctor')" in uninstall
+    assert "not UninstallSilent" in uninstall  # a silent uninstall keeps it
+    assert "MB_YESNO or MB_DEFBUTTON2" in uninstall  # No is the default
+    assert uninstall.index("MsgBox(") < uninstall.index("DelTree(")
+    deletes = _iss_section("UninstallDelete")
+    names = re.findall(r'Name: "([^"]+)"', deletes)
+    assert names and all(n.startswith("{app}\\") and len(n) > 6 for n in names)
+    assert all(re.findall(r'Name: "([^"]+)"', _iss_section("InstallDelete")))
+    for name in re.findall(r'Name: "([^"]+)"', _iss_section("InstallDelete")):
+        assert name.startswith("{app}\\") and "runs" not in name, name
+    # The start-with-Windows shortcut only if it starts this copy.
+    assert r"{userstartup}\PC Doctor.lnk" in _iss_function("RemoveStartupShortcut")
+    assert "Pos(Target, Contents)" in _iss_function("RemoveStartupShortcut")
+
+
+def test_an_installed_copy_leaves_its_shortcuts_to_setup():
+    shortcuts = _function("Update-Shortcuts")
+    assert "if (-not $script:installed)" in shortcuts
+    # Start with Windows is still the window's to manage.
+    assert shortcuts.rindex("$paths.startup") > shortcuts.index(
+        "if (-not $script:installed)"
+    )
+    assert "Test-InstalledShortcut" in shortcuts
+
+
+def test_remove_runs_the_uninstaller_for_an_installed_copy():
+    remove = _function("Remove-PCDoctor")
+    installed = remove[: remove.index("$warning = ")]
+    assert "if ($script:installed)" in installed
+    assert "-Filter 'unins*.exe'" in installed
+    assert "ms-settings:appsfeatures" in installed
+    assert "Settings > Apps" in installed
+    assert "Remove-Data" not in installed
+
+
+def test_the_setup_build_uses_the_zips_files_and_its_version():
+    build = (INSTALLER / "Build-Installer.ps1").read_text(encoding="ascii")
+    assert "ExtractToDirectory($Zip, $work)" in build
+    assert '"/DAppVersion=$version"' in build and '"/DBundleDir=$bundle"' in build
+    # The version line Build-Portable writes, read the same way here and
+    # by the update check.
+    assert "'PC Doctor dashboard $version $commit'" in BUILD.replace('"', "'")
+    pattern = r"'^PC Doctor dashboard (\d{1,9}(?:\.\d{1,9}){0,3})(?:\s|\z)'"
+    assert pattern in build
+    assert pattern in _function("Get-BundleVersion")
+    pin = (INSTALLER / "Install-InnoSetup.ps1").read_text(encoding="ascii")
+    assert re.search(r"^\$version = '\d+\.\d+\.\d+'$", pin, re.MULTILINE)
+    assert "--version $version" in pin
+
+
+def test_ci_and_the_release_build_and_try_the_setup():
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    release = (REPO / ".github" / "workflows" / "release-dashboard.yml").read_text(
+        encoding="utf-8"
+    )
+    for workflow in (ci, release):
+        assert "./launcher/installer/Install-InnoSetup.ps1" in workflow
+        assert "./launcher/installer/Build-Installer.ps1" in workflow
+        assert "./launcher/installer/Test-Installer.ps1" in workflow
+        assert "PCDoctor-Setup-*.exe" in workflow
+    assert "Test-Installer.ps1 -Setup $setup.FullName\n" in ci  # with -Check
+    attest = release[release.index("attest-build-provenance") :]
+    assert "dist/PCDoctor-Setup-*.exe" in attest[: attest.index("- name:")]
+    assert "$setupSum" in release and "gh release create" in release
+    assert "docs/release-notes/$($env:TAG).md" in release
+
+
+def test_the_release_version_is_one_number():
+    pyproject = (REPO / "api" / "pyproject.toml").read_text(encoding="utf-8")
+    init = (REPO / "api" / "pcdoctor_api" / "__init__.py").read_text(encoding="utf-8")
+    version = re.search(r'^version = "(.+)"', pyproject, re.MULTILINE).group(1)
+    assert f'__version__ = "{version}"' in init
+    assert (REPO / "docs" / "release-notes" / f"dashboard-v{version}.md").is_file()
+
+
+# ---------------------------------------------------------------- update check
+
+
+def test_the_update_check_asks_github_and_sends_nothing_else():
+    assert (
+        "$updateApi = 'https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=20'"
+        in TRAY
+    )
+    start = _function("Start-UpdateCheck")
+    assert "$request.UserAgent = 'PC-Doctor-update-check'" in start
+    assert "$request.Timeout = 15000" in start
+    assert "BeginInvoke()" in start  # never on the window's own thread
+    for leak in ("Authorization", "Headers.Add", "Cookie", "$env:", "COMPUTERNAME"):
+        assert leak not in start, leak
+    assert "Tls12" in start
+
+
+def test_the_update_check_opens_only_a_release_page_of_this_repository():
+    select = _function("Select-NewerRelease")
+    assert "$release.draft -ne $false" in select
+    assert "$release.prerelease -ne $false" in select
+    assert "'^dashboard-v(" in select
+    assert (
+        "'^https://github\\.com/HU3YN/PC-Doctor/releases/tag/dashboard-v[0-9.]+\\z'"
+        in select
+    )
+    assert "Compare-Version" in select
+    assert "Start-Process $script:update.url" in _function("New-Window")
+
+
+def test_the_update_check_is_a_setting_on_by_default_and_daily():
+    read = _function("Read-Settings")
+    assert "checkUpdates = $true" in read
+    assert "'checkUpdates'" in read  # only a real true/false counts
+    watch = _function("Watch-Updates")
+    assert "$script:settings.checkUpdates" in watch
+    assert "AddDays(1)" in watch
+    assert "Watch-Updates" in _function("Watch-Server")
+    assert "Save-Settings" in _function("Switch-UpdateCheck")
+    # A failure is written to the log only, as its kind (never "error:",
+    # which CI reads as a launcher error).
+    assert (
+        "Show-Balloon"
+        not in watch[
+            watch.index("$status -cne 'ok'") : watch.index(
+                "return", watch.index("$status -cne 'ok'")
+            )
+        ]
+    )
+    assert "error:" not in watch and "error:" not in _function("Start-UpdateCheck")
+
+
+def test_the_update_logic_is_covered_by_the_ci_check():
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    assert "Compare-Version $case[0] $case[1]" in check
+    assert "Select-NewerRelease -Releases $answer -Current '1.0.0'" in check
+    assert "dashboard-v1.10.0" in check and "dashboard-v1.9.0" in check
+    assert '"draft":true' in check and '"prerelease":true' in check
+    assert "https://example.com/" in check
+
+
+def test_the_update_check_is_documented():
+    privacy = (REPO / "docs" / "privacy.md").read_text(encoding="utf-8")
+    assert "api.github.com/repos/HU3YN/PC-Doctor/releases" in privacy
+    assert "PC-Doctor-update-check" in privacy
+    assert "api.github.com" in README
+    threat = (REPO / "docs" / "threat-model.md").read_text(encoding="utf-8")
+    assert "The update check" in threat and "PC Doctor's Setup" in threat

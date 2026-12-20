@@ -1,0 +1,7 @@
+This copy of PC Doctor was installed by PC Doctor's Setup.
+
+Its Start menu and desktop shortcuts belong to Setup, and it is removed in
+Settings > Apps > Installed apps > PC Doctor > Uninstall (or "Remove PC
+Doctor from this PC..." in the PC Doctor window, which starts the same
+uninstaller). To update, run the newer Setup: it closes PC Doctor first and
+keeps your data in %LOCALAPPDATA%\PC Doctor.

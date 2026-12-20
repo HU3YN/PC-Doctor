@@ -53,6 +53,11 @@ $pythonw = Join-Path $bundle 'python\pythonw.exe'
 $startPyw = Join-Path $PSScriptRoot 'start.pyw'
 $iconFile = Join-Path $PSScriptRoot 'pcdoctor.ico'
 $tesseractDir = Join-Path $bundle 'tesseract'
+$versionFile = Join-Path $bundle 'VERSION.txt'
+# Put there by PC Doctor's Setup (launcher\installer): this copy is installed,
+# so Setup made its Start menu and desktop shortcuts and its uninstaller
+# removes it. A copy unzipped by hand has no such file.
+$installedMarker = Join-Path $bundle 'INSTALLED.txt'
 
 # ---------------------------------------------------------------- full workup (steps)
 
@@ -225,14 +230,14 @@ function Write-LauncherLog([string]$Text) {
 # ---------------------------------------------------------------- settings
 
 function Read-Settings {
-    $defaults = [ordered]@{ lan = $false; port = 8080; shortcutsMade = $false }
+    $defaults = [ordered]@{ lan = $false; port = 8080; shortcutsMade = $false; checkUpdates = $true }
     if (Test-Path -LiteralPath $settingsFile) {
         try {
             $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
             # Only a real true lets other PCs in: a hand-edited "false" (a
             # string) would otherwise count as true and open the server to
             # the network.
-            foreach ($name in @('lan', 'shortcutsMade')) {
+            foreach ($name in @('lan', 'shortcutsMade', 'checkUpdates')) {
                 if ($saved.$name -is [bool]) { $defaults[$name] = $saved.$name }
             }
             $port = 0
@@ -472,17 +477,192 @@ function Get-ShortcutPaths([string]$Root) {
     }
 }
 
+function Test-InstalledShortcut([string]$Path) {
+    # Whether a shortcut starts another, installed copy of PC Doctor (its
+    # folder has Setup's INSTALLED.txt). A copy unzipped by hand leaves
+    # those alone: they belong to Setup and its uninstaller.
+    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath
+    if (-not $target -or $target -eq $pythonw) { return $false }
+    $other = Split-Path -Parent (Split-Path -Parent $target)
+    if (-not $other) { return $false }
+    return (Test-Path -LiteralPath (Join-Path $other 'INSTALLED.txt'))
+}
+
 function Update-Shortcuts([string]$Root) {
     # First start: a desktop and a Start menu shortcut. Later starts: point
     # any that exist at this copy (a new version unzipped somewhere else).
+    # An installed copy leaves those two to Setup, which made them as the
+    # technician chose and whose uninstaller removes them: no second pair,
+    # and no desktop shortcut the technician said no to.
     $paths = Get-ShortcutPaths $Root
-    $first = -not $script:settings.shortcutsMade
-    foreach ($kind in @('desktop', 'menu')) {
-        if ($first -or (Test-Path -LiteralPath $paths[$kind])) { Set-Shortcut $paths[$kind] "`"$startPyw`"" }
+    if (-not $script:installed) {
+        $first = -not $script:settings.shortcutsMade
+        foreach ($kind in @('desktop', 'menu')) {
+            $exists = Test-Path -LiteralPath $paths[$kind]
+            if ($exists -and (Test-InstalledShortcut $paths[$kind])) { continue }
+            if ($first -or $exists) { Set-Shortcut $paths[$kind] "`"$startPyw`"" }
+        }
+        if ($first -and -not $Root) { $script:settings.shortcutsMade = $true; Save-Settings }
     }
     if (Test-Path -LiteralPath $paths.startup) { Set-Shortcut $paths.startup "`"$startPyw`" --background" }
-    if ($first -and -not $Root) { $script:settings.shortcutsMade = $true; Save-Settings }
 }
+
+# ---------------------------------------------------------------- updates
+
+# At start and then once a day the window asks GitHub for this project's
+# releases and, if a newer dashboard release is out, says so with a button
+# that opens its page in the browser. Nothing is downloaded or installed by
+# itself. The request is an ordinary HTTPS GET to api.github.com with a plain
+# User-Agent and no token or cookie: nothing about this PC or its user. It
+# runs in the background, so the window never waits for the network, and a
+# failure goes to launcher.log only. "Check for updates" in the window turns
+# it off (launcher.json, checkUpdates).
+$updateApi = 'https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=20'
+$script:installed = Test-Path -LiteralPath $installedMarker
+$script:update = $null           # @{ version; url } once a newer release is found
+$script:updateJob = $null
+$script:updateNextAt = (Get-Date).AddSeconds(15)
+
+function Get-BundleVersion {
+    # The version of this copy, from the VERSION.txt Build-Portable.ps1
+    # writes ("PC Doctor dashboard 1.0.0 <commit>"). $null in a git copy,
+    # which then never checks.
+    if (-not (Test-Path -LiteralPath $versionFile)) { return $null }
+    $first = [string](Get-Content -LiteralPath $versionFile -TotalCount 1)
+    if ($first -cmatch '^PC Doctor dashboard (\d{1,9}(?:\.\d{1,9}){0,3})(?:\s|\z)') { return $Matches[1] }
+    return $null
+}
+
+function Compare-Version([string]$A, [string]$B) {
+    # -1, 0 or 1, part by part as numbers: 1.10.0 is newer than 1.9.0, and
+    # 1.0 is the same as 1.0.0. Only versions matched as \d{1,9}(\.\d{1,9})*.
+    $left = $A.Split('.')
+    $right = $B.Split('.')
+    $count = [Math]::Max($left.Count, $right.Count)
+    for ($i = 0; $i -lt $count; $i++) {
+        $x = [int64]0
+        $y = [int64]0
+        if ($i -lt $left.Count) { $x = [int64]$left[$i] }
+        if ($i -lt $right.Count) { $y = [int64]$right[$i] }
+        if ($x -lt $y) { return -1 }
+        if ($x -gt $y) { return 1 }
+    }
+    return 0
+}
+
+function Select-NewerRelease($Releases, [string]$Current) {
+    # From GitHub's list of releases: the newest published dashboard release
+    # (tag dashboard-v<version>; drafts, pre-releases and the collector's
+    # releases do not count), as @{ version; url }, if it is newer than
+    # $Current; otherwise $null. Only a release page of this repository is
+    # ever opened, whatever the answer holds.
+    $best = $null
+    foreach ($release in $Releases) {
+        if (-not $release -or $release.draft -ne $false -or $release.prerelease -ne $false) { continue }
+        if ([string]$release.tag_name -cnotmatch '^dashboard-v(\d{1,9}(?:\.\d{1,9}){0,3})\z') { continue }
+        $version = $Matches[1]
+        $url = [string]$release.html_url
+        if ($url -cnotmatch '^https://github\.com/HU3YN/PC-Doctor/releases/tag/dashboard-v[0-9.]+\z') { continue }
+        if (-not $best -or (Compare-Version $version $best.version) -gt 0) { $best = @{ version = $version; url = $url } }
+    }
+    if ($best -and $Current -and (Compare-Version $best.version $Current) -gt 0) { return $best }
+    return $null
+}
+
+function Start-UpdateCheck {
+    # The request, in a runspace of its own; Watch-Updates collects the
+    # answer. It returns "ok" and the answer, or "failed" and why, on the
+    # lines after.
+    # Windows PowerShell 5.1 may offer only TLS 1.0 by default; GitHub needs 1.2.
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+    $shell = [PowerShell]::Create()
+    [void]$shell.AddScript({
+            param([string]$Url)
+            try {
+                $request = [System.Net.HttpWebRequest]::Create($Url)
+                $request.Method = 'GET'
+                $request.UserAgent = 'PC-Doctor-update-check'
+                $request.Accept = 'application/vnd.github+json'
+                $request.Timeout = 15000
+                $request.ReadWriteTimeout = 15000
+                # The PC's own proxy setting, if it has one (no sign-in sent).
+                $request.Proxy = [System.Net.WebRequest]::GetSystemWebProxy()
+                $response = $request.GetResponse()
+                try {
+                    $reader = New-Object System.IO.StreamReader($response.GetResponseStream(), [System.Text.Encoding]::UTF8)
+                    $text = New-Object System.Text.StringBuilder
+                    $chunk = New-Object char[] 65536
+                    $count = $reader.Read($chunk, 0, $chunk.Length)
+                    while ($count -gt 0) {
+                        [void]$text.Append($chunk, 0, $count)
+                        if ($text.Length -gt 4MB) { return "failed`nthe answer was over 4 MB" }
+                        $count = $reader.Read($chunk, 0, $chunk.Length)
+                    }
+                    return "ok`n$($text.ToString())"
+                } finally { $response.Close() }
+            } catch {
+                # Only the kind of failure (HTTP 403, a time-out, no
+                # network), never a message that might hold more.
+                $problem = $_.Exception
+                while ($problem -and $problem -isnot [System.Net.WebException]) { $problem = $problem.InnerException }
+                if (-not $problem) { return "failed`n$($_.Exception.GetType().Name)" }
+                if ($problem.Response) { return "failed`nHTTP $([int]$problem.Response.StatusCode)" }
+                return "failed`n$($problem.Status)"
+            }
+        }).AddArgument($updateApi)
+    $script:updateJob = @{ shell = $shell; handle = $shell.BeginInvoke(); started = Get-Date }
+}
+
+function Watch-Updates {
+    # Once a second (Watch-Server): start the daily check when it is due,
+    # and read its answer when it is in.
+    $job = $script:updateJob
+    if ($job) {
+        if ($job.handle.IsCompleted) {
+            $script:updateJob = $null
+            try {
+                $answer = [string]($job.shell.EndInvoke($job.handle) | Select-Object -First 1)
+                $status, $body = $answer -split "`n", 2
+                if ($status -cne 'ok') {
+                    Write-LauncherLog "update check: GitHub did not answer ($body)"
+                    return
+                }
+                $releases = ConvertFrom-Json -InputObject $body
+                $found = Select-NewerRelease -Releases $releases -Current $script:version
+                if ($found -and (-not $script:update -or $script:update.version -ne $found.version)) {
+                    Write-LauncherLog "update check: PC Doctor $($found.version) is out ($($found.url))"
+                    Show-Balloon "PC Doctor $($found.version) is out. The PC Doctor window has the download."
+                } elseif (-not $found) {
+                    Write-LauncherLog "update check: $script:version is the newest"
+                }
+                $script:update = $found
+            } catch {
+                Write-LauncherLog "update check: could not read the answer ($($_.Exception.GetType().Name))"
+            } finally {
+                $job.shell.Dispose()
+                Update-Menu
+            }
+        } elseif (((Get-Date) - $job.started).TotalSeconds -gt 60) {
+            $script:updateJob = $null
+            Write-LauncherLog 'update check: no answer from GitHub in 60 seconds'
+            try { [void]$job.shell.BeginStop($null, $null) } catch { }
+        }
+        return
+    }
+    if ($script:settings.checkUpdates -and $script:version -and (Get-Date) -ge $script:updateNextAt) {
+        $script:updateNextAt = (Get-Date).AddDays(1)
+        try { Start-UpdateCheck } catch { Write-LauncherLog "update check: did not start ($($_.Exception.GetType().Name))" }
+    }
+}
+
+function Switch-UpdateCheck {
+    $script:settings.checkUpdates = -not $script:settings.checkUpdates
+    Save-Settings
+    if ($script:settings.checkUpdates) { $script:updateNextAt = Get-Date }
+    Update-Menu
+}
+
+$script:version = Get-BundleVersion
 
 # ---------------------------------------------------------------- window and icon
 
@@ -1727,6 +1907,20 @@ function Remove-Data([bool]$Backup, [string]$ShortcutRoot, [string]$BackupDir) {
 }
 
 function Remove-PCDoctor {
+    if ($script:installed) {
+        # Installed with Setup: removed like any other program, by its
+        # uninstaller, which closes PC Doctor, removes the program and its
+        # shortcuts and asks about the data (default: keep it).
+        $answer = [System.Windows.Forms.MessageBox]::Show(
+            "PC Doctor was installed with its Setup, so it is removed like any other program: Settings > Apps > Installed apps > PC Doctor > Uninstall.`n`nStart the uninstaller now? It closes PC Doctor, removes the program and its shortcuts, then asks whether to delete your data too (your account, runs, photos, work log and settings in $homeDir). If you say no there, the data stays for a later install.`n`nTo keep a copy of the work log, use Work log > Back up in the dashboard first.",
+            'Remove PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question,
+            [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+        if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+        $uninstaller = Get-ChildItem -LiteralPath $bundle -Filter 'unins*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($uninstaller) { Start-Process -FilePath $uninstaller.FullName }
+        else { Start-Process 'ms-settings:appsfeatures' }
+        return
+    }
     $warning = [System.Windows.Forms.MessageBoxIcon]::Warning
     $sure = [System.Windows.Forms.MessageBox]::Show(
         "Remove PC Doctor from this PC?`n`nThis deletes your master account, every run, photo and work-log entry, and the settings (all of $homeDir), and the PC Doctor shortcuts. It cannot be undone.",
@@ -1812,6 +2006,13 @@ function Update-Menu {
             $script:ui.lanWarn.Text = "Windows treats the network `"$($public[0])`" as public, so it keeps other PCs out. If it is your home or shop network: open Settings > Network & internet, then Wi-Fi or Ethernet, then this network's properties, and set Network profile type to Private network."
         }
         $script:ui.startup.Checked = $startup
+        $script:ui.updates.Checked = [bool]$script:settings.checkUpdates
+        $newer = [bool]$script:update -and [bool]$script:settings.checkUpdates
+        $script:ui.updateNote.Visible = $newer
+        $script:ui.update.Visible = $newer
+        $script:ui.updateNote.Text = if (-not $newer) { '' }
+            elseif ($script:installed) { "PC Doctor $($script:update.version) is out (this is $script:version). Download its Setup from the release page and run it: it closes PC Doctor, updates it and keeps your data." }
+            else { "PC Doctor $($script:update.version) is out (this is $script:version). Download the zip from the release page, Quit this one, unzip the new one and start it: your data stays." }
     }
 }
 
@@ -1924,6 +2125,13 @@ function New-Window {
     $title.Margin = (New-Pad 0 0 0 2)
     $ui.status = New-Text 'Starting...' 0 $true
     $ui.status.Margin = (New-Pad 0 0 0 16)
+    # A newer release (Watch-Updates): a line and a button that opens its page.
+    $ui.updateNote = New-Text '' 9 $false
+    $ui.updateNote.ForeColor = New-Colour 255 196 92
+    $ui.updateNote.Visible = $false
+    $ui.update = New-Button 'Download the update' $false
+    $ui.update.Visible = $false
+    $ui.update.add_Click({ Invoke-Safely { if ($script:update) { Start-Process $script:update.url } } })
     $ui.open = New-Button 'Open PC Doctor' $true
     $ui.open.add_Click({ Invoke-Safely { Open-Dashboard } })
     $ui.checkRow = New-Object System.Windows.Forms.FlowLayoutPanel
@@ -2005,6 +2213,8 @@ function New-Window {
     $ui.lanWarn.Visible = $false
     $ui.startup = New-Check 'Start PC Doctor when I sign in to Windows'
     $ui.startup.add_Click({ Invoke-Safely { Switch-Startup } })
+    $ui.updates = New-Check $(if ($script:version) { "Check for updates (this is version $script:version)" } else { 'Check for updates' })
+    $ui.updates.add_Click({ Invoke-Safely { Switch-UpdateCheck } })
 
     $links = New-Object System.Windows.Forms.FlowLayoutPanel
     $links.AutoSize = $true
@@ -2029,7 +2239,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.open, $ui.checkRow, $ui.toolsRow, $ui.testRow, $ui.workup, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.updateNote, $ui.update, $ui.open, $ui.checkRow, $ui.toolsRow, $ui.testRow, $ui.workup, $ui.checkNote, $ui.monitorRow, $ui.monitorNote, $ui.folderWarn, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $ui.updates, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -2122,6 +2332,14 @@ function New-Tray {
 
 function Watch-Server {
     $script:ticks++
+    if ($script:quitEvent -and $script:quitEvent.WaitOne(0)) {
+        # PC Doctor's Setup or uninstaller is about to replace or remove
+        # this copy (Close-PCDoctor in launcher\installer\PCDoctor.iss).
+        Write-LauncherLog 'quit: Setup asked PC Doctor to quit (an update or removal)'
+        Exit-Tray
+        return
+    }
+    Watch-Updates
     if ($script:state -eq 'running') { Watch-Monitor; Watch-Check; Watch-Workup }
     if ($script:showEvent -and $script:showEvent.WaitOne(0)) {
         # PC Doctor was started again: bring the window back and open it.
@@ -2164,6 +2382,7 @@ if ($script:openFolder) { Write-LauncherLog "folder: other accounts on this PC c
 
 if ($Check) {
     Write-Host "folder open to other accounts: $(if ($script:openFolder) { $script:openFolder } else { 'no' })"
+    Write-Host "version: $(if ($script:version) { $script:version } else { 'unknown' }); installed by Setup: $(if ($script:installed) { 'yes' } else { 'no' })"
     $failures = New-Object System.Collections.Generic.List[string]
     Write-LauncherLog 'check: starting the server'
     Start-Server
@@ -2217,6 +2436,53 @@ if ($Check) {
         Write-Host "with other PCs let in: '$($script:ui.address.Text)'; warning: '$($script:ui.lanWarn.Text)'"
         $script:settings.lan = $false
         Update-Menu
+        # The update check: the version of this copy, comparing versions,
+        # and choosing the release from a made-up answer from GitHub.
+        if (-not $script:version) { $failures.Add('VERSION.txt gives no version, so the update check never runs') }
+        foreach ($case in @(@('1.10.0', '1.9.0', 1), @('1.0', '1.0.0', 0), @('0.9.9', '1.0.0', -1), @('2.0.0', '10.0.0', -1), @('1.0.1', '1.0.0', 1))) {
+            $got = Compare-Version $case[0] $case[1]
+            if ($got -ne $case[2]) { $failures.Add("Compare-Version $($case[0]) $($case[1]) gave $got, not $($case[2])") }
+        }
+        $page = 'https://github.com/HU3YN/PC-Doctor/releases/tag/'
+        $answer = ConvertFrom-Json -InputObject (@(
+                '[{"tag_name":"dashboard-v3.0.0","draft":true,"prerelease":false,"html_url":"' + $page + 'dashboard-v3.0.0"},'
+                '{"tag_name":"dashboard-v2.0.0","draft":false,"prerelease":true,"html_url":"' + $page + 'dashboard-v2.0.0"},'
+                '{"tag_name":"collector-v9.0.0","draft":false,"prerelease":false,"html_url":"' + $page + 'collector-v9.0.0"},'
+                '{"tag_name":"dashboard-v1.20.0","draft":false,"prerelease":false,"html_url":"https://example.com/dashboard-v1.20.0"},'
+                '{"tag_name":"dashboard-v1.10.0","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.10.0"},'
+                '{"tag_name":"dashboard-v1.9.0","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.9.0"},'
+                '{"tag_name":"dashboard-v1.2.0-beta","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.2.0-beta"}]'
+            ) -join '')
+        $newer = Select-NewerRelease -Releases $answer -Current '1.0.0'
+        if (-not $newer -or $newer.version -ne '1.10.0' -or $newer.url -ne "${page}dashboard-v1.10.0") { $failures.Add("the update check chose '$($newer.version) $($newer.url)' over 1.0.0, not 1.10.0") }
+        foreach ($current in @('1.10.0', '1.10', '1.11.0')) {
+            $newer = Select-NewerRelease -Releases $answer -Current $current
+            if ($newer) { $failures.Add("the update check offered $($newer.version) to $current") }
+        }
+        if (Select-NewerRelease -Releases (ConvertFrom-Json -InputObject '[]') -Current '1.0.0') { $failures.Add('the update check found a release in an empty list') }
+        $one = ConvertFrom-Json -InputObject ('{"tag_name":"dashboard-v1.0.1","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.0.1"}')
+        if ((Select-NewerRelease -Releases $one -Current '1.0.0').version -ne '1.0.1') { $failures.Add('the update check missed the only release') }
+        # The window's line and button for a newer release, and the setting.
+        $script:update = @{ version = '9.9.9'; url = "${page}dashboard-v9.9.9" }
+        Update-Menu
+        if ($script:ui.updateNote.Text -notmatch '9\.9\.9' -or -not $script:ui.updates.Checked) { $failures.Add("the window's update line says '$($script:ui.updateNote.Text)'") }
+        $script:settings.checkUpdates = $false
+        Update-Menu
+        if ($script:ui.updateNote.Text -or $script:ui.updates.Checked) { $failures.Add('the update line shows with Check for updates off') }
+        $script:settings.checkUpdates = $true
+        $script:update = $null
+        Update-Menu
+        # The real request (its answer is only printed: GitHub limits
+        # requests without a token, and a busy CI address can hit it).
+        if ($script:version) {
+            $script:updateNextAt = Get-Date
+            Watch-Updates
+            $asked = Get-Date
+            while ($script:updateJob -and ((Get-Date) - $asked).TotalSeconds -lt 70) { Start-Sleep -Milliseconds 500; Watch-Updates }
+            $script:updateNextAt = (Get-Date).AddDays(1)
+            Write-Host "update check against GitHub: $(if ($script:update) { "$($script:update.version) at $($script:update.url)" } else { 'nothing newer' }); launcher.log: $(Get-Content -LiteralPath $launcherLog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'update check' } | Select-Object -Last 1)"
+            $script:update = $null
+        }
         # The full bench workup's plan, as the dialog makes it and its
         # administrator window reads it back; anything else is refused.
         $plan = Get-WorkupPlan -QuickCheck $true -DiskDrive 'C' -Network $true -Cpu $true -CpuTemps $true -Memory $true
@@ -2284,8 +2550,14 @@ if ($Check) {
         $linkRoot = Join-Path $homeDir 'shortcut-check'
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null
         Update-Shortcuts $linkRoot
-        $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $linkRoot 'Desktop.lnk'))
-        if ($link.TargetPath -ne $pythonw -or -not $link.Arguments.StartsWith('-I ') -or -not $link.Arguments.Contains('start.pyw')) { $failures.Add("the desktop shortcut points at '$($link.TargetPath) $($link.Arguments)'") }
+        if ($script:installed) {
+            # Setup made the Start menu and desktop shortcuts: no second pair.
+            if (Test-Path -LiteralPath (Join-Path $linkRoot 'Desktop.lnk')) { $failures.Add('the installed copy made its own desktop shortcut beside Setup''s') }
+            Set-Shortcut (Join-Path $linkRoot 'Desktop.lnk') "`"$startPyw`""
+        } else {
+            $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $linkRoot 'Desktop.lnk'))
+            if ($link.TargetPath -ne $pythonw -or -not $link.Arguments.StartsWith('-I ') -or -not $link.Arguments.Contains('start.pyw')) { $failures.Add("the desktop shortcut points at '$($link.TargetPath) $($link.Arguments)'") }
+        }
         $script:timer.Dispose()
         $script:icon.Dispose()
         $script:quitting = $true
@@ -2324,7 +2596,10 @@ if (-not $created) {
     if (-not $Background) { [void]$script:showEvent.Set() }
     exit 0
 }
-Write-LauncherLog "launcher started from $bundle"
+# Setup and the uninstaller set this to close PC Doctor before they replace
+# or remove its files (an update keeps the data folder).
+$script:quitEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\PCDoctorQuit')
+Write-LauncherLog "launcher started from $bundle (version $(if ($script:version) { $script:version } else { 'unknown' })$(if ($script:installed) { ', installed by Setup' }))"
 try {
     New-Tray
     try { Update-Shortcuts '' } catch { Write-LauncherLog "shortcuts: $($_.Exception.Message)" }

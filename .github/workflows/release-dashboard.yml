@@ -1,18 +1,21 @@
 name: release dashboard
 
-# Builds the portable dashboard for Windows (launcher/Build-Portable.ps1),
-# checks it starts from an unzipped copy, attests where it came from and
-# publishes it as a GitHub release. Runs when a tag like dashboard-v0.1.0 is
-# pushed:
+# Builds the portable dashboard for Windows (launcher/Build-Portable.ps1) and
+# its Setup (launcher/installer), checks the zip starts from an unzipped copy
+# and the Setup installs, updates and uninstalls, attests where both came
+# from and publishes them as a GitHub release. Runs when a tag like
+# dashboard-v1.0.0 is pushed:
 #
-#   git tag dashboard-v0.1.0 && git push origin dashboard-v0.1.0
+#   git tag dashboard-v1.0.0 && git push origin dashboard-v1.0.0
 #
-# The tag must match the version in api/pyproject.toml. Check a download with:
+# The tag must match the version in api/pyproject.toml. The written part of
+# the notes comes from docs/release-notes/<tag>.md, as for the collector.
+# Check a download with:
 #
-#   gh attestation verify PCDoctor-dashboard-windows.zip --repo HU3YN/PC-Doctor
+#   gh attestation verify PCDoctor-Setup-1.0.0.exe --repo HU3YN/PC-Doctor
 #
-# "Run workflow" (manual) only builds and checks the zip and keeps it as an
-# artifact: it is neither attested nor published, even when it is pointed at a
+# "Run workflow" (manual) only builds and checks them and keeps them as an
+# artifact: they are neither attested nor published, even when it is pointed at a
 # tag (the attest and publish steps check the event as well as the ref). Every
 # action is pinned to a commit, as in release-collector.yml.
 
@@ -26,7 +29,7 @@ permissions: {}
 jobs:
   release:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: write      # create the release
       id-token: write      # a short-lived Sigstore certificate for the attestation
@@ -63,11 +66,26 @@ jobs:
           & "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1" -Check
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: Attest where it came from (this repository, this workflow, this commit)
+      - name: Build the Setup from that zip (Inno Setup, pinned)
+        shell: powershell
+        run: |
+          $iscc = ./launcher/installer/Install-InnoSetup.ps1
+          ./launcher/installer/Build-Installer.ps1 -Zip dist/PCDoctor-dashboard-windows.zip -Iscc $iscc
+
+      - name: Install it, update over it, uninstall it
+        shell: powershell
+        run: |
+          $setup = Get-ChildItem dist/PCDoctor-Setup-*.exe | Select-Object -First 1
+          ./launcher/installer/Test-Installer.ps1 -Setup $setup.FullName -SkipCheck
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Attest where they came from (this repository, this workflow, this commit)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/dashboard-v')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/PCDoctor-dashboard-windows.zip
+          subject-path: |
+            dist/PCDoctor-dashboard-windows.zip
+            dist/PCDoctor-Setup-*.exe
 
       - name: Publish the release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/dashboard-v')
@@ -78,23 +96,39 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           $sum = (Get-Content dist/PCDoctor-dashboard-windows.zip.sha256).Split(' ')[0]
+          $setup = Get-ChildItem dist/PCDoctor-Setup-*.exe | Select-Object -First 1
+          $setupSum = (Get-Content "$($setup.FullName).sha256").Split(' ')[0]
           $versions = (Get-Content dist/portable-build/PCDoctor/VERSION.txt) -join "`n"
           @"
-          The PC Doctor dashboard for Windows, ready to run: unzip, double-click
-          ``PC Doctor.cmd``. Nothing to install - Python, the dashboard, the
-          collector and photo reading are inside. README.txt in the zip says
-          the rest.
+          The PC Doctor dashboard for Windows, for the master PC.
+
+          **$($setup.Name)** (the easy way): run it, click Install. No
+          administrator rights needed: it installs for your Windows account
+          only, into %LOCALAPPDATA%\Programs\PC Doctor, with a Start menu
+          shortcut (and a desktop one if ticked), and it is removed in
+          Settings > Apps. Running a newer Setup later updates it and keeps
+          your data. Windows SmartScreen warns about it because it is not
+          code-signed: choose More info > Run anyway.
+
+          **PCDoctor-dashboard-windows.zip** (portable): unzip it into your
+          own folders and double-click ``PC Doctor.cmd``. Nothing to install.
+
+          Both hold the same files: Python, the dashboard, the collector and
+          photo reading. README.txt inside says the rest.
+
+          SHA-256 of $($setup.Name): ``$setupSum``
 
           SHA-256 of PCDoctor-dashboard-windows.zip: ``$sum``
 
-          Check it:
+          Check either before running it:
 
+              gh attestation verify $($setup.Name) --repo $($env:REPO)
               gh attestation verify PCDoctor-dashboard-windows.zip --repo $($env:REPO)
 
           It must say "Verification succeeded" and name refs/tags/$($env:TAG).
-          Or on Windows without gh, compare with the hash above:
+          Or on Windows without gh, compare with the hashes above:
 
-              Get-FileHash .\PCDoctor-dashboard-windows.zip -Algorithm SHA256
+              Get-FileHash .\$($setup.Name) -Algorithm SHA256
 
           Inside:
 
@@ -105,8 +139,22 @@ jobs:
           not installed); both pinned by SHA-256 in launcher/portable.json and
           checked by this build. The collector inside carries PresentMon and the
           temperature tools, pinned and checked as in the collector release.
+          The Setup is built with Inno Setup (pinned in
+          launcher/installer/Install-InnoSetup.ps1) from the zip above.
           "@ | Set-Content notes.md
+          # The written part of the notes, if there is one for this tag:
+          # everything after the first line that is only "---".
+          $written = "docs/release-notes/$($env:TAG).md"
+          if (Test-Path $written) {
+            $lines = @(Get-Content $written)
+            $rule = [array]::IndexOf($lines, '---')
+            if ($rule -ge 0 -and $rule -lt $lines.Count - 1) {
+              Add-Content notes.md ''
+              Add-Content notes.md $lines[($rule + 1)..($lines.Count - 1)]
+            }
+          }
           gh release create $env:TAG dist/PCDoctor-dashboard-windows.zip dist/PCDoctor-dashboard-windows.zip.sha256 `
+            $setup.FullName "$($setup.FullName).sha256" `
             --verify-tag --title "Dashboard $($env:TAG)" --notes-file notes.md
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -116,5 +164,7 @@ jobs:
           path: |
             dist/PCDoctor-dashboard-windows.zip
             dist/PCDoctor-dashboard-windows.zip.sha256
+            dist/PCDoctor-Setup-*.exe
+            dist/PCDoctor-Setup-*.exe.sha256
           retention-days: 7
           compression-level: 0
