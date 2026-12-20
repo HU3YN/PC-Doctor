@@ -1915,8 +1915,12 @@ function Get-BenchWhole($Value, [double]$Min, [double]$Max) {
     return [int64][Math]::Round($number)
 }
 
-function Format-BenchTime([datetime]$Date) {
-    return $Date.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
+function Format-BenchTime($Date) {
+    # $null (a time not known yet, e.g. a job whose process has not started)
+    # gives $null, which status.json allows; a [datetime] parameter threw on
+    # it and stopped the window (CI, 2026-12-20).
+    if ($null -eq $Date) { return $null }
+    return ([datetime]$Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
 }
 
 function Get-NullIfEmpty($Text) {

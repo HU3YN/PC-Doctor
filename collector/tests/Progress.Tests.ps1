@@ -44,7 +44,7 @@ Describe 'ConvertTo-PCDoctorProgressNumber' {
 Describe 'ConvertTo-PCDoctorProgressDocument' {
     It 'has the fields in the agreed order and clamps the numbers' {
         $document = ConvertTo-PCDoctorProgressDocument -Kind 'disk' -Phase 'Writing the test file' -Percent 142.3 -ElapsedSeconds 12.7 `
-            -RemainingSeconds -5 -Live ([ordered]@{ test = 'prepare' })
+            -RemainingSeconds (-5) -Live ([ordered]@{ test = 'prepare' })
         ($document.Keys -join ',') | Should -Be 'v,kind,phase,percent,elapsed_s,remaining_s,live,done'
         $document.v | Should -Be 1
         $document.kind | Should -Be 'disk'

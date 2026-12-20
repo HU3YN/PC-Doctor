@@ -1687,7 +1687,9 @@ function ConvertTo-PCDoctorDiskProgressLive {
     $iops = $null
     if ($test) {
         $speed = ConvertTo-PCDoctorProgressNumber -Value $MegabytesPerSecond -Digits 1
-        if ($null -ne $speed -and $block -gt 0) { $iops = ConvertTo-PCDoctorProgressNumber -Value ([double]$speed * 1000000.0 / $block) -Whole }
+        # From the unrounded speed: 61.44 MB/s of 4 KiB blocks is 15000 IOPS,
+        # not the 14990 that the speed rounded to 61.4 would give.
+        if ($null -ne $speed -and $block -gt 0) { $iops = ConvertTo-PCDoctorProgressNumber -Value ([double]$MegabytesPerSecond * 1000000.0 / $block) -Whole }
     }
     return [ordered]@{ test = $test; mb_s = $speed; iops = $iops; errors = (ConvertTo-PCDoctorProgressNumber -Value $Errors -Whole) }
 }
