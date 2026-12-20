@@ -810,6 +810,123 @@ export interface BuildComparison {
   groups: { title: string; runs: number; metrics: CompareMetric[] }[];
 }
 
+// ------------------------------------------------------------ test center
+// GET /api/bench: what the PC Doctor window on this PC is running. The
+// window writes status.json; the API checks every field before passing it on.
+
+export type BenchKind = "check" | "disk" | "network" | "cpu" | "power" | "memory" | "workup" | "monitor";
+export type BenchStepId = "check" | "disk" | "network" | "cpu" | "memory";
+export type BenchJobState = "waiting_for_admin" | "running" | "uploading" | "done" | "failed" | "stopped";
+export type BenchStepState = "pending" | "running" | "passed" | "failed" | "skipped";
+
+/** The live numbers of one test, by the collector's kind. Null or missing when not read. */
+export interface BenchLive {
+  // check
+  step?: "specs" | "safety" | "startup" | "events" | "disks" | "upload" | null;
+  // disk
+  test?: string | null;
+  mb_s?: number | null;
+  iops?: number | null;
+  // network
+  targets?: { name: string; last_ms: number | null; loss_pct: number | null; median_ms: number | null }[] | null;
+  wifi_signal_pct?: number | null;
+  // memory
+  pass?: number | null;
+  passes_min?: number | null;
+  pattern?: string | null;
+  gb_s?: number | null;
+  gb_tested?: number | null;
+  // cpu (also the monitor and power test)
+  threads?: number | null;
+  units_per_s?: number | null;
+  cpu_temp_c?: number | null;
+  cpu_power_w?: number | null;
+  cpu_clock_mhz?: number | null;
+  load?: string | null;
+  // disk, memory, cpu
+  errors?: number | null;
+}
+
+/** One progress file of a collector script (-ProgressJson). */
+export interface BenchProgress {
+  v: number;
+  kind: "check" | "disk" | "network" | "memory" | "cpu";
+  phase: string;
+  percent: number | null;
+  elapsed_s: number;
+  remaining_s: number | null;
+  live: BenchLive | null;
+  done: boolean;
+  outcome?: "ok" | "stopped" | "error" | null;
+  message?: string | null;
+  zip?: string | null;
+}
+
+export interface BenchStep {
+  id: BenchStepId;
+  label: string;
+  state: BenchStepState;
+  run_id: string | null;
+  progress: BenchProgress | null;
+}
+
+export interface BenchJob {
+  id: string;
+  kind: BenchKind;
+  label: string;
+  started_at: string;
+  state: BenchJobState;
+  progress: BenchProgress | null;
+  run_id: string | null;
+  run_url: string | null;
+  error: string | null;
+  steps: BenchStep[] | null;
+}
+
+export interface BenchHistoryItem {
+  id: string;
+  kind: BenchKind;
+  label: string;
+  finished_at: string;
+  state: BenchJobState;
+  run_id: string | null;
+  run_url: string | null;
+}
+
+export interface BenchStatus {
+  v: number;
+  updated_at: string;
+  app_version: string;
+  busy: boolean;
+  job: BenchJob | null;
+  history: BenchHistoryItem[];
+}
+
+export interface BenchInfo {
+  /** False when no PC Doctor window on this PC is writing its status. */
+  available: boolean;
+  /** False when this page is open on another PC or through a proxy: the
+   *  API then refuses start and stop, so the page only watches. */
+  can_start: boolean;
+  status: BenchStatus | null;
+}
+
+/** What start and stop answer (202): the window reuses request_id as the job's id. */
+export interface BenchAccepted {
+  accepted: boolean;
+  request_id: string;
+}
+
+/** What a test can be started with: the window refuses anything else. */
+export interface BenchOptions {
+  drive?: string;
+  size_mb?: 1024 | 4096;
+  seconds?: number;
+  temps?: boolean;
+  duration?: "Quick" | "Standard";
+  steps?: BenchStepId[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -981,6 +1098,11 @@ export const api = {
     form.append("file", file);
     return request<PhotoReading>("/api/photos", { method: "POST", body: form });
   },
+
+  bench: () => request<BenchInfo>("/api/bench"),
+  startBench: (kind: BenchKind, options: BenchOptions) =>
+    request<BenchAccepted>("/api/bench/start", json("POST", { kind, options })),
+  stopBench: () => request<BenchAccepted>("/api/bench/stop", json("POST", {})),
 
   loadDemo: () => request<{ runs: number; work_log: number }>("/api/demo", { method: "POST" }),
   clearDemo: () => request<{ runs: number; work_log: number }>("/api/demo", { method: "DELETE" }),

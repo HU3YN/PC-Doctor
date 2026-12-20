@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNotice, Icon, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { UploadZone } from "../components/UploadZone";
+import { BenchPointer } from "../components/BenchLink";
 import { formatDateTime, formatNumber, shortCpu } from "../format";
 import { Swap } from "../components/Motion";
 import { useHidden } from "../components/Undo";
@@ -19,7 +20,8 @@ function GettingStarted() {
         <div className="notice">
           <Icon name="info" />
           <span className="grow">
-            <b>To check this PC:</b> click <b>Check this PC</b> in the PC Doctor window. The result opens here by itself.
+            <b>To check this PC:</b> click <b>Check this PC</b> in{" "}
+            <BenchPointer fallback="the PC Doctor window" />. The result opens here by itself.
           </span>
         </div>
       )}

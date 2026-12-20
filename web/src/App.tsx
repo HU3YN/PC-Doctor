@@ -20,6 +20,7 @@ import { WorkLogEntryPage } from "./pages/WorkLogEntryPage";
 import { WorkLogFormPage } from "./pages/WorkLogFormPage";
 import { WorkLogPage } from "./pages/WorkLogPage";
 import { UndoBar } from "./components/Undo";
+import { BenchNavLink } from "./components/BenchLink";
 
 // The pages with charts (Recharts) or the QR code library load on first
 // use, so the runs list, guest page and phone page stay small.
@@ -35,6 +36,7 @@ const DeviceTestsPage = lazy(() =>
   import("./pages/DeviceTestsPage").then((m) => ({ default: m.DeviceTestsPage })),
 );
 const ClaimTagPage = lazy(() => import("./pages/ClaimTagPage").then((m) => ({ default: m.ClaimTagPage })));
+const BenchPage = lazy(() => import("./pages/BenchPage").then((m) => ({ default: m.BenchPage })));
 const InboxPage = lazy(() => import("./pages/InboxPage").then((m) => ({ default: m.InboxPage })));
 
 function Footer({ master }: { master: boolean }) {
@@ -203,6 +205,7 @@ export function App() {
               <NavLink to="/worklog">Work log</NavLink>
               <NavLink to="/inbox">Photos{waiting > 0 ? ` (${waiting})` : ""}</NavLink>
               <NavLink to="/live">Monitor</NavLink>
+              <BenchNavLink />
               <ToolsMenu />
               <NavLink to="/account">Account</NavLink>
             </nav>
@@ -274,6 +277,7 @@ export function App() {
             <Route path="/get" element={<GetCollectorPage />} />
             <Route path="/device-tests" element={<DeviceTestsPage master />} />
             <Route path="/account" element={<AccountPage />} />
+            <Route path="/bench" element={<BenchPage />} />
             <Route path="/live" element={<LiveListPage />} />
             <Route path="/live/:id" element={<LivePage />} />
             <Route path="/login" element={<RunsPage />} />

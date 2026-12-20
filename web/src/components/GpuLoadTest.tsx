@@ -44,9 +44,11 @@ export interface GpuLoadTestProps {
   onResult?: (result: LiveBenchmark) => Promise<unknown>;
   /** Shown beside the scene while it runs: the readings to watch. */
   watch?: ReactNode;
+  /** Where the CPU load test starts: the Test center link when it is there. */
+  cpuTestPlace?: ReactNode;
 }
 
-export function GpuLoadTest({ sensorClock, onResult, watch }: GpuLoadTestProps) {
+export function GpuLoadTest({ sensorClock, onResult, watch, cpuTestPlace = "the PC Doctor window" }: GpuLoadTestProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [minutes, setMinutes] = useState(3);
   const [supported] = useState(() => webgl2Available());
@@ -211,7 +213,7 @@ export function GpuLoadTest({ sensorClock, onResult, watch }: GpuLoadTestProps) 
         ) : null}
       </div>
       <p className="muted small prose">
-        For a full power test, start the CPU load test in the PC Doctor window at the same time, then watch the
+        For a full power test, start the CPU load test in {cpuTestPlace} at the same time, then watch the
         CPU + GPU power tile.
       </p>
       {phase === "setup" && (

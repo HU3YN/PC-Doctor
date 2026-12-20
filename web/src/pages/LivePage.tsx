@@ -9,6 +9,7 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError, api, type LiveBenchmark, type LiveTree, type LiveView } from "../api";
 import { ErrorNotice, Icon, Loading, SeverityBadge, TableWrap } from "../components/Bits";
 import { SENSOR_CHARTS, TimeChart, temperatureLimits } from "../components/Charts";
+import { BenchPointer } from "../components/BenchLink";
 import { GpuLoadTest } from "../components/GpuLoadTest";
 import { SensorTree } from "../components/SensorTree";
 import { formatDuration, formatNumber } from "../format";
@@ -518,6 +519,7 @@ export function LivePage() {
         </p>
       </section>
       <GpuLoadTest
+        cpuTestPlace={<BenchPointer fallback="the PC Doctor window" />}
         sensorClock={sensorClock}
         onResult={(result) => save.mutateAsync(result)}
         watch={
