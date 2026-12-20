@@ -57,6 +57,14 @@
 .PARAMETER NonInteractive
     Ask nothing (started by the PC Doctor window or a script).
 
+.PARAMETER ProgressJson
+    Set by the PC Doctor window: a file to write the test's progress to,
+    about once a second (docs/run-format.md, "Progress file").
+
+.PARAMETER StopFile
+    Set by the PC Doctor window: the test stops, as if Q was pressed, once
+    this file exists. The result so far is still saved.
+
 .EXAMPLE
     .\Test-PCDoctorMemory.ps1 -Duration Quick
 #>
@@ -74,7 +82,9 @@ param(
     [string]$UploadUrl = '',
     [string]$ResultLinkFile = '',
     [switch]$NoZip,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [string]$ProgressJson = '',
+    [string]$StopFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -96,6 +106,12 @@ if ($elevatedAtStart) {
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Import-Module (Join-Path $scriptDir 'PCDoctorCollector.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $scriptDir 'PCDoctorMemoryTest.psm1') -Force -DisableNameChecking
+# For the PC Doctor window, which runs this with a hidden window.
+$progress = New-PCDoctorProgressWriter -Path $ProgressJson -StopFile $StopFile -Kind 'memory'
+trap {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message ('The memory test stopped on an error: ' + $_.Exception.Message)
+    break
+}
 
 $log = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
@@ -149,6 +165,7 @@ if ($BootTest) {
     $mdsched = Get-PCDoctorMemoryDiagnosticPath
     if (-not (Test-Path -LiteralPath $mdsched -PathType Leaf)) {
         Write-Host '  Windows Memory Diagnostic (mdsched.exe) is not on this PC.' -ForegroundColor Yellow
+        Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'Windows Memory Diagnostic is not on this PC.'
         Exit-MemoryTest 1
     }
     try {
@@ -157,8 +174,10 @@ if ($BootTest) {
         Write-Host '  Windows Memory Diagnostic is open. Choose one of its two buttons.' -ForegroundColor Green
     } catch {
         Write-Host "  Could not open Windows Memory Diagnostic: $(ConvertTo-PCDoctorPrintable -Text $_.Exception.Message)" -ForegroundColor Yellow
+        Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'Windows Memory Diagnostic could not be opened.'
         Exit-MemoryTest 1
     }
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'ok' -Message 'Windows Memory Diagnostic is open. It tests the memory at the next restart.'
     Exit-MemoryTest 0
 }
 
@@ -184,6 +203,7 @@ try {
     New-Item -ItemType Directory -Path $runDir -Force -ErrorAction Stop | Out-Null
 } catch {
     Write-Host "Cannot create the output folder $runDir : $($_.Exception.Message)" -ForegroundColor Red
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'The folder for the result could not be created.'
     Exit-MemoryTest 1
 }
 # The PC Doctor window shows this line while the test runs. Not written
@@ -197,6 +217,8 @@ function Write-ProgressFile([string]$Text) {
     } catch { }
 }
 
+$passesWanted = Get-PCDoctorMemoryTestPasses -Duration $Duration
+Write-PCDoctorProgress -Writer $progress -Phase 'Reading PC specs' -Percent 0 -Live (ConvertTo-PCDoctorMemoryProgressLive -Passes $passesWanted) -Force
 Write-Step 'Reading PC specs (for the RAM modules and their speeds) ...'
 $specs = Get-PCDoctorSpecs
 Write-PCDoctorJson -Object $specs -Path (Join-Path $runDir 'specs.json')
@@ -250,12 +272,29 @@ if ($tester) {
     try { $oldTreat = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }
     $tester.Start()
     $lastFile = [datetime]::MinValue
+    $stopAsked = $false
     try {
         while (-not $tester.Wait(500)) {
-            if (Test-PCDoctorMemoryStopKey) {
+            if ((Test-PCDoctorMemoryStopKey) -or (-not $stopAsked -and (Test-PCDoctorStopRequested -Writer $progress))) {
+                $stopAsked = $true
                 $tester.RequestStop('stopped')
                 Write-Host ''
                 Write-Host '  Stopping: finishing the current step and giving the memory back ...'
+            }
+            $testPhase = [string]$tester.Phase
+            if ($testPhase -eq 'testing') {
+                $testPercent = [double]$tester.Percent
+                $testElapsed = [double]$tester.ElapsedSeconds
+                $progressLive = ConvertTo-PCDoctorMemoryProgressLive -Pass $tester.CurrentPass -Passes $passes -Pattern ([string]$tester.CurrentPattern) `
+                    -GigabytesPerSecond $tester.GigabytesPerSecond -BytesTested $tester.BytesAllocated -Errors $tester.FaultsTotal
+                $progressPhase = $(if ($stopAsked) { 'Stopping and giving the memory back' } else { 'Testing the memory' })
+                Write-PCDoctorProgress -Writer $progress -Phase $progressPhase -Percent $testPercent `
+                    -RemainingSeconds (Get-PCDoctorMemoryProgressRemaining -Percent $testPercent -ElapsedSeconds $testElapsed -Passes $passes) -Live $progressLive
+            } else {
+                $progressPhase = $(if ($testPhase -eq 'taking the memory') { 'Taking free memory for the test' } else { 'Giving the memory back' })
+                $percentNow = $(if ($testPhase -eq 'taking the memory' -or $testPhase -eq 'not started') { 0 } else { [double]$tester.Percent })
+                Write-PCDoctorProgress -Writer $progress -Phase $progressPhase -Percent $percentNow `
+                    -Live (ConvertTo-PCDoctorMemoryProgressLive -Passes $passes -BytesTested $tester.BytesAllocated -Errors $tester.FaultsTotal)
             }
             if ($tester.Phase -eq 'testing') {
                 $line = Format-PCDoctorMemoryTestProgress -Percent $tester.Percent -Pass $tester.CurrentPass -Passes $passes `
@@ -360,6 +399,25 @@ if ($UploadUrl -and $zipPath) {
     Write-Host '  Next: drop this zip on the Runs page of the dashboard.'
 }
 Write-Host ''
+# The last progress write, for the PC Doctor window.
+if (-not $tester) {
+    $why = $(if ($compileError) { 'The memory test could not be prepared.' } else { 'Too little free memory to test. Close programs and try again.' })
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message $why -ZipPath $zipPath
+} else {
+    $finalLive = ConvertTo-PCDoctorMemoryProgressLive -Pass ([int]$record.passes_completed - 1) -Passes $passes -GigabytesPerSecond $record.speed_gb_per_s `
+        -BytesTested $record.bytes_tested -Errors $record.errors_total
+    if ([int]$record.passes_completed -lt 1) { $finalLive.pass = $null }
+    if ($tester.ErrorText) {
+        Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'The memory test stopped on an error. The result so far is saved.' -ZipPath $zipPath -Live $finalLive
+    } else {
+        $outcome = $(if ([string]$tester.StopReason -eq 'stopped') { 'stopped' } else { 'ok' })
+        $errorCount = [int64]$record.errors_total
+        $done = $(if ($errorCount -gt 0) { "$errorCount memory error(s) found: a bad stick or slot, or memory settings this PC cannot run." } else { 'No memory errors found.' })
+        if ($outcome -eq 'stopped') { $done = 'Stopped before the end, as asked. ' + $done }
+        if ($uploadFailed) { $done += ' The upload failed; the zip is still on this PC.' }
+        Complete-PCDoctorProgress -Writer $progress -Outcome $outcome -Message $done -ZipPath $zipPath -Live $finalLive
+    }
+}
 if ($uploadFailed) { Exit-MemoryTest 2 }
 if (-not $tester) { Exit-MemoryTest 1 }
 Exit-MemoryTest 0

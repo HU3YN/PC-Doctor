@@ -1445,6 +1445,323 @@ function Write-PCDoctorCompactJson {
     [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 
+# ------------------------------------------------- progress for the PC Doctor app
+# The PC Doctor window starts the tests with a hidden window and shows their
+# progress itself (its Test center). With -ProgressJson a test script writes
+# where it is to a small JSON file, at most about once a second; with
+# -StopFile it stops, exactly as if its stop key was pressed, once that file
+# appears. Only fixed words and numbers go in the file: never a user or
+# computer name, a path, a network name or an address (docs/run-format.md,
+# "Progress file").
+
+$script:ProgressKinds = @('check', 'disk', 'network', 'memory', 'cpu')
+$script:ProgressOutcomes = @('ok', 'stopped', 'error')
+$script:ProgressCheckSteps = @('specs', 'safety', 'startup', 'events', 'disks', 'upload')
+$script:ProgressCpuLoads = @('vector', 'vector4', 'scalar')
+# A loop that runs once a second is a few milliseconds early now and then;
+# 0.95 s keeps every one of its writes without ever writing twice a second.
+$script:ProgressMinSeconds = 0.95
+
+function New-PCDoctorProgressWriter {
+    # What Write-PCDoctorProgress and Test-PCDoctorStopRequested need, or
+    # $null when neither file was given (then both do nothing).
+    param([string]$Path = '', [string]$StopFile = '', [string]$Kind = 'check')
+    if (-not $Path -and -not $StopFile) { return $null }
+    if ($script:ProgressKinds -notcontains $Kind) { throw "Unknown progress kind '$Kind'" }
+    $fullPath = ''
+    if ($Path) { $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
+    $fullStop = ''
+    if ($StopFile) { $fullStop = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StopFile) }
+    return @{
+        Path      = $fullPath
+        StopFile  = $fullStop
+        Kind      = $Kind
+        Clock     = [System.Diagnostics.Stopwatch]::StartNew()
+        LastWrite = [double]-10.0
+        Phase     = ''
+        Percent   = $null
+        Live      = $null
+        Done      = $false
+    }
+}
+
+function ConvertTo-PCDoctorProgressNumber {
+    # A finite number rounded to $Digits decimals, or $null (no value, not a
+    # number, NaN or infinite). -Whole returns an Int64.
+    param($Value, [int]$Digits = 1, [switch]$Whole)
+    if ($null -eq $Value -or $Value -is [string] -or $Value -is [bool]) { return $null }
+    $number = 0.0
+    try { $number = [double]$Value } catch { return $null }
+    if ([double]::IsNaN($number) -or [double]::IsInfinity($number)) { return $null }
+    if ($Whole) {
+        if ([math]::Abs($number) -ge 9.0e18) { return $null }
+        return [int64][math]::Round($number)
+    }
+    return [math]::Round($number, $Digits)
+}
+
+function ConvertTo-PCDoctorProgressText {
+    # Plain text for the progress file: no path, name or control character.
+    param([string]$Text, [int]$MaxLength = 120)
+    return (ConvertTo-PCDoctorPrintable -Text (Protect-PCDoctorText -Text $Text -MaxLength $MaxLength) -MaxLength $MaxLength)
+}
+
+function ConvertTo-PCDoctorProgressDocument {
+    # The progress file's content (docs/run-format.md "Progress file").
+    param(
+        [string]$Kind,
+        [string]$Phase = '',
+        $Percent = $null,
+        [double]$ElapsedSeconds = 0,
+        $RemainingSeconds = $null,
+        $Live = $null,
+        [switch]$Done,
+        [string]$Outcome = 'ok',
+        [string]$Message = '',
+        [string]$Zip = ''
+    )
+    $percentValue = ConvertTo-PCDoctorProgressNumber -Value $Percent -Digits 1
+    if ($null -ne $percentValue) { $percentValue = [math]::Min(100.0, [math]::Max(0.0, [double]$percentValue)) }
+    $remainingValue = ConvertTo-PCDoctorProgressNumber -Value $RemainingSeconds -Whole
+    if ($null -ne $remainingValue -and $remainingValue -lt 0) { $remainingValue = [int64]0 }
+    $elapsedValue = ConvertTo-PCDoctorProgressNumber -Value $ElapsedSeconds -Whole
+    if ($null -eq $elapsedValue -or $elapsedValue -lt 0) { $elapsedValue = [int64]0 }
+    $liveValue = $Live
+    if ($null -eq $liveValue) { $liveValue = [ordered]@{} }
+    $document = [ordered]@{
+        v           = 1
+        kind        = $Kind
+        phase       = ConvertTo-PCDoctorProgressText -Text $Phase -MaxLength 120
+        percent     = $percentValue
+        elapsed_s   = $elapsedValue
+        remaining_s = $remainingValue
+        live        = $liveValue
+        done        = [bool]$Done
+    }
+    if ($Done) {
+        if ($script:ProgressOutcomes -notcontains $Outcome) { $Outcome = 'error' }
+        $document.outcome = $Outcome
+        $document.message = ConvertTo-PCDoctorProgressText -Text $Message -MaxLength 300
+        # The zip's file name only, never its folder (it holds the user name).
+        $zipName = $null
+        if ($Zip) {
+            $leaf = [System.IO.Path]::GetFileName($Zip)
+            if ($leaf -cmatch '^PCDoctor-[a-z]+-\d{8}-\d{6}\.zip\z') { $zipName = $leaf }
+        }
+        $document.zip = $zipName
+    }
+    return $document
+}
+
+function Write-PCDoctorFileAtomic {
+    # Writes text (UTF-8, no byte-order mark) to <Path>.tmp, then moves it
+    # over <Path>, so a reader never sees half a file. The .tmp file is
+    # created new each time, never written through a link someone put there,
+    # and nothing is written over a folder. Returns $true when written.
+    param([string]$Path, [string]$Text)
+    $tmp = $Path + '.tmp'
+    try {
+        if (Test-Path -LiteralPath $Path -PathType Container) { return $false }
+        $existing = Get-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        if ($existing) {
+            if ($existing.PSIsContainer) { return $false }
+            [System.IO.File]::Delete($tmp)
+        }
+        $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($Text)
+        $stream = New-Object System.IO.FileStream($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop
+        return $true
+    } catch {
+        try {
+            $left = Get-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            if ($left -and -not $left.PSIsContainer) { [System.IO.File]::Delete($tmp) }
+        } catch { }
+        return $false
+    }
+}
+
+function Write-PCDoctorProgress {
+    # Writes the progress file, at most about once a second (-Force: now).
+    # Does nothing without -ProgressJson or after Complete-PCDoctorProgress.
+    param($Writer, [string]$Phase = '', $Percent = $null, $RemainingSeconds = $null, $Live = $null, [switch]$Force)
+    if (-not $Writer -or $Writer.Done) { return }
+    $Writer.Phase = $Phase
+    $Writer.Percent = $Percent
+    $Writer.Live = $Live
+    if (-not $Writer.Path) { return }
+    $now = $Writer.Clock.Elapsed.TotalSeconds
+    if (-not $Force -and ($now - $Writer.LastWrite) -lt $script:ProgressMinSeconds) { return }
+    $document = ConvertTo-PCDoctorProgressDocument -Kind $Writer.Kind -Phase $Phase -Percent $Percent -ElapsedSeconds $now `
+        -RemainingSeconds $RemainingSeconds -Live $Live
+    $json = ConvertTo-Json -InputObject $document -Depth 6 -Compress
+    if (Write-PCDoctorFileAtomic -Path $Writer.Path -Text $json) { $Writer.LastWrite = $now }
+}
+
+function Complete-PCDoctorProgress {
+    # The last write: "done": true, the outcome (ok, stopped or error), a
+    # plain message and the zip's file name. Tried for up to 2 seconds if the
+    # file is busy; only the first call counts.
+    param($Writer, [string]$Outcome = 'ok', [string]$Message = '', [string]$ZipPath = '', $Live = $null)
+    if (-not $Writer -or $Writer.Done) { return }
+    $Writer.Done = $true
+    if (-not $Writer.Path) { return }
+    if ($null -ne $Live) { $Writer.Live = $Live }
+    $percent = $Writer.Percent
+    $remaining = $null
+    $phase = 'Stopped on an error'
+    if ($Outcome -eq 'ok') { $percent = 100; $remaining = 0; $phase = 'Finished' }
+    elseif ($Outcome -eq 'stopped') { $phase = 'Stopped' }
+    $document = ConvertTo-PCDoctorProgressDocument -Kind $Writer.Kind -Phase $phase -Percent $percent `
+        -ElapsedSeconds $Writer.Clock.Elapsed.TotalSeconds -RemainingSeconds $remaining -Live $Writer.Live `
+        -Done -Outcome $Outcome -Message $Message -Zip $ZipPath
+    $json = ConvertTo-Json -InputObject $document -Depth 6 -Compress
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        if (Write-PCDoctorFileAtomic -Path $Writer.Path -Text $json) { return }
+        Start-Sleep -Milliseconds 200
+    }
+}
+
+function Test-PCDoctorStopRequested {
+    # True once the -StopFile exists. The scripts call it about once a second.
+    param($Writer)
+    if (-not $Writer -or -not $Writer.StopFile) { return $false }
+    try { return [bool](Test-Path -LiteralPath $Writer.StopFile) } catch { return $false }
+}
+
+function ConvertTo-PCDoctorCheckProgressLive {
+    # live for a check: the step running now (or $null).
+    param([string]$Step = '')
+    $value = $null
+    if ($script:ProgressCheckSteps -contains $Step) { $value = $Step }
+    return [ordered]@{ step = $value }
+}
+
+function ConvertTo-PCDoctorCpuProgressLive {
+    # live for the CPU load and power tests and the monitor: the load test's
+    # threads, work units per second, errors and kernel ($null with no test
+    # running), and the CPU's temperature, power and clock from the sample.
+    param($Status = $null, $Sample = $null)
+    $live = [ordered]@{
+        threads = $null; units_per_s = $null; errors = $null
+        cpu_temp_c = $null; cpu_power_w = $null; cpu_clock_mhz = $null; load = $null
+    }
+    if ($Status) {
+        $units = [long]0
+        $threads = 0
+        foreach ($count in @($Status.Units)) { $units += [long]$count; $threads++ }
+        $live.threads = $threads
+        $seconds = [double]$Status.Seconds
+        if ($seconds -gt 0) { $live.units_per_s = ConvertTo-PCDoctorProgressNumber -Value ([double]$units / $seconds) -Whole }
+        $live.errors = [int64](Get-PCDoctorLoadTestErrorCount -Status $Status)
+        if ($script:ProgressCpuLoads -contains [string]$Status.Load) { $live.load = [string]$Status.Load }
+    }
+    if ($Sample) {
+        foreach ($column in @('cpu_temp_c', 'cpu_power_w')) {
+            if ($Sample.Contains($column)) { $live[$column] = ConvertTo-PCDoctorProgressNumber -Value $Sample[$column] -Digits 1 }
+        }
+        if ($Sample.Contains('cpu_clock_mhz')) { $live.cpu_clock_mhz = ConvertTo-PCDoctorProgressNumber -Value $Sample['cpu_clock_mhz'] -Whole }
+    }
+    return $live
+}
+
+# Block size of each disk test, for IOPS from its speed (the same sizes as
+# $script:DiskTests in PCDoctorDiskTest.psm1).
+$script:ProgressDiskBlocks = [ordered]@{
+    seq_read = 1048576; seq_write = 1048576; rand_read_qd1 = 4096; rand_write_qd1 = 4096; rand_read_qd32 = 4096; rand_write_qd32 = 4096
+}
+
+function ConvertTo-PCDoctorDiskProgressLive {
+    # live for the disk test: the step running ("prepare" while the test
+    # file is made and written, then the test's name), its speed now in MB/s,
+    # IOPS worked out from that test's block size, and the data errors so far.
+    param([string]$Phase = '', [string]$CurrentTest = '', $MegabytesPerSecond = $null, $Errors = $null)
+    $test = $null
+    $block = 0
+    if ($Phase -eq 'creating' -or $Phase -eq 'preparing') { $test = 'prepare' }
+    elseif ($Phase -eq 'testing' -and $CurrentTest -and $script:ProgressDiskBlocks.Contains($CurrentTest)) {
+        $test = $CurrentTest
+        $block = [int]$script:ProgressDiskBlocks[$CurrentTest]
+    }
+    $speed = $null
+    $iops = $null
+    if ($test) {
+        $speed = ConvertTo-PCDoctorProgressNumber -Value $MegabytesPerSecond -Digits 1
+        if ($null -ne $speed -and $block -gt 0) { $iops = ConvertTo-PCDoctorProgressNumber -Value ([double]$speed * 1000000.0 / $block) -Whole }
+    }
+    return [ordered]@{ test = $test; mb_s = $speed; iops = $iops; errors = (ConvertTo-PCDoctorProgressNumber -Value $Errors -Whole) }
+}
+
+function Get-PCDoctorDiskProgressRemaining {
+    # Seconds left in the disk test, or $null while the test file is still
+    # being written (that takes as long as the drive needs). After that every
+    # test runs for $SecondsPerTest, and the file counted as one of them in
+    # $Percent (0-100 over $Tests + 1 parts).
+    param($Percent, [string]$Phase, [int]$Tests, [double]$SecondsPerTest)
+    if ($Phase -ne 'testing' -or $Tests -le 0 -or $null -eq $Percent) { return $null }
+    $left = (100.0 - [double]$Percent) / 100.0 * ($Tests + 1) * $SecondsPerTest
+    return [int64][math]::Ceiling([math]::Max(0.0, $left))
+}
+
+function ConvertTo-PCDoctorNetworkProgressLive {
+    # live for the network test, per target in the order pinged: the last
+    # round trip ($null: lost), the share lost so far and the median of the
+    # replies so far; and the Wi-Fi signal ($null on a cable). Targets are
+    # only "router", 1.1.1.1 and 8.8.8.8, never the router's address.
+    param([string[]]$Names, [object[]]$Last, [int[]]$Lost, [int]$Rounds, [hashtable]$Samples, $WifiSignal = $null)
+    $targets = New-Object System.Collections.Generic.List[object]
+    for ($i = 0; $i -lt @($Names).Count; $i++) {
+        $name = [string]$Names[$i]
+        if (@('router', '1.1.1.1', '8.8.8.8') -notcontains $name) { continue }
+        $values = New-Object System.Collections.Generic.List[double]
+        if ($Samples -and $Samples.ContainsKey($name)) {
+            foreach ($reply in $Samples[$name]) { if ($null -ne $reply) { $values.Add([double]$reply) } }
+        }
+        $median = $null
+        if ($values.Count -gt 0) {
+            $sorted = $values.ToArray()
+            [Array]::Sort($sorted)
+            $median = ConvertTo-PCDoctorProgressNumber -Value $sorted[[int][math]::Ceiling(0.5 * $sorted.Count) - 1] -Digits 1
+        }
+        $lastValue = $null
+        if ($null -ne $Last -and $i -lt $Last.Count) { $lastValue = ConvertTo-PCDoctorProgressNumber -Value $Last[$i] -Digits 1 }
+        $loss = $null
+        if ($Rounds -gt 0 -and $null -ne $Lost -and $i -lt $Lost.Count) { $loss = ConvertTo-PCDoctorProgressNumber -Value (100.0 * $Lost[$i] / $Rounds) -Digits 1 }
+        $targets.Add([ordered]@{ name = $name; last_ms = $lastValue; loss_pct = $loss; median_ms = $median })
+    }
+    return [ordered]@{ targets = $targets.ToArray(); wifi_signal_pct = (ConvertTo-PCDoctorProgressNumber -Value $WifiSignal -Whole) }
+}
+
+function ConvertTo-PCDoctorMemoryProgressLive {
+    # live for the memory test: the pass running (from 1; $null before the
+    # first), the fewest passes (0: until stopped), the pattern, the speed,
+    # the GiB under test and the errors so far.
+    param($Pass = $null, [int]$Passes = 0, [string]$Pattern = '', $GigabytesPerSecond = $null, $BytesTested = $null, $Errors = $null)
+    $passValue = $null
+    if ($null -ne $Pass) { $passValue = [int]$Pass + 1 }
+    $patternValue = $null
+    if ($Pattern -cmatch '^[a-z ]{1,40}\z') { $patternValue = $Pattern }
+    $tested = $null
+    if ($null -ne $BytesTested) { $tested = ConvertTo-PCDoctorProgressNumber -Value ([double]$BytesTested / 1GB) -Digits 1 }
+    return [ordered]@{
+        pass       = $passValue
+        passes_min = $Passes
+        pattern    = $patternValue
+        gb_s       = (ConvertTo-PCDoctorProgressNumber -Value $GigabytesPerSecond -Digits 1)
+        gb_tested  = $tested
+        errors     = (ConvertTo-PCDoctorProgressNumber -Value $Errors -Whole)
+    }
+}
+
+function Get-PCDoctorMemoryProgressRemaining {
+    # Seconds left in the memory test from how far it is ($null when it runs
+    # until stopped or has not started testing).
+    param($Percent, [double]$ElapsedSeconds, [int]$Passes)
+    if ($Passes -le 0 -or $null -eq $Percent -or [double]$Percent -le 0 -or $ElapsedSeconds -le 0) { return $null }
+    $left = $ElapsedSeconds * (100.0 - [double]$Percent) / [double]$Percent
+    return [int64][math]::Ceiling([math]::Max(0.0, $left))
+}
+
 # ------------------------------------------------------ full event logs (.evtx)
 # Optional, for the technician (-ExportEventLogs, -EventLogsOnly, or "Save
 # event logs" in the PC Doctor window): the whole System, Application and

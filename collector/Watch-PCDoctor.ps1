@@ -72,6 +72,16 @@
 .PARAMETER NonInteractive
     Ask nothing and read no keys (for scripts and tests).
 
+.PARAMETER ProgressJson
+    Set by the PC Doctor window: a file to write the readings and the load
+    test's progress to, about once a second (docs/run-format.md, "Progress
+    file"). Without a load test the phase is "monitoring".
+
+.PARAMETER StopFile
+    Set by the PC Doctor window: once this file exists, a running load test
+    stops as if S was pressed (its result is still saved) and the monitor
+    ends.
+
 .EXAMPLE
     .\Watch-PCDoctor.ps1
     Shows the readings in this window until you press Q.
@@ -96,7 +106,9 @@ param(
     [switch]$ExitAfterTest,
     [ValidateRange(0, 86400)]
     [int]$MaxSeconds = 0,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [string]$ProgressJson = '',
+    [string]$StopFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -117,6 +129,16 @@ if ($elevatedAtStart) {
 }
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Import-Module (Join-Path $scriptDir 'PCDoctorCollector.psm1') -Force -DisableNameChecking
+# For the PC Doctor window, which runs this with a hidden window.
+$progress = New-PCDoctorProgressWriter -Path $ProgressJson -StopFile $StopFile -Kind 'cpu'
+$script:progressOutcome = 'ok'
+$script:progressMessage = ''
+$script:lastZip = $null
+$script:lastSummary = ''
+trap {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message ('The monitor stopped on an error: ' + $_.Exception.Message)
+    break
+}
 
 $log = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
@@ -155,12 +177,14 @@ Write-Host ''
 
 if ($LiveUrl -and -not (Test-PCDoctorLiveUrl -Url $LiveUrl)) {
     Write-Host '  That live address is not one PC Doctor sends to (http only to this PC or a private address, https otherwise, /api/live/<token>/samples).' -ForegroundColor Red
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'That live address is not one PC Doctor sends to.'
     $env:PATH = $userPath
     $env:PSModulePath = $userModulePath
     exit 1
 }
 if ($UploadUrl -and $UploadUrl -cnotmatch '^https?://[A-Za-z0-9.:\[\]-]+/?\z') {
     Write-Host '  The upload address must be http(s)://host[:port] with nothing after it.' -ForegroundColor Red
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'The upload address must be http(s)://host[:port] with nothing after it.'
     $env:PATH = $userPath
     $env:PSModulePath = $userModulePath
     exit 1
@@ -347,6 +371,8 @@ function Save-StressRun {
         Write-Note ('Peak power: CPU {0}, GPU {1}.' -f $(if ($null -ne $result.peak_cpu_power_w) { "$($result.peak_cpu_power_w) W" } else { 'no reading' }), $(if ($null -ne $result.peak_gpu_power_w) { "$($result.peak_gpu_power_w) W" } else { 'no reading' }))
     }
     Write-Note "Saved: $zipPath"
+    $script:lastSummary = $(if ($result.errors -gt 0) { "$($result.errors) calculation error(s): this CPU is not stable under full load." } else { 'No calculation errors.' })
+    $script:lastSummary = ('Score {0} work units per second. ' -f $score) + $script:lastSummary
     return $zipPath
 }
 
@@ -359,6 +385,7 @@ function Stop-Test {
     $script:test = $null
     $test.StoppedEarly = $Early
     $zip = Save-StressRun -Test $test -Status $status -EndElapsed $Elapsed
+    if ($zip) { $script:lastZip = $zip }
     if ($zip -and $UploadUrl) {
         Write-Note "Uploading to $UploadUrl ..."
         try {
@@ -414,6 +441,13 @@ try {
                 }
             } catch { }
         }
+        # The PC Doctor window's Stop: as S, then the monitor ends.
+        if (-not $quit -and (Test-PCDoctorStopRequested -Writer $progress)) {
+            if ($script:test) { $stopEarly = $true }
+            $pending = 'none'
+            $quit = $true
+            $script:progressOutcome = 'stopped'
+        }
         if ($stopEarly -and $script:test) { Stop-Test -Early $true -Elapsed $elapsed }
         if ($pending -ne 'none' -and -not $script:test -and ($elapsed -ge 5 -or $LoadTest -eq 'None')) {
             Start-Test -Kind $pending -Elapsed $elapsed
@@ -447,6 +481,17 @@ try {
 
         $status = $null
         if ($script:test) { $status = Get-PCDoctorLoadTestStatus }
+        if ($status) {
+            $testName = $(if ($script:test.Kind -eq 'power') { 'Power test' } else { 'CPU load test' })
+            Write-PCDoctorProgress -Writer $progress -Phase $testName -Percent (100.0 * [double]$status.Seconds / $LoadSeconds) `
+                -RemainingSeconds ($LoadSeconds - [double]$status.Seconds) -Live (ConvertTo-PCDoctorCpuProgressLive -Status $status -Sample $sample)
+        } elseif ($pending -ne 'none') {
+            Write-PCDoctorProgress -Writer $progress -Phase 'Starting the load test' -Percent 0 -RemainingSeconds ($LoadSeconds + [math]::Max(0.0, 5.0 - $elapsed)) `
+                -Live (ConvertTo-PCDoctorCpuProgressLive -Sample $sample)
+        } else {
+            $monitorLeft = $(if ($MaxSeconds -gt 0) { [math]::Max(0.0, $MaxSeconds - $elapsed) } else { $null })
+            Write-PCDoctorProgress -Writer $progress -Phase 'monitoring' -RemainingSeconds $monitorLeft -Live (ConvertTo-PCDoctorCpuProgressLive -Sample $sample)
+        }
         $text = Format-PCDoctorMonitorLine -Sample $sample
         if ($status) {
             $secondsLeft = [int][math]::Floor([math]::Max(0, $LoadSeconds - $status.Seconds))
@@ -480,6 +525,8 @@ try {
     }
 } catch {
     $exitCode = 1
+    $script:progressOutcome = 'error'
+    $script:progressMessage = 'The monitor stopped on an error: ' + $_.Exception.Message
     Write-Note "The monitor stopped: $(ConvertTo-PCDoctorPrintable -Text $_.Exception.Message)" -Color Red
 } finally {
     # Also on Ctrl+C: stop the test threads and never leave the driver.
@@ -488,6 +535,24 @@ try {
     Exit-PCDoctorDriverLock -Lock $driverLock
     Show-SourceLog $script:state
     Close-PCDoctorLiveClient -Live $live
+    # The last progress write, for the PC Doctor window.
+    $outcome = $script:progressOutcome
+    $message = $script:progressMessage
+    if ($outcome -ne 'error') {
+        if ($LoadTest -ne 'None' -and $script:lastZip) {
+            $message = $script:lastSummary
+            if ($outcome -eq 'stopped') { $message = 'Stopped before the end, as asked; the result so far is saved. ' + $message }
+        } elseif ($LoadTest -ne 'None' -and $outcome -eq 'stopped') {
+            $message = 'Stopped before the load test began; nothing was saved.'
+        } elseif ($LoadTest -ne 'None') {
+            $outcome = 'error'
+            $message = 'The load test result could not be saved.'
+        } else {
+            $message = 'The monitor has stopped.'
+        }
+    }
+    if ($exitCode -eq 2) { $message += ' The temperature driver could not be removed completely; remove PawnIO in Settings > Apps.' }
+    Complete-PCDoctorProgress -Writer $progress -Outcome $outcome -Message $message -ZipPath $script:lastZip
     Write-Host ''
     $env:PATH = $userPath
     $env:PSModulePath = $userModulePath

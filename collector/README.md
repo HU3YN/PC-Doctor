@@ -429,6 +429,28 @@ is sent, and the zip stays in the `runs` folder.
 Get-Help .\Collect-PCDoctor.ps1 -Full
 ```
 
+## From the PC Doctor window (hidden window, progress in the app)
+
+The PC Doctor window's Test center starts each test with a hidden window and
+shows its progress itself, so no console appears (Windows still asks for
+administrator rights where a test needs them). It passes two parameters that
+every test script takes; they do nothing when left out:
+
+- `-ProgressJson <file>`: where the test is, written about once a second as a
+  small JSON file (only fixed words and numbers; never a name, path or
+  address). The last write says how it ended and names the zip. The format is
+  in docs/run-format.md, "Progress file".
+- `-StopFile <file>`: once that file exists the test stops as if its stop key
+  was pressed, and the result so far is still saved.
+
+```powershell
+.\Test-PCDoctorDisk.ps1 -Drive C -NonInteractive -ProgressJson $env:TEMP\p.json -StopFile $env:TEMP\stop
+.\Watch-PCDoctor.ps1 -LoadTest Cpu -LoadSeconds 300 -ExitAfterTest -NonInteractive -ProgressJson $env:TEMP\p.json -StopFile $env:TEMP\stop
+```
+
+With `-NonInteractive` nothing reads the keyboard in a way that can fail or
+wait in a hidden window.
+
 ## More from the event log (only when you ask)
 
 The normal run reads only the hardware events listed in

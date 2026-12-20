@@ -382,6 +382,65 @@ means the same as `null`.
   `capture.temperature_driver.removed` is `null`: the driver is still in use
   when the run is saved, and the monitor removes it when it stops.
 
+## Progress file (-ProgressJson, not part of a run)
+
+Added 2026-12-20, collector 1.0.10. The PC Doctor window starts the tests
+with a hidden window and shows their progress in its Test center. It passes
+`-ProgressJson <file>` and `-StopFile <file>` to `Collect-PCDoctor.ps1`
+(kind `check`), `Test-PCDoctorDisk.ps1` (`disk`),
+`Test-PCDoctorNetwork.ps1` (`network`), `Test-PCDoctorMemory.ps1`
+(`memory`) and `Watch-PCDoctor.ps1` (`cpu`: the CPU load test, the power
+test and the monitor). The file is never put in a run or uploaded.
+
+The script writes `<file>.tmp` (created new each time) and moves it over
+`<file>`, so a reader never sees half a file; UTF-8 without a byte-order
+mark, one line, at most about once a second (never less than 0.95 s apart):
+
+```json
+{"v":1,"kind":"disk","phase":"Random read 4 KiB, QD1","percent":57.3,"elapsed_s":48,"remaining_s":30,
+ "live":{"test":"rand_read_qd1","mb_s":61.4,"iops":14990,"errors":0},"done":false}
+```
+
+- `phase`: short plain text, or `monitoring` for the monitor without a test.
+- `percent`: 0 to 100, or `null` when there is no end (the monitor, a memory
+  test until stopped shows the share of the current pass).
+- `elapsed_s`: whole seconds since the script started. `remaining_s`: whole
+  seconds, or `null` when unknown.
+- `live`, numbers only (`null` when unknown), never a name, path, network
+  name or address:
+  - `check`: `step`: `specs`, `safety`, `startup`, `events`, `disks` or
+    `upload` (`null` while a capture runs; then `percent` is the capture's
+    own).
+  - `disk`: `test`: `prepare` (making and writing the test file), `seq_read`,
+    `seq_write`, `rand_read_qd1`, `rand_write_qd1`, `rand_read_qd32`,
+    `rand_write_qd32`, or `null` (health reading, cleaning up); `mb_s` (decimal
+    MB/s now); `iops` (worked out from `mb_s` and the test's block size,
+    `null` while preparing); `errors` (blocks that read back wrong so far).
+  - `network`: `targets`: `[{"name":"router"|"1.1.1.1"|"8.8.8.8","last_ms",
+    "loss_pct","median_ms"}]` in the order pinged (no router entry when none
+    was found; `last_ms` `null` when the last ping was lost), and
+    `wifi_signal_pct` (`null` on a cable or when unread).
+  - `memory`: `pass` (from 1, `null` before testing), `passes_min` (the fewest
+    passes, 0 until stopped), `pattern` (e.g. `checkerboard`), `gb_s`,
+    `gb_tested` (GiB under test), `errors`.
+  - `cpu`: `threads`, `units_per_s`, `errors`, `load` (`vector`, `vector4` or
+    `scalar`), all `null` without a load test running, and `cpu_temp_c`,
+    `cpu_power_w`, `cpu_clock_mhz` from the sensors.
+
+The last write has `"done":true` and three more fields: `outcome` (`ok`,
+`stopped` or `error`), `message` (plain text) and `zip` (the run zip's file
+name only, such as `PCDoctor-disktest-20261220-101500.zip`, or `null` when
+no zip was made). `phase` is then `Finished`, `Stopped` or `Stopped on an
+error`; with `ok`, `percent` is 100 and `remaining_s` 0.
+
+`-StopFile`: polled about once a second; once the file exists the test stops
+as if its stop key was pressed and saves what it has (`outcome` `stopped`).
+A check skips its remaining steps (a stopped check has `specs.json` and
+whatever else was read before; `events.json` and `disks.json` are left out
+rather than written empty) and a capture ends early. The monitor stops a
+running load test (saved) and ends. A process that ends without a `done`
+write (killed, or the window closed) has failed.
+
 ## sensors.csv columns
 
 `cpu_temp_c`, `cpu_load_pct`, `cpu_core_max_load_pct`, `cpu_clock_mhz`,

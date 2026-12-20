@@ -89,6 +89,14 @@
     Only save the .evtx event logs (as -ExportEventLogs) and make no run.
     The PC Doctor window's "Save event logs" button uses this.
 
+.PARAMETER ProgressJson
+    Set by the PC Doctor window: a file to write the check's progress to,
+    about once a second (docs/run-format.md, "Progress file").
+
+.PARAMETER StopFile
+    Set by the PC Doctor window: once this file exists the check skips its
+    remaining steps (a capture ends early) and saves what it has read.
+
 .EXAMPLE
     .\Collect-PCDoctor.ps1
     Asks which mode, then runs it.
@@ -120,7 +128,9 @@ param(
     [switch]$AllEvents,
     [switch]$ExportEventLogs,
     [switch]$WholeEventLogs,
-    [switch]$EventLogsOnly
+    [switch]$EventLogsOnly,
+    [string]$ProgressJson = '',
+    [string]$StopFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -151,6 +161,28 @@ Import-Module (Join-Path $scriptDir 'PCDoctorCollector.psm1') -Force -DisableNam
 
 $log = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
+
+# For the PC Doctor window, which runs this with a hidden window.
+$progress = New-PCDoctorProgressWriter -Path $ProgressJson -StopFile $StopFile -Kind 'check'
+$script:checkStopped = $false
+trap {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message ('The check stopped on an error: ' + $_.Exception.Message)
+    break
+}
+function Set-CheckProgress {
+    param([string]$Step, [string]$Phase, $Percent, $RemainingSeconds = $null, [switch]$Force)
+    Write-PCDoctorProgress -Writer $progress -Phase $Phase -Percent $Percent -RemainingSeconds $RemainingSeconds `
+        -Live (ConvertTo-PCDoctorCheckProgressLive -Step $Step) -Force:$Force
+}
+function Test-CheckStop {
+    # True once the PC Doctor window asked to stop (-StopFile): the steps
+    # not yet run are skipped and what was read is saved.
+    if (-not $script:checkStopped -and (Test-PCDoctorStopRequested -Writer $progress)) {
+        $script:checkStopped = $true
+        Add-Warning 'The check was stopped before the end, as asked: the steps not yet run were skipped.'
+    }
+    return $script:checkStopped
+}
 
 function Write-Step {
     param([string]$Text)
@@ -225,6 +257,7 @@ if ($EventLogsOnly) {
     if (-not $eventLogRoot) { $eventLogRoot = Join-Path $scriptDir 'runs' }
     $eventLogRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($eventLogRoot)
     $eventLogFolder = Save-PCDoctorEventLogs -OutputDir $eventLogRoot -Days $EventDays -WholeLog:$WholeEventLogs -Open:$interactive
+    Complete-PCDoctorProgress -Writer $progress -Outcome $(if ($eventLogFolder) { 'ok' } else { 'error' }) -Message $(if ($eventLogFolder) { 'The event logs are saved on this PC.' } else { 'The event logs could not be saved.' })
     Write-Host ''
     $env:PATH = $userPath
     $env:PSModulePath = $userModulePath
@@ -273,16 +306,18 @@ try {
     New-Item -ItemType Directory -Path $runDir -Force -ErrorAction Stop | Out-Null
 } catch {
     Write-Host "Cannot create the output folder $runDir : $($_.Exception.Message)" -ForegroundColor Red
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'The folder for the result could not be created.'
     $env:PATH = $userPath
     $env:PSModulePath = $userModulePath
     exit 1
 }
 
 # ---- the checks every run does -----------------------------------------
+Set-CheckProgress -Step 'specs' -Phase 'Reading PC specs' -Percent 5 -Force
 Write-Step 'Reading PC specs ...'
 $specs = Get-PCDoctorSpecs
 # Laptops only: Windows' own battery report (PCDoctorBattery.psm1, docs/run-format.md battery_report).
-if ($null -ne $specs['battery'] -or @(Get-PCDoctorCim -ClassName 'Win32_Battery').Count -gt 0) {
+if (-not (Test-CheckStop) -and ($null -ne $specs['battery'] -or @(Get-PCDoctorCim -ClassName 'Win32_Battery').Count -gt 0)) {
     Write-Step 'Reading the Windows battery report ...'
     try {
         Import-Module (Join-Path $scriptDir 'PCDoctorBattery.psm1') -Force -DisableNameChecking -ErrorAction Stop
@@ -292,30 +327,42 @@ if ($null -ne $specs['battery'] -or @(Get-PCDoctorCim -ClassName 'Win32_Battery'
 }
 # What to know before working on the PC: drive encryption, TPM, Secure Boot,
 # activation, System Restore, free space (docs/run-format.md safety).
-Write-Step 'Checking drive encryption, activation and System Restore ...'
-try {
-    $specs['safety'] = Get-PCDoctorSafety
-    foreach ($line in (Format-PCDoctorSafetyLines -Safety $specs['safety'])) {
-        $log.Add(('{0}  {1}' -f (Get-Date).ToString('HH:mm:ss'), $line))
-        Write-Host "  ! $line" -ForegroundColor Yellow
-    }
-} catch { $log.Add("Safety checks: $($_.Exception.Message)") }
+if (-not (Test-CheckStop)) {
+    Set-CheckProgress -Step 'safety' -Phase 'Checking drive encryption, activation and System Restore' -Percent 25 -Force
+    Write-Step 'Checking drive encryption, activation and System Restore ...'
+    try {
+        $specs['safety'] = Get-PCDoctorSafety
+        foreach ($line in (Format-PCDoctorSafetyLines -Safety $specs['safety'])) {
+            $log.Add(('{0}  {1}' -f (Get-Date).ToString('HH:mm:ss'), $line))
+            Write-Host "  ! $line" -ForegroundColor Yellow
+        }
+    } catch { $log.Add("Safety checks: $($_.Exception.Message)") }
+}
 # What starts with Windows, and the busiest programs right now (PCDoctorStartup.psm1, docs/run-format.md startup).
-Write-Step 'Reading startup programs and what is running ...'
-try {
-    Import-Module (Join-Path $scriptDir 'PCDoctorStartup.psm1') -Force -DisableNameChecking -ErrorAction Stop
-    $specs['startup'] = Get-PCDoctorStartup
-    if ($specs['startup'] -and $specs['startup']['error']) { $log.Add('Startup programs: ' + $specs['startup']['error']) }
-} catch { Add-Warning 'Startup programs: PCDoctorStartup.psm1 could not be loaded.' }
+if (-not (Test-CheckStop)) {
+    Set-CheckProgress -Step 'startup' -Phase 'Reading startup programs and what is running' -Percent 40 -Force
+    Write-Step 'Reading startup programs and what is running ...'
+    try {
+        Import-Module (Join-Path $scriptDir 'PCDoctorStartup.psm1') -Force -DisableNameChecking -ErrorAction Stop
+        $specs['startup'] = Get-PCDoctorStartup
+        if ($specs['startup'] -and $specs['startup']['error']) { $log.Add('Startup programs: ' + $specs['startup']['error']) }
+    } catch { Add-Warning 'Startup programs: PCDoctorStartup.psm1 could not be loaded.' }
+}
 Write-PCDoctorJson -Object $specs -Path (Join-Path $runDir 'specs.json')
 
-Write-Step "Reading hardware events from the last $EventDays days ..."
-$eventDocument = Get-PCDoctorEvents -Days $EventDays
-Write-PCDoctorJson -Object $eventDocument -Path (Join-Path $runDir 'events.json')
-foreach ($problem in @($eventDocument.errors)) { $log.Add("Event log: $problem") }
+# A check stopped early has no events.json or disks.json: the diagnosis then
+# says those were not read, rather than "no crashes" or "no disk problems".
+$eventDocument = $null
+if (-not (Test-CheckStop)) {
+    Set-CheckProgress -Step 'events' -Phase 'Reading hardware events' -Percent 55 -Force
+    Write-Step "Reading hardware events from the last $EventDays days ..."
+    $eventDocument = Get-PCDoctorEvents -Days $EventDays
+    Write-PCDoctorJson -Object $eventDocument -Path (Join-Path $runDir 'events.json')
+    foreach ($problem in @($eventDocument.errors)) { $log.Add("Event log: $problem") }
+}
 
 # Every error and warning, only when asked for (-AllEvents): events_all.json.
-if ($AllEvents) {
+if ($AllEvents -and -not (Test-CheckStop)) {
     Write-Step "Reading every error and warning from the System, Application and Setup logs ..."
     $allEventsDocument = Get-PCDoctorAllEvents -Days $EventDays
     Write-PCDoctorCompactJson -Object $allEventsDocument -Path (Join-Path $runDir 'events_all.json')
@@ -323,11 +370,15 @@ if ($AllEvents) {
     $log.Add("Event log: $(@($allEventsDocument.events).Count) errors and warnings kept in events_all.json")
 }
 
-Write-Step 'Reading disk health ...'
-$disks = Get-PCDoctorDisks
-foreach ($problem in @($disks.warnings)) { Add-Warning $problem }
-$disks.Remove('warnings')
-Write-PCDoctorJson -Object $disks -Path (Join-Path $runDir 'disks.json')
+$disks = $null
+if (-not (Test-CheckStop)) {
+    Set-CheckProgress -Step 'disks' -Phase 'Reading disk health' -Percent 80 -Force
+    Write-Step 'Reading disk health ...'
+    $disks = Get-PCDoctorDisks
+    foreach ($problem in @($disks.warnings)) { Add-Warning $problem }
+    $disks.Remove('warnings')
+    Write-PCDoctorJson -Object $disks -Path (Join-Path $runDir 'disks.json')
+}
 
 # ---- the capture --------------------------------------------------------
 $capture = $null
@@ -355,7 +406,7 @@ function Stop-TemperatureDriver {
     }
 }
 
-if ($Mode -eq 'Capture') {
+if ($Mode -eq 'Capture' -and -not (Test-CheckStop)) {
   try {
     $found = Find-PCDoctorPresentMon -ExplicitPath $PresentMonPath -ToolsDir (Join-Path $scriptDir 'tools') -Elevated:$isAdmin
     $presentMon = $found.Path
@@ -602,6 +653,7 @@ if ($Mode -eq 'Capture') {
             $pressed = $false
             try { while ([Console]::KeyAvailable) { if ([Console]::ReadKey($true).Key -eq 'Enter') { $pressed = $true } } } catch { }
             if ($pressed) { $waitEnd = 'enter'; break }
+            if (Test-CheckStop) { break }
             # Three fresh readings in a row, so one busy second (a loading
             # screen, a window opening) does not start the capture.
             $loadSamples.Clear()
@@ -679,7 +731,10 @@ if ($Mode -eq 'Capture') {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $tick = 0
     while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
+        if (Test-CheckStop) { break }
         $elapsed = $watch.Elapsed.TotalSeconds
+        # In a capture the step is $null and the percent is the capture's own.
+        Set-CheckProgress -Step '' -Phase 'Capturing sensors and frame times' -Percent (100.0 * $elapsed / $Seconds) -RemainingSeconds ($Seconds - $elapsed)
         $sample = & $readSample
         $rows.Add((Format-PCDoctorSensorRow -ElapsedSeconds $elapsed -Sample $sample))
         $foregroundIds.Add((Get-PCDoctorForegroundProcessId))
@@ -716,7 +771,10 @@ if ($Mode -eq 'Capture') {
     $targetIds = @()
     if ($pmProcess) {
         Write-Step 'Waiting for PresentMon to finish ...'
-        if (-not $pmProcess.WaitForExit(30000)) {
+        if ($script:checkStopped) {
+            # Stopped early: PresentMon would run to the end of its time.
+            if (-not $pmProcess.WaitForExit(2000)) { try { $pmProcess.Kill() } catch { } }
+        } elseif (-not $pmProcess.WaitForExit(30000)) {
             Add-Warning 'PresentMon did not stop by itself and was closed.'
             try { $pmProcess.Kill() } catch { }
         }
@@ -884,26 +942,29 @@ if ($ExportEventLogs) {
 }
 
 # ---- what was found, in plain numbers ----------------------------------
-$summary = Get-PCDoctorEventSummary -EventDocument $eventDocument
-Write-Host ''
-Write-Host "  In the last $EventDays days:" -ForegroundColor Cyan
-$lines = @(
-    @('Fatal/corrected hardware errors (WHEA)', $summary.whea_errors),
-    @('Unexpected shutdowns (Kernel-Power 41)', $summary.unexpected_shutdowns),
-    @('Thermal shutdowns', $summary.thermal_shutdowns),
-    @('Blue screens', $summary.blue_screens),
-    @('Disk / file-system error events', $summary.disk_errors),
-    @('Graphics driver resets', $summary.display_resets),
-    @('Failed memory tests', $summary.memory_test_failures)
-)
-foreach ($line in $lines) {
-    $color = $(if ([int]$line[1] -gt 0) { 'Yellow' } else { 'Gray' })
-    Write-Host ('    {0,-42} {1}' -f $line[0], $line[1]) -ForegroundColor $color
+if ($eventDocument) {
+    $summary = Get-PCDoctorEventSummary -EventDocument $eventDocument
+    Write-Host ''
+    Write-Host "  In the last $EventDays days:" -ForegroundColor Cyan
+    $lines = @(
+        @('Fatal/corrected hardware errors (WHEA)', $summary.whea_errors),
+        @('Unexpected shutdowns (Kernel-Power 41)', $summary.unexpected_shutdowns),
+        @('Thermal shutdowns', $summary.thermal_shutdowns),
+        @('Blue screens', $summary.blue_screens),
+        @('Disk / file-system error events', $summary.disk_errors),
+        @('Graphics driver resets', $summary.display_resets),
+        @('Failed memory tests', $summary.memory_test_failures)
+    )
+    foreach ($line in $lines) {
+        $color = $(if ([int]$line[1] -gt 0) { 'Yellow' } else { 'Gray' })
+        Write-Host ('    {0,-42} {1}' -f $line[0], $line[1]) -ForegroundColor $color
+    }
+    if (@($summary.stop_codes).Count -gt 0) {
+        Write-Host ('    Stop codes: ' + (@($summary.stop_codes) -join ', ')) -ForegroundColor Yellow
+    }
 }
-if (@($summary.stop_codes).Count -gt 0) {
-    Write-Host ('    Stop codes: ' + (@($summary.stop_codes) -join ', ')) -ForegroundColor Yellow
-}
-$unhealthy = @($disks.physical_disks | Where-Object { $_.health_status -and $_.health_status -ne 'Healthy' })
+$unhealthy = @()
+if ($disks) { $unhealthy = @($disks.physical_disks | Where-Object { $_.health_status -and $_.health_status -ne 'Healthy' }) }
 foreach ($disk in $unhealthy) {
     Write-Host ("    Disk '{0}' reports health: {1}" -f $disk.name, $disk.health_status) -ForegroundColor Yellow
 }
@@ -914,6 +975,7 @@ if ($zipPath) { Write-Host "  Zip file:   $zipPath" -ForegroundColor Green }
 # ---- upload -------------------------------------------------------------
 $uploadFailed = $false
 if ($UploadUrl -and $zipPath) {
+    Set-CheckProgress -Step 'upload' -Phase 'Sending the result' -Percent 95 -Force
     Write-Host "  Uploading to $UploadUrl ..."
     try {
         $answer = Send-PCDoctorRun -ZipPath $zipPath -Url $UploadUrl -Label $Label
@@ -961,6 +1023,15 @@ if ($zipPath -and $interactive -and -not $uploaded -and (Test-Path -LiteralPath 
             Write-Host '  The folder with the zip is open, with the zip selected.'
         } catch { }
     }
+}
+# The last progress write, for the PC Doctor window.
+if (-not $zipPath -and -not $NoZip) {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'The result was read but the zip could not be made.' -Live (ConvertTo-PCDoctorCheckProgressLive)
+} else {
+    $checkMessage = $(if ($script:checkStopped) { 'Stopped before the end, as asked. What was read is saved.' } else { 'Finished.' })
+    if ($uploadFailed) { $checkMessage += ' The upload failed; the zip is still on this PC.' }
+    Complete-PCDoctorProgress -Writer $progress -Outcome $(if ($script:checkStopped) { 'stopped' } else { 'ok' }) -Message $checkMessage `
+        -ZipPath $zipPath -Live (ConvertTo-PCDoctorCheckProgressLive)
 }
 Write-Host ''
 $env:PATH = $userPath

@@ -50,6 +50,14 @@
 .PARAMETER NonInteractive
     Ask nothing (started by the PC Doctor window or a script).
 
+.PARAMETER ProgressJson
+    Set by the PC Doctor window: a file to write the test's progress to,
+    about once a second (docs/run-format.md, "Progress file").
+
+.PARAMETER StopFile
+    Set by the PC Doctor window: the test stops, as if Q was pressed, once
+    this file exists. The result so far is still saved.
+
 .EXAMPLE
     .\Test-PCDoctorNetwork.ps1 -Seconds 600
 #>
@@ -62,7 +70,9 @@ param(
     [string]$UploadUrl = '',
     [switch]$NoSpecs,
     [switch]$NoZip,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [string]$ProgressJson = '',
+    [string]$StopFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -85,6 +95,12 @@ if ($elevatedAtStart) {
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Import-Module (Join-Path $scriptDir 'PCDoctorCollector.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $scriptDir 'PCDoctorNetworkTest.psm1') -Force -DisableNameChecking
+# For the PC Doctor window, which runs this with a hidden window.
+$progress = New-PCDoctorProgressWriter -Path $ProgressJson -StopFile $StopFile -Kind 'network'
+trap {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message ('The network test stopped on an error: ' + $_.Exception.Message)
+    break
+}
 
 $log = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
@@ -156,6 +172,7 @@ try {
     New-Item -ItemType Directory -Path $runDir -Force -ErrorAction Stop | Out-Null
 } catch {
     Write-Host "Cannot create the output folder $runDir : $($_.Exception.Message)" -ForegroundColor Red
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'The folder for the result could not be created.'
     Exit-NetworkTest 1
 }
 # For the PC Doctor window, as the memory test does. Not written through a
@@ -169,6 +186,8 @@ function Write-ProgressFile([string]$Text) {
     } catch { }
 }
 
+$noLive = ConvertTo-PCDoctorNetworkProgressLive -Names @() -Last @() -Lost @() -Rounds 0 -Samples @{}
+Write-PCDoctorProgress -Writer $progress -Phase 'Reading PC specs and the network adapter' -Percent 0 -RemainingSeconds ($Seconds + 5) -Live $noLive -Force
 if (-not $NoSpecs) {
     Write-Step 'Reading PC specs ...'
     $specs = Get-PCDoctorSpecs
@@ -202,13 +221,16 @@ $samples = @{}
 foreach ($name in $names) { $samples[$name] = New-Object System.Collections.Generic.List[object] }
 $lostCounts = New-Object int[] $names.Count
 $wifiSamples = New-Object System.Collections.Generic.List[object]
+$progressLive = $noLive
 $wifiProblem = ''
+$wifiSignal = $null
 $isWifi = ($adapter.kind -eq 'wifi')
 function Read-WifiSample {
     $text = Get-PCDoctorWlanText
     $blocks = ConvertFrom-PCDoctorWlanInterfaces -Text $text
     $chosen = Select-PCDoctorWlanInterface -Interfaces $blocks -Description $adapter.description
     if ($null -eq $chosen -and -not $script:wifiProblem) { $script:wifiProblem = Get-PCDoctorWlanReadProblem -Text $text }
+    if ($null -ne $chosen -and $chosen.Contains('signal_pct')) { $script:wifiSignal = $chosen['signal_pct'] }
     $wifiSamples.Add($chosen)
 }
 
@@ -238,7 +260,11 @@ try {
         foreach ($r in $results) { if ($null -eq $r) { $anyLost = $true } }
         Write-Host ("`r" + $line.PadRight($width)) -NoNewline -ForegroundColor $(if ($anyLost) { 'Yellow' } else { 'Gray' })
         if (((Get-Date) - $lastFile).TotalSeconds -ge 2) { Write-ProgressFile $line; $lastFile = Get-Date }
-        if (Test-PCDoctorNetworkStopKey) { $stoppedEarly = $true; break }
+        $progressLive = ConvertTo-PCDoctorNetworkProgressLive -Names $names.ToArray() -Last $results -Lost $lostCounts -Rounds ($round + 1) `
+            -Samples $samples -WifiSignal $wifiSignal
+        Write-PCDoctorProgress -Writer $progress -Phase 'Pinging the router and two public servers' -Percent (95.0 * ($round + 1) / $Seconds) `
+            -RemainingSeconds ($Seconds - $round - 1 + 3) -Live $progressLive
+        if ((Test-PCDoctorNetworkStopKey) -or (Test-PCDoctorStopRequested -Writer $progress)) { $stoppedEarly = $true; break }
         # One round a second: wait for the next whole second of the test.
         $waitMs = [int64](($round + 1) * 1000) - [int64]$clock.ElapsedMilliseconds
         if ($waitMs -gt 0 -and $round -lt $Seconds - 1) { Start-Sleep -Milliseconds ([int]$waitMs) }
@@ -261,6 +287,7 @@ if ($route -and @($route.DnsServers).Count -gt 0) {
     $dnsServer = @($route.DnsServers)[0]
     $dnsKind = $(if ($gatewayFound -and $dnsServer.Equals($route.Gateway)) { 'router' } else { 'other' })
     Write-Step "Timing 5 DNS lookups of $dnsName ..."
+    Write-PCDoctorProgress -Writer $progress -Phase 'Timing DNS lookups' -Percent 97 -RemainingSeconds 3 -Live $progressLive -Force
     for ($i = 0; $i -lt 5; $i++) {
         $dnsTimes.Add((Measure-PCDoctorDnsLookup -Server $dnsServer -Name $dnsName))
         Start-Sleep -Milliseconds 300
@@ -340,5 +367,9 @@ if ($UploadUrl -and $zipPath) {
     Write-Host '  Next: drop this zip on the Runs page of the dashboard.'
 }
 Write-Host ''
+# The last progress write, for the PC Doctor window.
+$progressMessage = $(if ($stoppedEarly) { 'Stopped before the end, as asked. The result so far is saved.' } else { 'Finished.' })
+if ($uploadFailed) { $progressMessage += ' The upload failed; the zip is still on this PC.' }
+Complete-PCDoctorProgress -Writer $progress -Outcome $(if ($stoppedEarly) { 'stopped' } else { 'ok' }) -Message $progressMessage -ZipPath $zipPath -Live $progressLive
 if ($uploadFailed) { Exit-NetworkTest 2 }
 Exit-NetworkTest 0

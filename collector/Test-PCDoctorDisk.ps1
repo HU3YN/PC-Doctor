@@ -57,6 +57,14 @@
 .PARAMETER NonInteractive
     Ask nothing (started by the PC Doctor window or a script).
 
+.PARAMETER ProgressJson
+    Set by the PC Doctor window: a file to write the test's progress to,
+    about once a second (docs/run-format.md, "Progress file").
+
+.PARAMETER StopFile
+    Set by the PC Doctor window: the test stops, as if Q was pressed, once
+    this file exists. The result so far is still saved.
+
 .EXAMPLE
     .\Test-PCDoctorDisk.ps1 -Drive D -SizeMB 2048
 #>
@@ -73,7 +81,9 @@ param(
     [string]$UploadUrl = '',
     [string]$ResultLinkFile = '',
     [switch]$NoZip,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [string]$ProgressJson = '',
+    [string]$StopFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -95,6 +105,12 @@ if ($elevatedAtStart) {
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Import-Module (Join-Path $scriptDir 'PCDoctorCollector.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $scriptDir 'PCDoctorDiskTest.psm1') -Force -DisableNameChecking
+# For the PC Doctor window, which runs this with a hidden window.
+$progress = New-PCDoctorProgressWriter -Path $ProgressJson -StopFile $StopFile -Kind 'disk'
+trap {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message ('The disk test stopped on an error: ' + $_.Exception.Message)
+    break
+}
 
 $log = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
@@ -112,7 +128,9 @@ if ($isAdmin) {
     $safePath = Get-PCDoctorSafePath
     if ($safePath) { $env:PATH = $safePath }
 }
-function Exit-DiskTest([int]$Code) {
+function Exit-DiskTest([int]$Code, [string]$Problem = '') {
+    # A problem that ends the test before it ran goes to the progress file.
+    if ($Problem) { Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message $Problem }
     $env:PATH = $userPath
     $env:PSModulePath = $userModulePath
     exit $Code
@@ -146,7 +164,7 @@ if (-not $Drive) {
 $letter = ConvertTo-PCDoctorDiskTestLetter -Drive $Drive
 if (-not $letter) {
     Write-Host "  '$(ConvertTo-PCDoctorPrintable -Text $Drive -MaxLength 20)' is not a drive letter. Give one such as C or D:." -ForegroundColor Red
-    Exit-DiskTest 1
+    Exit-DiskTest 1 'That is not a drive letter.'
 }
 $root = $letter + ':\'
 $fileBytes = [int64]$SizeMB * 1MB
@@ -173,7 +191,7 @@ try {
     New-Item -ItemType Directory -Path $runDir -Force -ErrorAction Stop | Out-Null
 } catch {
     Write-Host "Cannot create the output folder $runDir : $($_.Exception.Message)" -ForegroundColor Red
-    Exit-DiskTest 1
+    Exit-DiskTest 1 'The folder for the result could not be created.'
 }
 # The PC Doctor window shows this line while the test runs. Not written
 # through a link someone put there.
@@ -187,6 +205,7 @@ function Write-ProgressFile([string]$Text) {
 }
 
 # ---- the drive and its health ---------------------------------------------
+Write-PCDoctorProgress -Writer $progress -Phase 'Reading PC specs and disk health' -Percent 0 -Live (ConvertTo-PCDoctorDiskProgressLive) -Force
 Write-Step 'Reading PC specs ...'
 $specs = Get-PCDoctorSpecs
 Write-PCDoctorJson -Object $specs -Path (Join-Path $runDir 'specs.json')
@@ -287,14 +306,23 @@ if ($tester) {
     $oldTreat = $null
     try { $oldTreat = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true } catch { }
     $lastFile = [datetime]::MinValue
+    $stopAsked = $false
     try {
         $tester.Start()
         while (-not $tester.Wait(500)) {
-            if (Test-PCDoctorDiskStopKey) {
+            if ((Test-PCDoctorDiskStopKey) -or (-not $stopAsked -and (Test-PCDoctorStopRequested -Writer $progress))) {
+                $stopAsked = $true
                 $tester.RequestStop('stopped')
                 Write-Host ''
                 Write-Host '  Stopping: finishing the current step and deleting the test file ...'
             }
+            $testPhase = [string]$tester.Phase
+            $testPercent = [double]$tester.Percent
+            $testLabel = $labels[[string]$tester.CurrentTest]
+            $progressPhase = $(if ($stopAsked) { 'Stopping and deleting the test file' } elseif ($testPhase -eq 'preparing' -or $testPhase -eq 'creating') { 'Writing the test file' } elseif ($testPhase -eq 'testing' -and $testLabel) { $testLabel } else { 'Cleaning up' })
+            Write-PCDoctorProgress -Writer $progress -Phase $progressPhase -Percent $testPercent `
+                -RemainingSeconds (Get-PCDoctorDiskProgressRemaining -Percent $testPercent -Phase $testPhase -Tests $planned.Count -SecondsPerTest $Seconds) `
+                -Live (ConvertTo-PCDoctorDiskProgressLive -Phase $testPhase -CurrentTest ([string]$tester.CurrentTest) -MegabytesPerSecond $tester.CurrentMegabytesPerSecond -Errors $tester.VerifyErrors)
             $line = Format-PCDoctorDiskTestProgress -Percent $tester.Percent -Phase $tester.Phase `
                 -Label $labels[[string]$tester.CurrentTest] -MegabytesPerSecond $tester.CurrentMegabytesPerSecond
             $width = 79
@@ -403,6 +431,21 @@ if ($UploadUrl -and $zipPath) {
     Write-Host '  Next: drop this zip on the Runs page of the dashboard.'
 }
 Write-Host ''
+# The last progress write, for the PC Doctor window.
+$progressLive = ConvertTo-PCDoctorDiskProgressLive
+if ($tester) { $progressLive.errors = [int64]$tester.VerifyErrors }
+if (-not $tester) {
+    $why = $(if ($refusal) { $refusal } else { 'The disk test could not be prepared.' })
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message ($why + ' The drive''s health is in the result.') -ZipPath $zipPath -Live $progressLive
+} elseif ($tester.ErrorText) {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'error' -Message 'The disk test stopped on a read or write error. The result so far is saved.' -ZipPath $zipPath -Live $progressLive
+} elseif ([string]$tester.StopReason -eq 'stopped') {
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'stopped' -Message 'Stopped before the end, as asked. The result so far is saved.' -ZipPath $zipPath -Live $progressLive
+} else {
+    $done = $(if ([int64]$tester.VerifyErrors -gt 0) { "Finished with $([int64]$tester.VerifyErrors) data error(s): back up this drive now." } else { 'Finished. No read or write errors.' })
+    if ($uploadFailed) { $done += ' The upload failed; the zip is still on this PC.' }
+    Complete-PCDoctorProgress -Writer $progress -Outcome 'ok' -Message $done -ZipPath $zipPath -Live $progressLive
+}
 if ($uploadFailed) { Exit-DiskTest 2 }
 if (-not $tester) { Exit-DiskTest 1 }
 Exit-DiskTest 0
