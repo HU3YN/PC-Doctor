@@ -76,10 +76,7 @@ export function LoginPage() {
       )}
       <ProviderButtons intent="login" />
       <ProviderNote />
-      <p className="muted small">
-        The technician signs in with a username and password. Runs, the work log and photos are
-        visible only after signing in.
-      </p>
+      <p className="muted small">Sign in to see the runs, the work log and photos.</p>
       <label className="field">
         Username
         <input required autoFocus autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
@@ -105,6 +102,8 @@ export function SetupPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  // No second "type it again" box: showing it lets a typo be seen instead.
+  const [show, setShow] = useState(false);
   const setup = useMutation({
     mutationFn: () => api.setup({ username, password, setup_code: needCode ? code : "" }),
     onSuccess: () => client.invalidateQueries(),
@@ -118,27 +117,36 @@ export function SetupPage() {
       }}
     >
       <h1>Welcome to PC Doctor</h1>
-      <p className="muted small">
-        Choose a name and a password. They keep your runs, photos and work log private. You only do this once.
-      </p>
+      <p className="muted small">Pick a name and a password to keep your runs private. You only do this once.</p>
       {needCode && (
         <label className="field">
           Setup code
           <span className="hint">
-            You are setting PC Doctor up from another computer, so it needs the code from the PC that runs it: the file
-            setup-code.txt in PC Doctor&apos;s data folder there.
+            Needed because this browser is on another computer. Open setup-code.txt in PC Doctor&apos;s data folder on
+            the PC that runs it.
           </span>
-          <input required autoFocus value={code} onChange={(event) => setCode(event.target.value)} />
+          <input required autoFocus autoComplete="off" spellCheck={false} value={code} onChange={(event) => setCode(event.target.value)} />
         </label>
       )}
       <label className="field">
         Your name
+        <span className="hint">You sign in with it, for example your first name or the shop&apos;s name.</span>
         <input required autoFocus={!needCode} autoComplete="username" maxLength={64} value={username} onChange={(event) => setUsername(event.target.value)} />
       </label>
       <label className="field">
         Password
         <span className="hint">At least 10 characters. A few random words work well.</span>
-        <input required type="password" minLength={10} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+        <input
+          required
+          type={show ? "text" : "password"}
+          minLength={10}
+          autoComplete="new-password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </label>
+      <label className="small">
+        <input type="checkbox" checked={show} onChange={(event) => setShow(event.target.checked)} /> Show the password
       </label>
       <ErrorNotice key={setup.submittedAt} error={setup.error} />
       <button className="btn primary" disabled={setup.isPending}>

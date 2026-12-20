@@ -14,6 +14,7 @@ import { formatDateTime, formatDuration, formatEvidence, formatNumber, humanizeK
 import { Swap } from "../components/Motion";
 import { deleteLater } from "../components/Undo";
 import { StartHere } from "../components/StartHere";
+import { NextSteps } from "../components/NextSteps";
 import { stepsPerFinding, type StepsToShow } from "../steps";
 import { compareLink, forgetChecks, myChecks, otherChecks, rememberCheck, type MyCheck } from "../myChecks";
 import { samePc } from "../compare";
@@ -565,6 +566,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
     enabled: shared || !deletedRuns.has(id),
   });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  const auth = useQuery({ queryKey: ["auth"], queryFn: api.authStatus, enabled: shared });
+  const master = auth.data?.role === "master";
   const hasCharts = Boolean(run.data?.has_frames || run.data?.has_sensors);
   const series = useQuery({
     queryKey: shared ? ["shared-series", key] : mine ? ["my-series", id] : ["series", id],
@@ -588,11 +591,18 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   const location = useLocation();
   const sent = shared && new URLSearchParams(location.search).get("sent") === "1";
   const loaded = run.data;
+  // The PC Doctor window uploads its check without a sign-in, so it opens
+  // the customer's link; the signed-in technician goes to the full run
+  // instead (work log, service report, rename), the link staying valid.
   useEffect(() => {
-    if (!sent || !loaded) return;
+    if (!sent || !loaded || auth.isLoading) return;
+    if (master) {
+      navigate(`/runs/${loaded.id}`, { replace: true });
+      return;
+    }
     rememberCheck({ key, at: loaded.captured_at ?? loaded.created_at });
     navigate(location.pathname, { replace: true });
-  }, [sent, loaded, key, navigate, location.pathname]);
+  }, [sent, loaded, key, navigate, location.pathname, auth.isLoading, master]);
 
   const refresh = (data: RunDetail) => {
     client.setQueryData(["run", id], data);
@@ -772,7 +782,17 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
         <PcSpec run={data} />
       </div>
 
-      {shared && (
+      {shared && master && (
+        <div className="notice no-print">
+          <Icon name="info" />
+          <span className="grow">This is the customer&apos;s view of the run. The full run has the work log and the service report.</span>
+          <Link className="btn small" to={`/runs/${data.id}`}>
+            Open the full run
+          </Link>
+        </div>
+      )}
+
+      {shared && !master && (
         <div className="notice">
           <Icon name="info" />
           <span className="grow">
@@ -796,6 +816,8 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
       <BeforeYouStart safety={data.capture_facts?.safety} />
 
       <StartHere findings={data.findings} />
+
+      <NextSteps run={data} view={shared ? "shared" : mine ? "mine" : "master"} shareKey={key} />
 
       <KeyReadings run={data} limits={limits} />
 

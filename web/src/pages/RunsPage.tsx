@@ -16,20 +16,20 @@ function GettingStarted() {
     <div className="empty">
       <h2>No runs yet</h2>
       {meta.data?.launcher && (
-        <p className="notice">
+        <div className="notice">
+          <Icon name="info" />
           <span className="grow">
             <b>To check this PC:</b> click <b>Check this PC</b> in the PC Doctor window. The result opens here by itself.
           </span>
-        </p>
+        </div>
       )}
-      <p className="prose">A run is one PC&apos;s event log, specs and (for a capture) frame times and sensors, packed by the collector.</p>
+      {meta.data?.launcher && <h3 className="mt-16">To check another PC</h3>}
       <ol className="steps">
         <li>
-          <a href="/api/collector.zip">Download the collector</a> and unzip it on the PC you want to check (a USB stick
-          works).
+          <a href="/api/collector.zip">Download the collector</a> and unzip it on the PC you want to check (a USB stick works).
         </li>
         <li>
-          Double-click <code>PCDoctor.cmd</code> and pick a quick health check or a 5-minute capture.
+          Double-click <code>PCDoctor.cmd</code> and pick a quick check or a 5-minute game capture.
         </li>
         <li>
           Drop the <code>.zip</code> it makes onto this page.

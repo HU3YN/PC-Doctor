@@ -2880,3 +2880,22 @@ ul.tight li + li {
 .startup-subhead {
   margin-top: var(--s-4);
 }
+
+/* "What next" under the diagnosis (components/NextSteps.tsx). */
+.next-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: 20px 28px;
+  border-radius: var(--radius-box);
+  background: var(--panel);
+  box-shadow: var(--panel-edge), var(--panel-shadow);
+}
+.next-steps .row {
+  margin-top: var(--s-1);
+}
+@media (max-width: 640px) {
+  .next-steps {
+    padding: 18px 20px;
+  }
+}

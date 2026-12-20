@@ -63,4 +63,66 @@ describe("RunPage", () => {
     expect(await screen.findByRole("heading", { name: "Bench 4" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus());
   });
+
+  it("sends the signed-in technician from the window's link to the full run", async () => {
+    const shared = { ...RUN, id: "r9", label: "" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.startsWith("/api/shared/k1")) return new Response(JSON.stringify(shared), { status: 200 });
+        if (url.startsWith("/api/auth/status"))
+          return new Response(JSON.stringify({ setup_needed: false, signed_in: true, username: "shop", role: "master" }), { status: 200 });
+        if (url.startsWith("/api/runs/r9")) return new Response(JSON.stringify({ ...shared, label: "Full run" }), { status: 200 });
+        return new Response(JSON.stringify({ detail: "Not found." }), { status: 404 });
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/r/k1?sent=1"]}>
+          <Routes>
+            <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/runs/:id" element={<RunPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Full run" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Print for the customer" })).toHaveAttribute("href", "/runs/r9/report");
+  });
+
+  it("keeps a guest on the private link, with its own next steps", async () => {
+    const shared = {
+      ...RUN,
+      verdict: "warning",
+      findings: [
+        { code: "storage.low_space", category: "storage", severity: "warning", title: "Drive C: is almost full", summary: "", next_checks: ["Run Disk Cleanup."], evidence: {}, error_codes: [] },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.startsWith("/api/shared/k1")) return new Response(JSON.stringify(shared), { status: 200 });
+        if (url.startsWith("/api/auth/status"))
+          return new Response(JSON.stringify({ setup_needed: false, signed_in: false, username: null, role: null }), { status: 200 });
+        return new Response(JSON.stringify({ detail: "Not found." }), { status: 404 });
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/r/k1?sent=1"]}>
+          <Routes>
+            <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/runs/:id" element={<p>full run</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Your PC's diagnosis" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fix it: see the steps" })).toHaveAttribute("href", "#problems");
+    expect(screen.getByRole("link", { name: "Check again after a fix" })).toHaveAttribute("href", "#check-again");
+    expect(screen.queryByText("full run")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open the full run" })).not.toBeInTheDocument();
+  });
 });
