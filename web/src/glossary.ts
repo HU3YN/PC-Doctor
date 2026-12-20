@@ -227,6 +227,46 @@ export const TERMS: Term[] = [
     meaning:
       "The number Windows gives each kind of entry in its event log. A technician uses it to look up exactly what was logged.",
   },
+  {
+    term: "MB/s",
+    pattern: /\bMB\/s\b/,
+    meaning: "Megabytes per second: how much data a drive or connection moves each second. Higher is faster.",
+  },
+  {
+    term: "ms (milliseconds)",
+    pattern: /\b\d+(\.\d+)?\s?ms\b/,
+    meaning: "Thousandths of a second. 16 ms is about a sixtieth of a second.",
+  },
+  {
+    term: "Ping",
+    pattern: /\bpings?\b/i,
+    meaning: "A tiny message sent to the router or a server on the internet that should come straight back. Lost or slow pings show a connection problem.",
+  },
+  {
+    term: "Jitter",
+    pattern: /\bjitter\b/i,
+    meaning: "How much the time for a reply varies from one ping to the next. Low jitter is a steady connection; high jitter feels like lag in calls and games.",
+  },
+  {
+    term: "IOPS",
+    pattern: /\bIOPS\b/,
+    meaning: "Reads or writes a drive can do each second. It matters most for many small files, like starting Windows and programs.",
+  },
+  {
+    term: "Queue depth (QD1, QD32)",
+    pattern: /\bQD\d+\b|\bqueue depth\b/i,
+    meaning: "How many requests are sent to a drive at once. QD1 is one at a time, like everyday use; QD32 is many at once, the drive's top speed.",
+  },
+  {
+    term: "95th and 99th percentile",
+    pattern: /\b9[59]th percentile\b|\bp9[59]\b/i,
+    meaning: "The value that all but the slowest 5% (or 1%) of results stay under. It shows the slow moments that an average hides.",
+  },
+  {
+    term: "DNS",
+    pattern: /\bDNS\b/,
+    meaning: "The internet's phone book: it turns a name like example.com into an address. Slow DNS makes every new page slow to start.",
+  },
 ];
 
 /** The terms that appear in any of these texts, in the order of TERMS. */

@@ -411,6 +411,9 @@ to make it.
   remove just the name.
 - **A guest's version** ("Print this result" on a private link) has the
   diagnosis only: no shop details, no customer, no notes, no work log.
+- **The summary** at the top of the sheet is written in the browser from the
+  findings and from the work done and notes typed on the page; it is not
+  stored anywhere, and the customer's name is not part of it.
 
 ## Job board and check-in slip
 

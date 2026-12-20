@@ -81,6 +81,17 @@ session', starting at Step 0."
   /api/worklog/{id}/report`; the customer's name stays out of exports, search
   and the AI helper). Guests get "Print this result" (`/r/:key/report`).
   Migration `e4b7c2a9d1f3`. Not yet printed on a real printer.
+  **Reworked 2026-12-20 for the customer** (`web/src/customerReport.ts`): a
+  summary first ("What we found", "What we did", "What we recommend", from
+  the severities and the typed work done and notes, which print there), each
+  finding in plain words for the common fault types (from its own evidence;
+  others keep title and first sentence), one line per bench test ("Storage,
+  drive C: ...: reads 2,677 MB/s, writes 1,452 MB/s, no errors. Normal speed
+  for this kind of drive."), clean test results no longer under "Worth
+  knowing", and a small-print "Details" part with the exact numbers (QD1,
+  IOPS, jitter, explained), the technician's finding titles, the checks that
+  passed and the words used. Typical runs (quick, disk, network, CPU, memory,
+  before and after) print on one Letter or A4 page in Chrome.
 - **Also new 2026-12-16 (all merged, Windows CI green):** **Battery report**
   (from Windows' own battery report; wear, cycles, calibration, drain; serial
   and computer name never kept); **Disk test** (sequential and random reads

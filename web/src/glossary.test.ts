@@ -12,6 +12,12 @@ describe("termsIn", () => {
     expect(termsIn(["a smart move", "biosphere", "expose the slot"])).toEqual([]);
   });
 
+  it("explains the bench tests' short words", () => {
+    const found = termsIn(["random 4 KiB read (QD1) 42 MB/s (10347 IOPS)", "jitter 3.8 ms over 120 pings, DNS 19 ms"]).map((t) => t.term);
+    expect(found).toEqual(["MB/s", "ms (milliseconds)", "Ping", "Jitter", "IOPS", "Queue depth (QD1, QD32)", "DNS"]);
+    expect(termsIn(["sums", "MB/second", "qd"])).toEqual([]);
+  });
+
   it("has one entry per term, each with a meaning", () => {
     expect(new Set(TERMS.map((t) => t.term)).size).toBe(TERMS.length);
     for (const entry of TERMS) expect(entry.meaning.length).toBeGreaterThan(10);

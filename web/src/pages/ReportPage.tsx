@@ -13,9 +13,11 @@ import { api, type Finding, type RunDetail, type ShopSettings, type WorkLogBrief
 import { ErrorNotice, Gone, Icon, Loading } from "../components/Bits";
 import { Swap } from "../components/Motion";
 import { formatDate, formatDateTime, today } from "../format";
+import { bySeverity } from "../compare";
+import { customerFinding, customerSummary, isTestResult, testDetails, testLines } from "../customerReport";
+import { termsIn } from "../glossary";
 import {
   checkCounts,
-  firstSentence,
   inOrder,
   keyReadings,
   pcRows,
@@ -31,23 +33,46 @@ function collected(run: RunDetail): string {
   return run.captured_at ? formatDateTime(run.captured_at) : `${formatDateTime(run.created_at)} (uploaded)`;
 }
 
-function FindingItems({ findings }: { findings: Finding[] }) {
+/** "Needs attention": each finding in the customer's words, with its
+ *  severity as a word (the tag prints in black and white too). */
+function NeedsItems({ findings }: { findings: Finding[] }) {
   return (
     <ul className="report-findings">
-      {findings.map((finding) => (
-        <li key={finding.code + finding.title}>
-          <div className="report-finding-title">
-            <span className={`report-tag ${finding.severity}`}>{SEVERITY_WORD[finding.severity] ?? finding.severity}</span>{" "}
-            <b>{finding.title}</b>
-          </div>
-          <div className="report-means">
-            <span className="report-means-label">What this means for you:</span> {firstSentence(finding.summary)}
-          </div>
-        </li>
-      ))}
+      {findings.map((finding) => {
+        const plain = customerFinding(finding);
+        return (
+          <li key={finding.code + finding.title}>
+            <div className="report-finding-title">
+              <span className={`report-tag ${finding.severity}`}>{SEVERITY_WORD[finding.severity] ?? finding.severity}</span>{" "}
+              <b>{plain.title}</b>
+            </div>
+            <div className="report-means">
+              <span className="report-means-label">What this means for you:</span> {plain.means}
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
+
+/** "Worth knowing": one short line each. */
+function WorthItems({ findings }: { findings: Finding[] }) {
+  return (
+    <ul className="report-worth">
+      {findings.map((finding) => {
+        const plain = customerFinding(finding);
+        return (
+          <li key={finding.code + finding.title}>
+            <b>{plain.title}.</b> {plain.means}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const TEST_WORD: Record<string, string> = { true: "Normal", false: "Problem", null: "Measured" };
 
 /** A field typed on the screen that prints as plain text. Left empty, it is
  *  not printed at all. */
@@ -123,12 +148,23 @@ function ReportSheet({
   entry: WorkLogEntry | null;
 }) {
   const groups = reportGroups(run);
+  const worth = groups.worthKnowing.filter((finding) => !isTestResult(finding));
+  const lines = testLines(run);
+  const details = testDetails(run);
   const tests = testsRun(run);
   const readings = keyReadings(run);
   const pc = pcRows(run);
   const changes = before ? reportChanges(before, run) : null;
+  const summary = customerSummary(run, { before, work: typed.work, notes: typed.notes, simple });
   const set = (name: keyof Typed) => (value: string) => setTyped({ ...typed, [name]: value });
   const contact = shop?.contact.split("\n").filter((line) => line.trim() !== "") ?? [];
+  // The technical words the customer reads above "Details", explained there.
+  const shown = [...groups.needsFixing, ...worth].map(customerFinding);
+  // A test's own note in Details already explains some of them (ms, MB/s).
+  const explained = details.map((group) => group.note ?? "").join(" ").toLowerCase();
+  const words = termsIn([...shown.flatMap((f) => [f.title, f.means]), ...lines.map((line) => line.text)]).filter(
+    (word) => !explained.includes((word.term.split(" ")[0] ?? "").toLowerCase()),
+  );
 
   return (
     <article className="report-sheet" aria-labelledby="report-title">
@@ -157,73 +193,75 @@ function ReportSheet({
         </div>
       )}
 
-      <section className="report-block" aria-labelledby="report-pc">
-        <h2 id="report-pc">The PC</h2>
-        <div className="report-two">
-          <dl className="report-kv">
-            {pc.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="report-summary">
-            <div className={`report-verdict ${run.verdict}`}>
-              <span className="report-verdict-word">
-                {run.verdict === "critical" ? "Needs attention" : run.verdict === "warning" ? "Worth a look" : "No faults found"}
-              </span>
-              <span>{run.headline}</span>
-            </div>
-            <div className="report-muted">
-              {before ? (
-                <>
-                  Before: checked {collected(before)}. After: checked {collected(run)}.
-                </>
-              ) : (
-                <>Checked {collected(run)}.</>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
       {!simple && (
-        <section
-          className={`report-block report-keep${typed.work.trim() || typed.notes.trim() ? "" : " report-empty"}`}
-          aria-labelledby="report-work"
-        >
+        <section className="report-block report-edit no-print" aria-labelledby="report-work">
           <h2 id="report-work">Work done and notes</h2>
+          <p className="report-hint">
+            These print in the summary below. Left empty, &quot;What we recommend&quot; is written from the findings.
+          </p>
           <Field label="Work done" value={typed.work} onChange={set("work")} multiline maxLength={20000} placeholder="e.g. Cleaned the dust out, replaced the thermal paste, updated the BIOS." />
           <Field label="Technician's notes" value={typed.notes} onChange={set("notes")} multiline maxLength={5000} placeholder="Anything the customer should know or do next." />
         </section>
       )}
 
-      <section className="report-block" aria-labelledby="report-checked">
-        <h2 id="report-checked">What was checked</h2>
-        {tests.length > 0 && (
-          <ul className="report-list">
-            {tests.map((test) => (
-              <li key={test}>{test}</li>
+      <section className={`report-block report-summary report-keep ${run.verdict}`} aria-labelledby="report-summary">
+        <h2 id="report-summary">
+          Summary: <span className="report-verdict-word">{summary.verdict}</span>
+        </h2>
+        <dl className="report-said">
+          <div>
+            <dt>What we found</dt>
+            <dd>{summary.found}</dd>
+          </div>
+          <div>
+            <dt>What we did</dt>
+            <dd className="report-typed">{summary.did}</dd>
+          </div>
+          <div>
+            <dt>What we recommend</dt>
+            <dd className="report-typed">{summary.recommend}</dd>
+          </div>
+        </dl>
+      </section>
+
+      {(groups.needsFixing.length > 0 || lines.length === 0) && (
+        <section className="report-block" aria-labelledby="report-needs">
+          <h2 id="report-needs">Needs attention</h2>
+          {groups.needsFixing.length > 0 ? (
+            <NeedsItems findings={groups.needsFixing} />
+          ) : (
+            <p>Nothing in this check needs fixing.</p>
+          )}
+        </section>
+      )}
+
+      {lines.length > 0 && (
+        <section className="report-block report-keep" aria-labelledby="report-tests">
+          <h2 id="report-tests">Test results</h2>
+          <ul className="report-tests">
+            {lines.map((line) => (
+              <li key={line.area}>
+                <span className={`report-tag ${line.ok === false ? "warning" : line.ok ? "ok" : ""}`}>{TEST_WORD[String(line.ok)]}</span>{" "}
+                {line.text}
+              </li>
             ))}
           </ul>
-        )}
-        <p>{checkCounts(run)}</p>
-      </section>
+        </section>
+      )}
 
       {changes && before && (
         <section className="report-block" aria-labelledby="report-changes">
           <h2 id="report-changes">Before and after</h2>
           <ul className="report-list">
             <li>
-              <b>No longer found:</b> {changes.fixed.length ? changes.fixed.map((f) => f.title).join("; ") : "none"}.
+              <b>No longer found:</b> {changes.fixed.length ? changes.fixed.map((f) => customerFinding(f).title).join("; ") : "none"}.
             </li>
             <li>
-              <b>New in the second check:</b> {changes.added.length ? changes.added.map((f) => f.title).join("; ") : "none"}.
+              <b>New in the second check:</b> {changes.added.length ? changes.added.map((f) => customerFinding(f).title).join("; ") : "none"}.
             </li>
             {changes.still.length > 0 && (
               <li>
-                <b>Found both times:</b> {changes.still.map((f) => f.title).join("; ")}.
+                <b>Found both times:</b> {changes.still.map((f) => customerFinding(f).title).join("; ")}.
               </li>
             )}
             {changes.readings.map((line) => (
@@ -233,46 +271,116 @@ function ReportSheet({
         </section>
       )}
 
-      <section className="report-block" aria-labelledby="report-needs">
-        <h2 id="report-needs">Needs fixing</h2>
-        {groups.needsFixing.length > 0 ? (
-          <FindingItems findings={groups.needsFixing} />
-        ) : (
-          <p>Nothing in this check needs fixing.</p>
-        )}
-      </section>
-
-      {groups.worthKnowing.length > 0 && (
+      {worth.length > 0 && (
         <section className="report-block" aria-labelledby="report-worth">
           <h2 id="report-worth">Worth knowing</h2>
-          <FindingItems findings={groups.worthKnowing} />
+          <WorthItems findings={worth} />
         </section>
       )}
 
-      {groups.fine.length > 0 && (
-        <section className="report-block" aria-labelledby="report-fine">
-          <h2 id="report-fine">Checked and fine</h2>
-          <ul className="report-fine">
-            {groups.fine.map((title) => (
-              <li key={title}>{title}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <section className="report-block report-keep" aria-labelledby="report-pc">
+        <div className={readings.length ? "report-two" : undefined}>
+          <div>
+            <h2 id="report-pc">The PC</h2>
+            <dl className={`report-kv${readings.length ? "" : " report-kv-wide"}`}>
+              {pc.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          {readings.length > 0 && (
+            <div>
+              <h2 id="report-readings">Key readings</h2>
+              <dl className="report-kv report-readings">
+                {readings.map((reading) => (
+                  <div key={reading.label}>
+                    <dt>{reading.label}</dt>
+                    <dd>{reading.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </div>
+      </section>
 
-      {readings.length > 0 && (
-        <section className="report-block report-keep" aria-labelledby="report-readings">
-          <h2 id="report-readings">Key readings</h2>
-          <dl className="report-kv report-readings">
-            {readings.map((reading) => (
-              <div key={reading.label}>
-                <dt>{reading.label}</dt>
-                <dd>{reading.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
+      <section className="report-block report-details" aria-labelledby="report-details">
+        <h2 id="report-details">Details</h2>
+        <div className="report-details-grid">
+          <div className="report-detail">
+            <h3>The check</h3>
+            <p>
+              {before ? (
+                <>
+                  Before: checked {collected(before)}. After: checked {collected(run)}.
+                </>
+              ) : (
+                <>Checked {collected(run)}.</>
+              )}{" "}
+              Result: {run.headline}. {checkCounts(run)}
+            </p>
+            {tests.length > 0 && (
+              <ul className="report-list">
+                {tests.map((test) => (
+                  <li key={test}>{test}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {details.map((group) => (
+            <div className="report-detail" key={group.title}>
+              <h3>{group.title}</h3>
+              <dl className="report-kv report-numbers">
+                {group.rows.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {group.note ? <p className="report-note">{group.note}</p> : null}
+            </div>
+          ))}
+          {run.findings.length > 0 && (
+            <div className="report-detail">
+              <h3>As the check reported it</h3>
+              <ul className="report-list">
+                {bySeverity(run.findings).map((finding) => (
+                  <li key={finding.code + finding.title}>
+                    {SEVERITY_WORD[finding.severity] ?? finding.severity}: {finding.title}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {words.length > 0 && (
+            <div className="report-detail">
+              <h3>Words used above</h3>
+              <dl className="report-words">
+                {words.map((word) => (
+                  <div key={word.term}>
+                    <dt>{word.term}</dt>
+                    <dd>{word.meaning}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </div>
+        {groups.fine.length > 0 && (
+          <div className="report-detail">
+            <h3>Checked and fine ({groups.fine.length})</h3>
+            <ul className="report-fine">
+              {groups.fine.map((title) => (
+                <li key={title}>{title}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
 
       <footer className="report-foot">
         {!simple && shop?.footer ? (
