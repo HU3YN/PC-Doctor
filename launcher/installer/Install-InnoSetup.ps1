@@ -21,8 +21,6 @@ $ErrorActionPreference = 'Stop'
 # downloads). A fixed version was pinned first, but Chocolatey no longer
 # had it (CI, 2026-12-20), so any Inno Setup 6 is accepted and its version
 # is printed in the build log.
-$major = '6.'
-
 function Find-Iscc {
     @(
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -37,15 +35,12 @@ if (-not $iscc) {
     $iscc = Find-Iscc
 }
 if (-not $iscc) { throw 'Inno Setup was installed, but ISCC.exe was not found.' }
-# ISCC.exe's file version reads 0.0.0.0 on the runner (CI, 2026-12-20); its
-# banner, "Inno Setup 6.x.y Command-Line Compiler", names the real one.
-# Windows PowerShell turns a native program's error output into errors, which
-# 'Stop' would throw on: read the banner with errors allowed.
+# Its version is only logged: ISCC.exe's file version reads 0.0.0.0 on the
+# runner and its banner names no version (CI, 2026-12-20); the "Inno Setup 6"
+# folder it was found in is the check that it is version 6.
 $ErrorActionPreference = 'Continue'
 $banner = (& $iscc '/?' 2>&1 | Out-String)
 $ErrorActionPreference = 'Stop'
-$match = [regex]::Match($banner, 'Inno Setup (\d+(?:\.\d+)+)')
-$found = $(if ($match.Success) { $match.Groups[1].Value } else { '' })
-Write-Host "Inno Setup $found at $iscc"
-if (-not $found.StartsWith($major)) { throw "Expected Inno Setup 6, found '$found'." }
+$first = @($banner -split "`r?`n" | Where-Object { $_.Trim() }) | Select-Object -First 1
+Write-Host "Inno Setup at ${iscc}: $first"
 $iscc
