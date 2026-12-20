@@ -316,6 +316,48 @@ Describe 'The compiled memory test' {
         $tester.FaultsTotal | Should -Be 0
     }
 
+    It 'never shows less done than before while it runs whole passes for the least time' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        # The old estimate reached 100% when the time was up, then dropped
+        # back for the rest of the last pass.
+        Initialize-PCDoctorMemoryTester
+        $tester = New-Object PCDoctorMemory.Tester ([int64]64MB)
+        $tester.TargetBytes = 128MB
+        $tester.ReserveBytes = 0
+        $tester.BackoffBelowBytes = 0
+        $tester.ReleaseUntilBytes = 0
+        $tester.Passes = 1
+        $tester.MinSeconds = 3
+        $tester.Threads = 2
+        $tester.Start()
+        $seen = New-Object System.Collections.Generic.List[double]
+        while (-not $tester.Wait(5)) { $seen.Add($tester.Percent) }
+        $seen.Add($tester.Percent)
+        $tester.ErrorText | Should -BeNullOrEmpty
+        $tester.PassesCompleted | Should -BeGreaterThan 1
+        for ($i = 1; $i -lt $seen.Count; $i++) { $seen[$i] | Should -BeGreaterOrEqual $seen[$i - 1] }
+        $seen[$seen.Count - 1] | Should -Be 100
+    }
+
+    It 'estimates the passes that fit in the least time, so the percentage only goes up' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
+        Initialize-PCDoctorMemoryTester
+        # Standard (3 passes, 15 minutes) at 290 s a pass ends with a fourth
+        # pass at 1160 s: it used to show 99.9% at 899 s and 77.5% at 901 s.
+        $last = 0.0
+        for ($t = 1; $t -le 1160; $t++) {
+            $pass = [int][math]::Floor($t / 290.0)
+            $percent = [PCDoctorMemory.Tester]::OverallPercent(3, 900.0, [double]$t, [math]::Min($pass, 3), [math]::Min(1.0, $t / 290.0 - [math]::Min($pass, 3)))
+            $percent | Should -BeGreaterOrEqual $last
+            $last = $percent
+        }
+        $last | Should -Be 100
+        [PCDoctorMemory.Tester]::OverallPercent(3, 900.0, 899.0, 3, 0.1) | Should -BeLessThan 80
+        # Passes only, and until stopped (% of this pass), are as before.
+        [PCDoctorMemory.Tester]::OverallPercent(3, 0.0, 10.0, 1, 0.5) | Should -Be 50
+        [PCDoctorMemory.Tester]::OverallPercent(0, 0.0, 10.0, 4, 0.25) | Should -Be 25
+        # A pass longer than the time (a PC with a lot of RAM): the passes decide.
+        [PCDoctorMemory.Tester]::OverallPercent(1, 180.0, 300.0, 0, 0.5) | Should -Be 50
+    }
+
     It 'puts the working set limits back as they were' -Skip:($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
         Initialize-PCDoctorMemoryTester
         $before = [PCDoctorMemory.Tester]::WorkingSetLimits()

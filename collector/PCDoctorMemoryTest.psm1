@@ -178,6 +178,11 @@ namespace PCDoctorMemory
         private volatile int chunksInStep;
         private volatile int passesCompleted;
         private long chunksDoneInStep;
+        // Pass, step and the chunks done in it change together under this
+        // lock, so Percent never sees a new pass or step with the old step's
+        // count (a jump ahead by a whole pass).
+        private readonly object progressLock = new object();
+        private double percentShown;
         private int stepNext;
         private long bytesProcessed;
         private long faultsTotal;
@@ -290,46 +295,68 @@ namespace PCDoctorMemory
             }
         }
 
-        // Of the whole test (passes and time, whichever is further from done)
-        // or of this pass (until stopped). Once the time is up, the end is
-        // the end of the pass that is running.
+        // Of the whole test (a set number of passes, or whole passes until a
+        // least time has run) or of this pass (until stopped). Never goes
+        // backwards while the test runs.
         public double Percent
         {
             get
             {
-                int steps = stepsPerPass;
-                if (steps <= 0) { return 0.0; }
-                int inStepTotal = chunksInStep;
-                double inStep = inStepTotal > 0 ? (double)Interlocked.Read(ref chunksDoneInStep) / inStepTotal : 0.0;
-                if (inStep > 1.0) { inStep = 1.0; }
-                double done = stepIndex + inStep;
-                double total = steps;
-                double percent;
-                if (Passes > 0)
+                lock (progressLock)
                 {
-                    int pass = currentPass;
-                    done += (double)pass * steps;
-                    double elapsed = ElapsedSeconds;
-                    if (MinSeconds > 0 && elapsed >= MinSeconds)
-                    {
-                        total = (double)Math.Max(Passes, pass + 1) * steps;
-                        percent = 100.0 * done / total;
-                    }
-                    else
-                    {
-                        total = (double)Passes * steps;
-                        percent = Math.Min(100.0, 100.0 * done / total);
-                        if (MinSeconds > 0) { percent = Math.Min(percent, 100.0 * elapsed / MinSeconds); }
-                    }
+                    int steps = stepsPerPass;
+                    if (steps <= 0) { return 0.0; }
+                    int inStepTotal = chunksInStep;
+                    double inStep = inStepTotal > 0 ? (double)Interlocked.Read(ref chunksDoneInStep) / inStepTotal : 0.0;
+                    if (inStep > 1.0) { inStep = 1.0; }
+                    double inPass = (stepIndex + inStep) / steps;
+                    if (Passes <= 0) { return Clamp(100.0 * inPass); }
+                    double percent = OverallPercent(Passes, MinSeconds, ElapsedSeconds, currentPass, inPass);
+                    // The estimate of how many passes fit in the time can grow
+                    // as the speed changes; the bar holds still instead of
+                    // going back.
+                    if (percent < percentShown) { percent = percentShown; }
+                    percentShown = percent;
+                    return percent;
                 }
-                else
-                {
-                    percent = 100.0 * done / total;
-                }
-                if (percent < 0) { percent = 0; }
-                if (percent > 100) { percent = 100; }
-                return percent;
             }
+        }
+
+        // Of a test of at least `passes` passes that also runs whole passes
+        // until `minSeconds` have run: `pass` is the pass running (from 0)
+        // and `inPass` how much of it is done (0 to 1). The test ends with
+        // the pass that is running when the time is up, so before then the
+        // number of passes is estimated from the speed so far. Estimating
+        // only from the time would reach 100% when the time is up and then
+        // drop back for the rest of the last pass (from 99% to 77% on a PC
+        // that needs 290 s a pass for the 15-minute test).
+        public static double OverallPercent(int passes, double minSeconds, double elapsed, int pass, double inPass)
+        {
+            if (passes <= 0) { return Clamp(100.0 * inPass); }
+            if (pass < 0) { pass = 0; }
+            if (inPass < 0) { inPass = 0; }
+            if (inPass > 1) { inPass = 1; }
+            double done = pass + inPass;
+            double total = passes;
+            if (minSeconds > 0)
+            {
+                double last = pass + 1;  // the running pass is the last once the time is up
+                if (elapsed < minSeconds && done > 0 && elapsed > 0)
+                {
+                    double perPass = elapsed / done;
+                    double atTimeUp = Math.Floor(minSeconds / perPass) + 1;
+                    if (atTimeUp > last) { last = atTimeUp; }
+                }
+                if (last > total) { total = last; }
+            }
+            return Clamp(100.0 * done / total);
+        }
+
+        private static double Clamp(double percent)
+        {
+            if (double.IsNaN(percent) || percent < 0) { return 0.0; }
+            if (percent > 100) { return 100.0; }
+            return percent;
         }
 
         public static long AvailablePhysicalBytes()
@@ -396,11 +423,9 @@ namespace PCDoctorMemory
                 Interlocked.Exchange(ref startTimestamp, Stopwatch.GetTimestamp());
                 for (int pass = 0; Passes <= 0 || pass < Passes || ElapsedSeconds < MinSeconds; pass++)
                 {
-                    currentPass = pass;
                     for (int s = 0; s < steps.Count && !stopRequested; s++)
                     {
-                        stepIndex = s;
-                        RunStep(steps[s], pass);
+                        RunStep(steps[s], pass, s);
                         if (stopRequested) { break; }
                         InjectTestFault(steps[s], pass);
                         Backoff();
@@ -553,11 +578,16 @@ namespace PCDoctorMemory
             }
         }
 
-        private void RunStep(Step step, int pass)
+        private void RunStep(Step step, int pass, int index)
         {
             Chunk[] work = chunks.ToArray();
-            chunksInStep = work.Length;
-            Interlocked.Exchange(ref chunksDoneInStep, 0);
+            lock (progressLock)
+            {
+                currentPass = pass;
+                stepIndex = index;
+                chunksInStep = work.Length;
+                Interlocked.Exchange(ref chunksDoneInStep, 0);
+            }
             stepNext = -1;
             workerError = null;
             int count = Threads;
