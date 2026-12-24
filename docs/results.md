@@ -648,6 +648,36 @@ report). ONNX Runtime ran on the GPU. Median ms per call, p95 in brackets:
   threads batch 256 1.802 and 1.972 ms, whose p95 of 5.99 ms shows it is the
   noisiest cell).
 
+### First bench workups on real PCs (2026-12-18/19)
+
+The owner ran the PC Doctor window's tests (collector 1.0.9 code before its
+release) on two PCs. Each number below was measured once, on that PC.
+
+- **Ryzen 7 9800X3D + RTX 5080, 32 GB DDR5 (desktop):**
+  - CPU load test, version 1 (one chain of square roots and divisions per
+    work unit): 84 W, 54 C. Too light to find a weak cooler or an unstable
+    undervolt. Version 2 with the Vector4 (SSE) kernel, from the PC Doctor
+    window on Windows PowerShell 5.1: 112 W, 65 C (the chip's limit is about
+    162 W). Collector 1.0.10 runs the AVX2 kernel there; not measured yet.
+  - Memory test, Quick: one pass of all ten patterns over 14.1 GB took
+    9.5 s, so Quick ended in seconds. Quick now runs at least 3 minutes.
+  - Full bench workup: estimated about 32 minutes, took 9.5. The estimates
+    now follow this run with a margin (about 17 minutes for all five steps).
+  - Startup programs: Realtek's `RtkAudUService64.exe` and AMD's
+    `AMDNoiseSuppression.exe` showed publisher "Microsoft Corporation"
+    (signed by Microsoft's hardware compatibility signer).
+- **HP Spectre x360, i7-1065G7, soldered LPDDR4, NVMe (laptop):**
+  - LPDDR4 rated 4267 ran at 3733, the platform's maximum; the diagnosis
+    said to turn on XMP.
+  - On battery for 300 of 321 recent power entries; the firmware speed
+    limit warned although the load test held 174% of base speed.
+  - BitLocker began decrypting C: just before the disk test: the healthy
+    NVMe drive measured 253 MB/s with 30-46 ms stalls, and the disk was
+    judged slow.
+
+All of these were fixed the same days (rules 2026.12.24; collector 1.0.9
+and 1.0.10). Only the desktop's 112 W figure was taken after a fix.
+
 ## Measured so far
 
 Each of these was measured once, in the place named. They describe this

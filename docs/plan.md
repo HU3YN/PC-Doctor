@@ -4,7 +4,103 @@ This file is the handoff between work sessions. To continue, start a session
 on this repository and say: "Read docs/plan.md and carry out 'Plan for the next
 session', starting at Step 0."
 
-## Start here (2026-12-13)
+## Start here (2026-12-24)
+
+- **Released 2026-12-24 (tags pushed by the owner, release jobs green):**
+  collector 1.0.10 and dashboard 1.0.0, both at cd6cbab. The dashboard
+  release has `PCDoctor-Setup-1.0.0.exe` (per-user installer, no
+  administrator rights, into `%LOCALAPPDATA%\Programs\PC Doctor`; a newer
+  Setup updates a running copy and keeps the data; the uninstaller asks
+  before deleting it, default no) and the portable zip, each with its
+  SHA-256 and attestation. The PC Doctor window asks GitHub for a newer
+  dashboard release at start and once a day ("Check for updates" turns it
+  off) and its button only opens the release page. Collector 1.0.9 was
+  released 2026-12-19 at e1ba573. Release notes:
+  `docs/release-notes/collector-v1.0.9.md`, `collector-v1.0.10.md`,
+  `dashboard-v1.0.0.md`. Not done: rebuilding 1.0.9 and 1.0.10 from their
+  tags to compare SHA-256, and `gh attestation verify` on 1.0.8 to 1.0.10.
+- **The owner's first real-PC workups (2026-12-18/19),** on the Ryzen 7
+  9800X3D + RTX 5080 desktop (32 GB DDR5) and an HP Spectre x360 laptop
+  (i7-1065G7, soldered LPDDR4, NVMe). Found and fixed (results.md, "First
+  bench workups on real PCs"):
+  - CPU load test too light: 84 W and 54 C on the 9800X3D, since each unit
+    was one chain of dependent square roots. Load test version 2 is a vector
+    load in the core's cache: Vector4 (SSE) drew 112 W at 65 C from the
+    PC Doctor window; 1.0.10 runs `Vector<T>` (AVX2) on Windows PowerShell
+    5.1 from the bundled, SHA-256 pinned `System.Numerics.Vectors.dll`. A
+    vector kernel is used only when it matches the plain code bit for bit.
+    Scores are not comparable with version 1. The AVX2 load is not yet
+    measured on a real PC.
+  - Quick memory test: one pass over 14.1 GB took 9.5 s. Quick now runs
+    whole passes for at least 3 minutes, Standard at least 15 minutes and
+    three passes; a clean run under 3 minutes (or stopped inside its first
+    pass) is some evidence, not good evidence. The percentage no longer
+    drops back at the end.
+  - Workup estimate: it said about 32 minutes for a run that took 9.5. The
+    estimates now follow that run with a margin, about 17 minutes for all
+    five steps.
+  - Startup publisher: Realtek's and AMD's driver-store helpers showed
+    "Microsoft Corporation" (Microsoft's hardware signer). The file's
+    company now comes before its signer.
+  - Laptop false alarms: soldered RAM was told to turn on XMP (LPDDR4 rated
+    4267 runs at the platform's 3733); the firmware speed limit warned on a
+    laptop that held 174% of base speed in the load test; a healthy NVMe
+    measured 253 MB/s with 30-46 ms stalls while BitLocker was decrypting C:.
+    Now soldered memory passes, the firmware limit is a note on a laptop
+    unless the same run shows a slow CPU or throttling, and the disk test
+    records BitLocker's state before and after and is not judged slow during
+    a conversion.
+- **Test center (2026-12-20 to 24):** every test runs from the app. The
+  dashboard's **Tests** page (`/bench`, master only, shown while the PC
+  Doctor window on this PC is running) starts Check this PC, the Full bench
+  workup, the CPU load, power, memory, disk and network tests and Monitor,
+  with the window's options and estimates, and shows them live (percent,
+  clock, live numbers with small charts, workup steps, Stop, the result
+  link). The window starts every test the same way, hidden: no console
+  window, Windows' own administrator question where needed. The page and
+  the window talk through the `bench` folder (request files in, `status.json`
+  out; `GET /api/bench`, `POST /api/bench/start` and `/stop`, start and stop
+  only from this PC). The collector scripts gained `-ProgressJson` and
+  `-StopFile` for it. CI runs a check, a one-step workup, the CPU load test
+  and stops through request files on GitHub's runner; not yet on a real PC.
+- **Also merged 2026-12-17 to 20:** the customer service report rewrite
+  (summary first, plain words per finding, one line per bench test, small
+  print details; see the earlier state below); first-run convenience (a
+  check sent by the window opens the full run for a signed-in technician,
+  "What next" under the diagnosis, shorter setup and sign-in, "Show the
+  password"); bug hunt 7 (workup step timing, keys and one workup at a time;
+  device tests left the camera or microphone on; Board dates by the shop's
+  calendar; Before you start on locked and suspended BitLocker drives;
+  startup paths with spaces and network shares; advice no longer
+  contradicting itself on XMP, RAM and CPU heat; a test that docs/rules.md
+  matches the rules and thresholds); bug hunt 8 (a desktop with a UPS is not
+  a laptop; a memory test stopped inside its first pass is some evidence;
+  the memory percentage). Then Test center fixes from Windows CI
+  (2026-12-20 to 24): no job stuck busy, a hidden start that cannot wait on
+  a prompt, and a `status.json` that stopped updating while the server read
+  it.
+- **Rules:** 2026.12.23 (bug hunt 7), 2026.12.24 (the workups), 2026.12.25
+  (bug hunt 8), all changed verdicts only: still 58 fault types. Real cases
+  9 of 9.
+- **Security workflow:** pip-audit skips CVE-2026-137940 (Pillow 13.0.0,
+  the newest, has no fix), with the owner's OK. Remove the
+  `--ignore-vuln` in `.github/workflows/security.yml` and update
+  `api/requirements.lock` as soon as Pillow ships a fix.
+- **Next for the owner:** install `PCDoctor-Setup-1.0.0.exe` on the desktop
+  and the laptop, then run every test from the **Tests** page on both,
+  including a workup, and send the result links (testing.md says what to
+  look for, for Setup and for the Test center); the CPU load test's watts
+  and temperature with AVX2 on the 9800X3D; `gh attestation verify` on the
+  new downloads.
+- **Decisions still open for the owner:** the password minimum of 10
+  characters (keep or lower); two orange buttons on a run page (which one
+  leads); a workup step shown as "skipped" or "failed" when the
+  administrator window never opens; the 60 ms limit under which a second
+  click counts as a worn switch's double click in the mouse test; code signing through SignPath (SmartScreen warns on
+  Setup until then); an offline report or a hosted site for normal users; a
+  new name.
+
+## Earlier state (2026-12-13 to 2026-12-20)
 
 - **Branches and CI:** unchanged (see "Earlier state (2026-12-09)"): work on
   a `claude/...` branch, fast-forward `claude/festive-cray-nw5hzp` once both

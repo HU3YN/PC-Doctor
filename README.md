@@ -221,13 +221,23 @@ of this same test version, keeps the last results in the browser and with
 the live session, and the tiles keep updating while it runs. The finished
 capture run is uploaded as usual.
 
-From the portable dashboard, **Monitor this PC** in the PC Doctor window
+On the master (Setup or the portable zip), **Monitor this PC** in the PC Doctor window
 streams this PC's temperatures, loads, clocks and power to the Live page
 every second (the full sensor list every 2 seconds), like NZXT CAM or HWiNFO.
 **CPU load test** loads every CPU thread for a chosen time (5 minutes by
 default), checks every result for calculation errors, and uploads the run
 so the heat, throttling and stability checks judge it. A **power test** is
 the same with the browser's graphics load test running at once.
+
+The PC Doctor window's checks and tests (all but Game capture and Save event
+logs) can also be started from the dashboard:
+**Tests** in the menu (the Test center, shown on the master PC while its PC
+Doctor window is running) has Check this PC, the Full bench workup, the CPU
+load, power, memory, disk and network tests and Monitor, with the same
+options and time estimates. It shows the running test live (progress, time
+left, its numbers as small charts, the workup's steps), stops it if asked,
+and opens the result when it is done. The tests run hidden, with no console
+window; Windows asks for administrator rights where a test needs them.
 
 ### By hand
 

@@ -4,7 +4,7 @@ Two goals: a tool worth using at work, and real practice in the skills
 internship postings ask for. The plan's own rules apply: **ship in order**,
 and **only finished, measured work goes on a resume**.
 
-## Where things stand (2026-12-15)
+## Where things stand (2026-12-24)
 
 "Built" means the code exists and its tests pass in CI. It does not mean it
 has been tried on real hardware or real accounts - the right-hand column says
@@ -13,7 +13,7 @@ can check; [results.md](results.md) has every measured number.
 
 | Phase | What | Status | Still missing |
 |---|---|---|---|
-| 1 | Collector, diagnosis (58 fault types, rules 2026.12.25), API, dashboard, work log, start script | **Used on a real PC**: twelve runs on the owner's PC (2026-11-15 to 2026-12-13; run 12 with collector 1.0.7 from the portable dashboard), CPU temperature through the temporary driver with Memory Integrity on, collector overhead 0.15-0.37% of the CPU. collector-v1.0.0 to v1.0.8 published, each rebuilt from its tag to the same SHA-256 (attestation checked on the owner's PC for 1.0.0 and 1.0.2 to 1.0.7; 1.0.8 still to check); runs 7-10 used the 1.0.1 zip, run 11 the 1.0.3 zip. A 165 FPS cap removed GTA V's CPU-side hitches | Captures from other PCs and games |
+| 1 | Collector, diagnosis (58 fault types, rules 2026.12.25), API, dashboard, work log, start script | **Used on a real PC**: twelve runs on the owner's PC (2026-11-15 to 2026-12-13; run 12 with collector 1.0.7 from the portable dashboard), CPU temperature through the temporary driver with Memory Integrity on, collector overhead 0.15-0.37% of the CPU. collector-v1.0.0 to v1.0.10 published; 1.0.0 to 1.0.8 each rebuilt from its tag to the same SHA-256 (attestation checked on the owner's PC for 1.0.0 and 1.0.2 to 1.0.7; 1.0.8 to 1.0.10 still to check); runs 7-10 used the 1.0.1 zip, run 11 the 1.0.3 zip. A 165 FPS cap removed GTA V's CPU-side hitches. First bench workups on the owner's desktop and an HP Spectre x360 laptop (2026-12-18/19) found a too-light CPU load test, a too-short Quick memory test and three laptop false alarms, all fixed. Dashboard 1.0.0 published 2026-12-24 with a per-user Setup installer and an update check; every test runs from the dashboard's Tests page (Test center) | Captures from other PCs and games; Setup and the Tests page tried on a real PC |
 | 2 | AI troubleshooter (`POST /api/assist/troubleshoot`) and its scoring script (`eval/agent_eval.py`) | Built, off by default. Rules alone: 9 of 9 real labeled cases right (rules 2026.12.25, 2026-12-20) | Not planned: the owner keeps PC Doctor free of API keys (2026-12-13). 20+ real labeled cases still matter for the rules |
 | 3 | Go upload service, Redis queue and worker, Prometheus metrics, Grafana, alerts, k6 load test, Terraform and k3s files | Built; k6 run in a cloud container only (2026-12-08, results.md) | Terraform and k3s applied to a real AWS account; k6 numbers on a real machine |
 | 4 | Discord and Google sign-in (OAuth with PKCE), member accounts, webhook, Discord bot, bot upload token | Built, off by default and hidden unless set up | Not planned for now: the owner keeps PC Doctor on its own (2026-12-13). The OAuth code stays for study |
