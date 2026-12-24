@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import stat
@@ -115,6 +116,32 @@ def test_available_only_while_the_status_is_fresh(this_pc, folder, client):
 def test_a_broken_status_file_means_not_available(this_pc, folder, content):
     write_status(folder, content)
     assert this_pc.get("/api/bench").json()["available"] is False
+
+
+@pytest.mark.parametrize("first", ["torn", "locked"])
+def test_a_status_caught_mid_write_is_read_again(folder, monkeypatch, first):
+    """The window copies status.json over the old one when the server has
+    it open (it cannot replace it then), so a read can catch it half
+    written, or locked for a moment. One such read used to make the Test
+    center say the window was not running, mid-test."""
+    whole = json.dumps(_status(busy=True)).encode()
+    write_status(folder, whole.decode())
+    real_open = bench.Path.open
+    reads = []
+
+    def flaky_open(self, *args, **kwargs):
+        if self.name == "status.json" and not reads:
+            reads.append(first)
+            if first == "locked":
+                raise PermissionError(13, "The process cannot access the file")
+            return io.BytesIO(whole[: len(whole) // 2])
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(bench.Path, "open", flaky_open)
+    monkeypatch.setattr(bench, "RETRY_SECONDS", 0.0)
+    status = bench.read_status(folder)
+    assert reads == [first]
+    assert status is not None and status["busy"] is True
 
 
 def test_a_huge_status_file_is_not_read(this_pc, folder):

@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,6 +31,11 @@ from typing import Any
 # one means it is not running (or has hung).
 FRESH_SECONDS = 15.0
 MAX_STATUS_BYTES = 256 * 1024
+# The window copies status.json over the old file while this server has it
+# open (it cannot replace it then): a read can catch it half written or
+# locked for a moment, so a bad read is tried again this long after.
+READ_TRIES = 3
+RETRY_SECONDS = 0.05
 MAX_HISTORY = 10
 MAX_STEPS = 5
 MAX_TARGETS = 4
@@ -345,19 +351,25 @@ def read_status(folder: Path | None, now: datetime | None = None) -> dict[str, A
     if folder is None:
         return None
     path = folder / "status.json"
-    try:
-        if path.is_symlink() or not path.is_file():
+    raw: Any = None
+    for attempt in range(READ_TRIES):
+        if attempt:
+            time.sleep(RETRY_SECONDS)
+        try:
+            if path.is_symlink() or not path.is_file():
+                return None
+            with path.open("rb") as handle:
+                data = handle.read(MAX_STATUS_BYTES + 1)
+        except OSError:
+            continue
+        if len(data) > MAX_STATUS_BYTES:
             return None
-        with path.open("rb") as handle:
-            data = handle.read(MAX_STATUS_BYTES + 1)
-    except OSError:
-        return None
-    if len(data) > MAX_STATUS_BYTES:
-        return None
-    try:
-        raw = json.loads(data.decode("utf-8-sig"), parse_constant=_refuse_constant)
-    except (UnicodeDecodeError, ValueError, RecursionError):
-        return None
+        try:
+            raw = json.loads(data.decode("utf-8-sig"), parse_constant=_refuse_constant)
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            raw = None
+            continue
+        break
     status = clean_status(raw)
     if status is None:
         return None
