@@ -47,6 +47,10 @@ class Run(Base):
     label: Mapped[str] = mapped_column(String(200), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     mode: Mapped[str] = mapped_column(String(20), default="")  # "quick" | "capture" | ""
+    # One work-up or diagnosis on one PC: the launcher sends the same random
+    # id with each of its uploads (form field "session"), so the health
+    # summary groups exactly those runs. None for a run sent on its own.
+    session_id: Mapped[str | None] = mapped_column(String(64), index=True)
     collector_version: Mapped[str] = mapped_column(String(40), default="")
     # SHA-256 of the uploaded file: uploading the same run twice returns the
     # first one instead of making a duplicate.

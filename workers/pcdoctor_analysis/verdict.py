@@ -633,13 +633,16 @@ class _Context:
         self.device: dict[str, Any] = {}
         self.disks: list[dict[str, Any]] = []
         self.adapter: str | None = None
+        known: dict[str, dict[str, Any]] = {}
         for run in runs:  # oldest first: the newest wins
             device = run.get("device")
             if isinstance(device, dict) and any(device.values()):
                 self.device = device
             disks = run.get("disks")
-            if isinstance(disks, list) and disks:
-                self.disks = disks
+            for disk in disks if isinstance(disks, list) else []:
+                if isinstance(disk, dict):
+                    # Every drive seen in any run; a newer run's view wins.
+                    known[str(disk.get("name") or disk.get("number"))] = disk
             facts = run.get("facts") if isinstance(run.get("facts"), dict) else {}
             adapter = facts.get("network_adapter")
             for finding in run.get("findings") or []:
@@ -652,6 +655,7 @@ class _Context:
                         adapter = evidence.get("adapter")
             if isinstance(adapter, str) and adapter.strip():
                 self.adapter = adapter.strip()[:120]
+        self.disks = list(known.values())
         self.laptop = _text(self.device.get("type")).lower() == "laptop"
 
     # --- storage keys
@@ -849,6 +853,35 @@ def _statuses(run: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def _run_storage_keys(run: dict[str, Any], ctx: _Context) -> list[str]:
+    disks = run.get("disks") if isinstance(run.get("disks"), list) else []
+    return [
+        ctx.disk_key(d)
+        for d in disks
+        if isinstance(d, dict) and (d.get("bus") or "").upper() not in ("USB", "SD", "MMC")
+    ]
+
+
+def _scopes(run: dict[str, Any], code: str, ctx: _Context) -> set[str]:
+    """What a run's check of ``code`` looked at: "*" (the whole PC), or the
+    drives (part keys) for the drive checks and the disk test."""
+    mapping = MAPPINGS.get(code)
+    if mapping is None or mapping.part != "storage":
+        return {"*"}
+    keys = {
+        key
+        for finding in run.get("findings") or []
+        if isinstance(finding, dict) and finding.get("code") == code
+        for key, _ in _storage_targets(finding, ctx)
+    }
+    if mapping.test == "disk_test":
+        letter = _disk_test_scope(run)
+        if not keys and letter != "*":
+            keys = {ctx.key_for_letter(letter)[0]}
+        return keys or {"*"}
+    return keys | set(_run_storage_keys(run, ctx)) or {"*"}
+
+
 def _tested_by(code: str, mode: str) -> str:
     mapping = MAPPINGS.get(code)
     if mapping and mapping.test:
@@ -881,35 +914,32 @@ def build_verdict(runs: Iterable[dict[str, Any]]) -> dict[str, Any]:
         labels.setdefault(key, label)
         return parts.setdefault(key, _Part(key))
 
-    # The newest run that ran a check decides it (per drive for the disk test).
+    # The newest run that ran a check decides it: per drive for the drive
+    # checks and the disk test, so a test of D: does not undo one of C:.
+    scopes = [{code: _scopes(run, code, ctx) for code in _statuses(run)} for run in ordered]
     newest: dict[tuple[str, str], int] = {}
-    for index, run in enumerate(ordered):
-        scope = _disk_test_scope(run) if run.get("mode") == "disk_test" else "*"
-        for code in _statuses(run):
-            mapping = MAPPINGS.get(code)
-            key_scope = scope if mapping and mapping.test == "disk_test" else "*"
-            newest[(code, key_scope)] = index
+    for index, run_scopes in enumerate(scopes):
+        for code, keys in run_scopes.items():
+            for key in keys:
+                newest[(code, key)] = index
 
     for index, run in enumerate(ordered):
         run_id = str(run.get("id") or "")
         mode = str(run.get("mode") or "")
-        scope = _disk_test_scope(run) if mode == "disk_test" else "*"
-        statuses = _statuses(run)
-        for code, status in statuses.items():
+        for code, status in _statuses(run).items():
             mapping = MAPPINGS.get(code)
             if mapping is None:
                 continue
-            key_scope = scope if mapping.test == "disk_test" else "*"
-            if newest.get((code, key_scope)) != index:
+            current = {key for key in scopes[index][code] if newest[(code, key)] == index}
+            if not current:
                 continue  # a newer run ran this check again
             by = _tested_by(code, mode)
             if status == "passed":
-                _add_pass(code, mapping, mode, run_id, by, ctx, part)
+                _add_pass(code, mapping, mode, run_id, by, ctx, part, current)
                 continue
             for finding in run.get("findings") or []:
-                if not isinstance(finding, dict) or finding.get("code") != code:
-                    continue
-                _add_finding(finding, mapping, run_id, by, ctx, part)
+                if isinstance(finding, dict) and finding.get("code") == code:
+                    _add_finding(finding, mapping, run_id, by, ctx, part, current)
 
     # Every part a PC has, so "not tested" is said out loud.
     expected = [p for p in PARTS if p != "storage" and (p != "battery" or ctx.laptop)]
@@ -939,6 +969,7 @@ def _add_pass(
     by: str,
     ctx: _Context,
     part: Callable[[str, str], _Part],
+    current: set[str],
 ) -> None:
     if mapping.test == "disk_test":
         return  # the disk test's verdict comes with its findings (slow_disk)
@@ -950,7 +981,12 @@ def _add_pass(
         return
     targets = mapping.covers or (mapping.part,)
     for target in targets:
-        keys = ctx.all_storage() if target == "storage" else [(target, ctx.label(target))]
+        if target != "storage":
+            keys = [(target, ctx.label(target))]
+        elif "*" in current:
+            keys = ctx.all_storage()
+        else:
+            keys = [(k, lab) for k, lab in ctx.all_storage() if k in current]
         quality = mapping.quality
         if code in THERMAL_UNDER_LOAD and mode == "stress":
             quality = "high"
@@ -970,6 +1006,7 @@ def _add_finding(
     by: str,
     ctx: _Context,
     part: Callable[[str, str], _Part],
+    current: set[str],
 ) -> None:
     kind = _classify(finding, mapping)
     severity = str(finding.get("severity") or "info")
@@ -977,6 +1014,8 @@ def _add_finding(
     title = _text(finding.get("title"))
     evidence = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
     for key, label in _part_targets(finding, mapping, ctx):
+        if "*" not in current and key not in current:
+            continue  # a newer run checked this drive again
         entry = part(key, label)
         if kind == "clean":
             entry.covers.append(_Cover(title, _clean_quality(finding), run_id, by, code, True))

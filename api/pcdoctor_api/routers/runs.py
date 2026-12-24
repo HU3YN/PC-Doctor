@@ -48,6 +48,7 @@ from ..services import auth as auth_service
 from ..services import compare as compare_service
 from ..services import eventlog, notify
 from ..services import ingest as ingest_service
+from ..services import verdict as verdict_service
 from ..services.similarity import Query as SimilarityQuery
 from ..services.similarity import find_similar
 
@@ -55,6 +56,10 @@ router = APIRouter(prefix="/api/runs", tags=["runs"])
 
 Db = Annotated[Session, Depends(get_db)]
 Config = Annotated[Settings, Depends(get_settings)]
+
+# A session id the launcher makes up for one work-up ([guid]::NewGuid()).
+# Empty is allowed: a run sent on its own has none.
+SESSION_PATTERN = r"^([A-Za-z0-9-]{16,64})?$"
 
 
 def get_run(db: Session, run_id: str) -> Run:
@@ -804,6 +809,14 @@ async def upload_run(
         UploadFile, File(description="The .zip from the collector, or a PresentMon .csv")
     ],
     label: Annotated[str, Form(max_length=200)] = "",
+    session: Annotated[
+        str,
+        Form(
+            pattern=SESSION_PATTERN,
+            description="The same random id (16-64 letters, digits or dashes, e.g. a GUID) on "
+            "every upload of one work-up, so its health summary groups exactly those runs.",
+        ),
+    ] = "",
 ) -> RunUploaded:
     """Upload a run. Anyone may: a guest gets back a private key for that one
     run and can see nothing else; the master sees every run."""
@@ -828,6 +841,9 @@ async def upload_run(
         except ingest_service.UploadError as error:
             raise HTTPException(status_code=400, detail=str(error)) from None
         del data
+    if result.created and session:
+        result.run.session_id = session
+        db.commit()
     if not result.created:
         response.status_code = 200
         if not guest and result.run.owner_id is not None:
@@ -995,6 +1011,16 @@ def compare_run(run_id: str, db: Db, _: Master) -> dict[str, Any]:
     return compare_service.compare(db, get_run(db, run_id))
 
 
+@router.get("/{run_id}/verdict")
+def read_verdict(run_id: str, db: Db, settings: Config, _: Master) -> dict[str, Any]:
+    """The health summary of this run's PC, one verdict per part: the runs
+    of its session (one work-up), or for a run without one, the same PC's
+    runs from 48 hours before or after it."""
+    run = get_run(db, run_id)
+    runs, grouped_by = verdict_service.related_runs(db, run, same_pc=True)
+    return verdict_service.verdict_for(runs, grouped_by, settings.runs_dir, {})
+
+
 @router.delete("/{run_id}", status_code=204)
 def remove_run(run_id: str, db: Db, settings: Config, _: Master) -> None:
     ingest_service.delete_run(db, settings, get_run(db, run_id))
@@ -1087,6 +1113,17 @@ def my_run_events(run_id: str, db: Db, account: SignedIn) -> dict[str, Any]:
     return events_of(own_run(db, run_id, account.id))
 
 
+@mine.get("/runs/{run_id}/verdict")
+def my_run_verdict(run_id: str, db: Db, settings: Config, account: SignedIn) -> dict[str, Any]:
+    """The health summary, from this member's own runs only (its session's,
+    or the same PC's within 48 hours)."""
+    run = own_run(db, run_id, account.id)
+    labels = my_labels(db, account.id)
+    allowed = or_(Run.owner_id == account.id, Run.id.in_(list(labels)))
+    runs, grouped_by = verdict_service.related_runs(db, run, same_pc=True, allowed=allowed)
+    return verdict_service.verdict_for(runs, grouped_by, settings.runs_dir, labels)
+
+
 @mine.delete("/runs/{run_id}", status_code=204)
 def remove_my_run(run_id: str, db: Db, settings: Config, account: SignedIn) -> None:
     """Delete a run this account uploaded first. For a run somebody else
@@ -1149,3 +1186,14 @@ def read_shared_series(key: str, db: Db) -> dict[str, Any]:
 def read_shared_events(key: str, db: Db) -> dict[str, Any]:
     """The run's own events, for whoever holds its private key (they sent them)."""
     return events_of(run_for_key(db, key))
+
+
+@shared.get("/{key}/verdict")
+def read_shared_verdict(key: str, db: Db, settings: Config) -> dict[str, Any]:
+    """The health summary for whoever holds this run's private key: the run
+    and the runs sent with the same session id (one work-up), never runs
+    picked by hardware, which could be another customer's identical PC."""
+    share = key_for(db, key)
+    runs, grouped_by = verdict_service.related_runs(db, share.run, same_pc=False)
+    labels = {r.id: "" for r in runs if r.id != share.run_id} | {share.run_id: share.label}
+    return verdict_service.verdict_for(runs, grouped_by, settings.runs_dir, labels)

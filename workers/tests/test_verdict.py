@@ -391,3 +391,18 @@ def test_disks_from_json_takes_only_what_it_expects():
     ]
     assert disks_from_json(None) == []
     assert disks_from_json({"physical_disks": "x"}) == []
+
+
+def test_a_newer_check_of_other_drives_keeps_an_older_drive_finding():
+    # The failing drive was unplugged (or a run listed other drives): its
+    # finding stays; a newer check of the same drive replaces it.
+    bad = finding("storage.disk_unhealthy", "critical", disk="Disk A")
+    other = [{"number": 1, "name": "Disk B", "bus": "SATA", "letters": ["D"]}]
+    checks = [{"code": "storage.disk_unhealthy", "status": "passed"}]
+    old = one_run(bad, id="old", disks=DISKS, checks=[], started_at="2026-12-18T09:00:00Z")
+    newer = one_run(id="new", disks=other + DISKS[:0], checks=checks)
+    parts = by_part(build_verdict([old, newer]))
+    assert parts["storage:C"]["action"] == "replace"
+    healed = one_run(id="new", disks=DISKS, checks=checks)
+    parts = by_part(build_verdict([old, healed]))
+    assert parts["storage:C"]["action"] == "ok"

@@ -47,6 +47,7 @@ alembic check                                        # fails if models and migra
 | `services/export.py` | Work log to JSON / CSV / Markdown |
 | `services/collector_build.py` | Builds the collector zip, the same bytes every time for the same commit |
 | `services/compare.py` | Where a run sits among runs of the same graphics card and game |
+| `services/verdict.py` | The health summary (`GET /api/runs/{id}/verdict`, `/api/me/runs/{id}/verdict`, `/api/shared/{key}/verdict`): one verdict per part from a run and the runs of its session (upload form field `session`), or for the master and members a run without one, the same PC's runs within 48 hours |
 | `services/photo.py` | Reads the text off a photo (Tesseract) |
 | `bodylimit.py` | Holds every request body except uploads to 4 MB before anything reads it |
 | `worker.py` | The queue worker for the upload service: unpack, analyse, store |
