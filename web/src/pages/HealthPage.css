@@ -1,0 +1,259 @@
+/* "Your PC's health" (HealthPage.tsx). One colour per kind of action, each
+   always with an icon and a word: replace red, repair amber, update blue,
+   working green, not tested grey. The blue and the green are this page's
+   own; checked at 4.5:1 or better on the page and on the panels. */
+
+.health-page {
+  --replace: var(--critical);
+  --replace-wash: var(--critical-wash);
+  --repair: var(--warning);
+  --repair-wash: var(--warning-wash);
+  --update: #8cbcf5;
+  --update-wash: #121c28;
+  --working: #86d39a;
+  --working-wash: #122218;
+  --untested: var(--muted);
+  --untested-wash: var(--surface-2);
+  max-width: 980px;
+  margin: 0 auto;
+  width: 100%;
+}
+.health-page .replace {
+  --tone: var(--replace);
+  --tone-wash: var(--replace-wash);
+}
+.health-page .repair {
+  --tone: var(--repair);
+  --tone-wash: var(--repair-wash);
+}
+.health-page .update {
+  --tone: var(--update);
+  --tone-wash: var(--update-wash);
+}
+.health-page .ok {
+  --tone: var(--working);
+  --tone-wash: var(--working-wash);
+}
+.health-page .untested {
+  --tone: var(--untested);
+  --tone-wash: var(--untested-wash);
+}
+
+/* The top: the one sentence that matters, big. */
+.health-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-5, 20px);
+  align-items: start;
+  padding: 30px 32px;
+  border-radius: var(--radius-box);
+  background: linear-gradient(135deg, var(--tone-wash), rgba(243, 236, 226, 0.02) 70%);
+  box-shadow: inset 3px 0 0 var(--tone), var(--panel-edge), var(--panel-shadow);
+}
+.health-top-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  color: var(--tone);
+  box-shadow: inset 0 0 0 2px var(--tone);
+}
+.health-top-mark svg {
+  width: 28px;
+  height: 28px;
+}
+.health-headline {
+  font-size: var(--text-2xl);
+  line-height: var(--lh-2xl);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+.health-summary {
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  color: var(--ink-2);
+  max-width: 62ch;
+}
+.health-runs {
+  margin-top: var(--s-2);
+  font-size: var(--text-md);
+  color: var(--ink-2);
+}
+.health-runs summary {
+  cursor: pointer;
+  color: var(--muted);
+  width: fit-content;
+}
+.health-runs ul {
+  margin: var(--s-2) 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+/* A group: the coloured dot and count in the heading. */
+.health-group h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.health-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone);
+  flex: none;
+}
+.health-count {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  min-width: 24px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  text-align: center;
+  color: var(--ink-2);
+  background: rgba(243, 236, 226, 0.08);
+}
+.health-run-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.health-parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+.health-part {
+  display: grid;
+  gap: var(--s-3);
+  padding: 18px 20px 18px 22px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--tone), inset 0 0 0 1px var(--line);
+  min-width: 0;
+}
+.health-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+}
+.health-part h3 {
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.health-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--tone);
+  background: var(--tone-wash);
+  box-shadow: inset 0 0 0 1px var(--tone);
+  white-space: nowrap;
+}
+.health-tag svg {
+  width: 14px;
+  height: 14px;
+}
+.health-why {
+  color: var(--ink-2);
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+}
+.health-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  color: var(--ink);
+  max-width: 70ch;
+}
+.health-part-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+}
+.health-part-foot > .muted {
+  flex: 1 1 220px;
+}
+.health-details {
+  margin-left: auto;
+  font-weight: 600;
+}
+.health-start {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.health-error {
+  color: var(--critical);
+}
+
+@media (max-width: 760px) {
+  .health-top {
+    grid-template-columns: 1fr;
+    padding: 22px 20px 22px 24px;
+    gap: var(--s-3);
+  }
+  .health-top-mark {
+    width: 40px;
+    height: 40px;
+  }
+  .health-top-mark svg {
+    width: 22px;
+    height: 22px;
+  }
+  .health-headline {
+    font-size: 26px;
+    line-height: 32px;
+  }
+  .health-summary {
+    font-size: var(--text-base);
+    line-height: var(--lh-base);
+  }
+  .health-part {
+    padding: 16px 16px 16px 18px;
+  }
+  .health-details {
+    margin-left: 0;
+  }
+}
+
+/* On paper: black on white, the colours kept only as the left rule. */
+@media print {
+  .health-top,
+  .health-part {
+    background: none;
+    color: #000;
+    box-shadow: inset 3px 0 0 var(--tone);
+  }
+  .health-headline,
+  .health-part h3,
+  .health-why,
+  .health-steps,
+  .health-summary {
+    color: #000;
+  }
+  .health-part {
+    break-inside: avoid;
+  }
+}

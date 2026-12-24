@@ -4,7 +4,7 @@
 // GET /api/bench and asks the window to start or stop through the API.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
   api,
@@ -634,7 +634,9 @@ function StepResults({ steps }: { steps: BenchStep[] }) {
 function FinishedPanel({ job, autoOpen, onDismiss }: { job: BenchJob; autoOpen: boolean; onDismiss: () => void }) {
   const navigate = useNavigate();
   const outcome = outcomeOf(job);
-  const url = safeRunUrl(job.run_url);
+  const runUrl = safeRunUrl(job.run_url);
+  // The result opens on the plain health summary; the run is "All details".
+  const url = runUrl ? `${runUrl}/health` : null;
   const [cancelled, setCancelled] = useState(false);
   const counting = autoOpen && url !== null && !cancelled;
   const [left, setLeft] = useState(3);
@@ -661,6 +663,11 @@ function FinishedPanel({ job, autoOpen, onDismiss }: { job: BenchJob; autoOpen: 
           {url && (
             <Link className="btn primary big" to={url}>
               Open the result
+            </Link>
+          )}
+          {runUrl && (
+            <Link className="btn big" to={runUrl}>
+              All details
             </Link>
           )}
           <button className="btn big" onClick={onDismiss}>
@@ -702,7 +709,7 @@ function History({ items }: { items: BenchHistoryItem[] }) {
                 <Icon name={tone === "ok" ? "ok" : tone} />
                 {JOB_STATE_WORD[item.state] ?? item.state}
               </span>
-              {url ? <Link to={url}>Open the result</Link> : <span className="muted small bench-history-none">No result</span>}
+              {url ? <Link to={`${url}/health`}>Open the result</Link> : <span className="muted small bench-history-none">No result</span>}
             </li>
           );
         })}
@@ -716,7 +723,11 @@ function History({ items }: { items: BenchHistoryItem[] }) {
 export function BenchPage({ hostname }: { hostname?: string }) {
   // The start this page asked for: polled fast until the window shows it,
   // and its result opens by itself even if it ended between two polls.
-  const [asked, setAsked] = useState<Asked | null>(null);
+  // A test started from the health page ("Run the memory test") arrives
+  // with its request id, so it is watched and opens its result the same way.
+  const started = (useLocation().state as { started?: unknown } | null)?.started;
+  const startedId = typeof started === "string" ? started : null;
+  const [asked, setAsked] = useState<Asked | null>(() => (startedId ? { id: startedId, at: Date.now() } : null));
   const bench = useBench(asked);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const limits = useMemo(
@@ -730,7 +741,7 @@ export function BenchPage({ hostname }: { hostname?: string }) {
   const [dismissed, setDismissed] = useState<string | null>(null);
   // Jobs this page watched run: only those open their result by themselves,
   // not one that finished before the page was opened.
-  const [watched, setWatched] = useState<Set<string>>(() => new Set());
+  const [watched, setWatched] = useState<Set<string>>(() => new Set(startedId ? [startedId] : []));
   const mode = pageMode(info, dismissed);
   const job = info?.status?.job ?? null;
   const jobId = job?.id;

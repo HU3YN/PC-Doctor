@@ -25,19 +25,23 @@ import { EventLog } from "../components/EventLog";
 import { DiskTest } from "../components/DiskTest";
 import { NetworkTest } from "../components/NetworkTest";
 import { StartupPrograms } from "../components/StartupPrograms";
+import { findingAnchor } from "../health";
 
 function FindingRow({
   finding,
   shown,
   categories,
+  anchor,
 }: {
   finding: Finding;
   shown: StepsToShow;
   categories: Record<string, string>;
+  /** The id the health page's "Details" links jump to (first of each code). */
+  anchor?: string;
 }) {
   const evidence = Object.entries(finding.evidence);
   return (
-    <li className="finding">
+    <li className="finding" id={anchor}>
       <div>
         <SeverityBadge level={finding.severity} />
       </div>
@@ -115,6 +119,7 @@ function Findings({
         {findings.map((finding, index) => (
           <FindingRow
             key={finding.code + finding.title}
+            anchor={findings.findIndex((other) => other.code === finding.code) === index ? findingAnchor(finding.code) : undefined}
             finding={finding}
             shown={shown[index] ?? { steps: finding.next_checks, repeated: 0 }}
             categories={categories}
@@ -596,13 +601,25 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
   // instead (work log, service report, rename), the link staying valid.
   useEffect(() => {
     if (!sent || !loaded || auth.isLoading) return;
+    // Both land on the plain health summary; this page is one click away.
     if (master) {
-      navigate(`/runs/${loaded.id}`, { replace: true });
+      navigate(`/runs/${loaded.id}/health`, { replace: true });
       return;
     }
     rememberCheck({ key, at: loaded.captured_at ?? loaded.created_at });
-    navigate(location.pathname, { replace: true });
+    navigate(`${location.pathname}/health`, { replace: true });
   }, [sent, loaded, key, navigate, location.pathname, auth.isLoading, master]);
+
+  // A "Details" link from the health page names a finding: scroll to it
+  // once the run is on screen (the browser cannot, it was not there yet).
+  const hash = location.hash;
+  useEffect(() => {
+    if (!loaded || !hash.startsWith("#finding-")) return;
+    const target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!target) return;
+    target.scrollIntoView?.({ block: "start" });
+    target.classList.add("finding-picked");
+  }, [loaded, hash]);
 
   const refresh = (data: RunDetail) => {
     client.setQueryData(["run", id], data);
@@ -726,9 +743,12 @@ export function RunPage({ shared = false, mine = false }: { shared?: boolean; mi
           {shared && <p className="print-only small">{window.location.href}</p>}
         </div>
         <div className="row no-print">
+          <Link className="btn primary" to={shared ? `/r/${encodeURIComponent(key)}/health` : `/runs/${encodeURIComponent(data.id)}/health`}>
+            Health summary
+          </Link>
           {!limited && <CompareWith runId={data.id} />}
           {!limited && (
-            <Link className="btn primary" to={`/worklog/new?run=${data.id}`}>
+            <Link className="btn" to={`/worklog/new?run=${data.id}`}>
               Log this job
             </Link>
           )}

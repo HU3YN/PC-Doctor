@@ -1672,6 +1672,15 @@ td .unit {
 .finding:last-child {
   border-bottom: none;
 }
+/* The finding a health page "Details" link jumped to: clear of the top
+   bar, marked with the accent on its left. */
+.finding[id] {
+  scroll-margin-top: 88px;
+}
+.finding.finding-picked {
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-left: var(--s-3);
+}
 .finding:first-child {
   padding-top: var(--s-1);
 }

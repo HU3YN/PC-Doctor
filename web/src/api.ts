@@ -1054,6 +1054,24 @@ export const api = {
   sharedRun: (key: string) => request<RunDetail>(`/api/shared/${encodeURIComponent(key)}`),
   sharedSeries: (key: string) => request<Series>(`/api/shared/${encodeURIComponent(key)}/series`),
 
+  // The health page (health.ts): what to replace, repair or update, from
+  // this run and the same PC's runs around it. Shapes in health.ts.
+  runVerdict: (id: string) => request<unknown>(`/api/runs/${part(id)}/verdict`),
+  myRunVerdict: (id: string) =>
+    request<unknown>(`/api/me/runs/${part(id)}/verdict`).catch((error: unknown) => {
+      // A server that serves members' runs on the master's path.
+      if (error instanceof ApiError && (error.status === 404 || error.status === 405))
+        return request<unknown>(`/api/runs/${part(id)}/verdict`);
+      throw error;
+    }),
+  sharedVerdict: (key: string) =>
+    request<unknown>(`/api/shared/${encodeURIComponent(key)}/verdict`).catch((error: unknown) => {
+      // A server that names share links /api/r/{key}.
+      if (error instanceof ApiError && (error.status === 404 || error.status === 405))
+        return request<unknown>(`/api/r/${encodeURIComponent(key)}/verdict`);
+      throw error;
+    }),
+
   createPhotoLink: (label: string) =>
     request<{ token: string; path: string; label: string; expires_at: string }>(
       "/api/photo-links",

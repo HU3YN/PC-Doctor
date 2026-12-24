@@ -37,6 +37,7 @@ const DeviceTestsPage = lazy(() =>
 );
 const ClaimTagPage = lazy(() => import("./pages/ClaimTagPage").then((m) => ({ default: m.ClaimTagPage })));
 const BenchPage = lazy(() => import("./pages/BenchPage").then((m) => ({ default: m.BenchPage })));
+const HealthPage = lazy(() => import("./pages/HealthPage").then((m) => ({ default: m.HealthPage })));
 const InboxPage = lazy(() => import("./pages/InboxPage").then((m) => ({ default: m.InboxPage })));
 
 function Footer({ master }: { master: boolean }) {
@@ -253,6 +254,7 @@ export function App() {
         {auth.data.setup_needed ? (
           <Routes>
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/r/:key/health" element={<HealthPage shared />} />
             <Route path="/r/:key/report" element={<ReportPage shared />} />
             <Route path="*" element={<SetupPage />} />
           </Routes>
@@ -260,8 +262,10 @@ export function App() {
           <Routes>
             <Route path="/" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunPage />} />
+            <Route path="/runs/:id/health" element={<HealthPage />} />
             <Route path="/runs/:id/report" element={<ReportPage />} />
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/r/:key/health" element={<HealthPage shared />} />
             <Route path="/r/:key/report" element={<ReportPage shared />} />
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/compare/report" element={<CompareReportPage />} />
@@ -287,7 +291,9 @@ export function App() {
           <Routes>
             <Route path="/" element={<MemberHome />} />
             <Route path="/runs/:id" element={<RunPage mine />} />
+            <Route path="/runs/:id/health" element={<HealthPage mine />} />
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/r/:key/health" element={<HealthPage shared />} />
             <Route path="/r/:key/report" element={<ReportPage shared />} />
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/compare/report" element={<CompareReportPage />} />
@@ -300,6 +306,7 @@ export function App() {
           <Routes>
             <Route path="/" element={<GuestHome />} />
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/r/:key/health" element={<HealthPage shared />} />
             <Route path="/r/:key/report" element={<ReportPage shared />} />
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/compare/report" element={<CompareReportPage />} />

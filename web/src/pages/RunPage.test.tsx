@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { myChecks } from "../myChecks";
 import { RunPage } from "./RunPage";
 
 const RUN = {
@@ -64,7 +65,7 @@ describe("RunPage", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus());
   });
 
-  it("sends the signed-in technician from the window's link to the full run", async () => {
+  it("sends the signed-in technician from the window's link to the health summary", async () => {
     const shared = { ...RUN, id: "r9", label: "" };
     vi.stubGlobal(
       "fetch",
@@ -82,13 +83,42 @@ describe("RunPage", () => {
         <MemoryRouter initialEntries={["/r/k1?sent=1"]}>
           <Routes>
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/runs/:id/health" element={<p>health of the full run</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("health of the full run")).toBeInTheDocument();
+  });
+
+  it("opens the full run from a health page link with the finding marked", async () => {
+    const run = {
+      ...RUN,
+      findings: [
+        { code: "storage.low_space", category: "storage", severity: "warning", title: "Drive C: is almost full", summary: "", next_checks: [], evidence: {}, error_codes: [] },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/runs/r1") return new Response(JSON.stringify(run), { status: 200 });
+        return new Response(JSON.stringify({ detail: "Not found." }), { status: 404 });
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/runs/r1#finding-storage-low_space"]}>
+          <Routes>
             <Route path="/runs/:id" element={<RunPage />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole("heading", { name: "Full run" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Print for the customer" })).toHaveAttribute("href", "/runs/r9/report");
+    expect(await screen.findByRole("link", { name: "Health summary" })).toHaveAttribute("href", "/runs/r1/health");
+    const row = screen.getByRole("heading", { name: "Drive C: is almost full" }).closest("li") as HTMLElement;
+    expect(row).toHaveAttribute("id", "finding-storage-low_space");
+    await waitFor(() => expect(row).toHaveClass("finding-picked"));
   });
 
   it("keeps a guest on the private link, with its own next steps", async () => {
@@ -114,12 +144,28 @@ describe("RunPage", () => {
         <MemoryRouter initialEntries={["/r/k1?sent=1"]}>
           <Routes>
             <Route path="/r/:key" element={<RunPage shared />} />
+            <Route path="/r/:key/health" element={<p>guest health</p>} />
+            <Route path="/runs/:id" element={<p>full run</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // The window's link lands on the health summary, remembered as this browser's check.
+    expect(await screen.findByText("guest health")).toBeInTheDocument();
+    expect(JSON.stringify(myChecks())).toContain("k1");
+    cleanup();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/r/k1"]}>
+          <Routes>
+            <Route path="/r/:key" element={<RunPage shared />} />
             <Route path="/runs/:id" element={<p>full run</p>} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     );
     expect(await screen.findByRole("heading", { name: "Your PC's diagnosis" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Health summary" })).toHaveAttribute("href", "/r/k1/health");
     expect(screen.getByRole("link", { name: "Fix it: see the steps" })).toHaveAttribute("href", "#problems");
     expect(screen.getByRole("link", { name: "Check again after a fix" })).toHaveAttribute("href", "#check-again");
     expect(screen.queryByText("full run")).not.toBeInTheDocument();

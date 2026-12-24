@@ -30,14 +30,15 @@ function serve(replies: BenchInfo[], post: (url: string) => Response = ACCEPTED)
   return calls;
 }
 
-function show() {
+function show(state?: unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/bench"]}>
+      <MemoryRouter initialEntries={[{ pathname: "/bench", state }]}>
         <Routes>
           <Route path="/bench" element={<BenchPage />} />
           <Route path="/runs/:id" element={<p>Run page</p>} />
+          <Route path="/runs/:id/health" element={<p>Health page</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -63,7 +64,7 @@ describe("BenchPage", () => {
     expect(within(card("Monitor")).getByText("Runs until you stop it")).toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
     const history = screen.getByRole("heading", { name: "Recent tests" }).closest("section") as HTMLElement;
-    expect(within(history).getAllByRole("link", { name: "Open the result" }).map((a) => a.getAttribute("href"))).toEqual(["/runs/abc123", "/runs/mem7"]);
+    expect(within(history).getAllByRole("link", { name: "Open the result" }).map((a) => a.getAttribute("href"))).toEqual(["/runs/abc123/health", "/runs/mem7/health"]);
     expect(within(history).getByText("No result")).toBeInTheDocument();
   });
 
@@ -228,9 +229,17 @@ describe("BenchPage", () => {
     expect(await screen.findByRole("heading", { name: "Finished" })).toBeInTheDocument();
     expect(screen.getByText("5 minutes at full load, no calculation errors.")).toBeInTheDocument();
     const done = screen.getByRole("heading", { name: "Finished" }).closest("section") as HTMLElement;
-    expect(within(done).getByRole("link", { name: "Open the result" })).toHaveAttribute("href", "/runs/run42");
+    expect(within(done).getByRole("link", { name: "Open the result" })).toHaveAttribute("href", "/runs/run42/health");
+    expect(within(done).getByRole("link", { name: "All details" })).toHaveAttribute("href", "/runs/run42");
     expect(screen.getByText(/Opening the result in 3 s/)).toBeInTheDocument();
-    expect(await screen.findByText("Run page", {}, { timeout: 4500 })).toBeInTheDocument();
+    expect(await screen.findByText("Health page", {}, { timeout: 4500 })).toBeInTheDocument();
+  });
+
+  it("watches a test started from the health page and opens its result", async () => {
+    serve([DONE]);
+    show({ started: DONE.status!.job!.id });
+    expect(await screen.findByText(/Opening the result in 3 s/)).toBeInTheDocument();
+    expect(await screen.findByText("Health page", {}, { timeout: 4500 })).toBeInTheDocument();
   });
 
   it("stays when asked, and goes back to the cards", async () => {
