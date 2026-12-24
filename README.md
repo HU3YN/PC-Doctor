@@ -5,6 +5,28 @@ would: what was seen, what it means, and what to check next. It also keeps a
 work log of the repairs you do, and shows you the earlier jobs that match the
 problem in front of you.
 
+## Download
+
+**[Download PC Doctor for Windows](https://github.com/HU3YN/PC-Doctor/releases/latest)**:
+on that page, under Assets, click `PCDoctor-Setup-<version>.exe`.
+
+1. **Download** the Setup and run it. Windows may show a blue box, "Windows
+   protected your PC": click **More info**, then **Run anyway** (the Setup
+   is not code-signed; the release page has its SHA-256 to check it).
+2. **Run** it: click Install, then Finish with **Diagnose this PC now**
+   ticked. No administrator rights are needed to install. When the
+   diagnosis starts, Windows asks "Do you want to allow this app to make
+   changes to your device?" for Windows PowerShell: click **Yes** (once).
+3. **Wait for the report**, about 15 minutes. PC Doctor checks the PC, then
+   tests the drive, the network, the CPU and the memory by itself; you can
+   walk away. Your browser then shows one page: what is wrong, which parts
+   are likely failing and should be replaced, what to repair, update or
+   change, what is working, and what was not tested.
+
+The first time, the browser also asks you to pick a name and a password for
+PC Doctor on this PC; the diagnosis does not wait for it. To run it again
+later: the **Diagnose this PC** button in the PC Doctor window.
+
 > Working name. "PC-Doctor" is also the name of an existing commercial
 > diagnostics product, so pick another before publishing this widely.
 

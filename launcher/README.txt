@@ -5,6 +5,20 @@ Python, the dashboard, the collector and photo reading are all in this
 folder. There are two ways to get it, with the same files: the Setup
 (PCDoctor-Setup-<version>.exe) or this zip.
 
+DOWNLOAD AND DIAGNOSE (three steps)
+  1. Download: https://github.com/HU3YN/PC-Doctor/releases/latest, then
+     under Assets PCDoctor-Setup-<version>.exe. Run it. If Windows shows
+     "Windows protected your PC", choose More info > Run anyway.
+  2. Click Install, then Finish with "Diagnose this PC now" ticked. When
+     Windows asks to allow Windows PowerShell to make changes, choose Yes.
+  3. Wait about 15 minutes. PC Doctor checks the PC and tests the drive,
+     the network, the CPU and the memory by itself. Your browser then shows
+     what is wrong, which parts are likely failing (replace), what to
+     repair, update or change, what works, and what was not tested.
+  The first time the browser also asks for a name and a password; the
+  diagnosis runs meanwhile. Later: the "Diagnose this PC" button in the
+  PC Doctor window runs it again.
+
 INSTALL WITH SETUP (the easy way)
   1. Run PCDoctor-Setup-<version>.exe from the dashboard release.
      Windows SmartScreen may say it protected your PC: choose More info >
@@ -13,8 +27,9 @@ INSTALL WITH SETUP (the easy way)
   2. Click Install. No administrator rights are needed: it installs for
      your Windows account only, into %LOCALAPPDATA%\Programs\PC Doctor,
      with a Start menu shortcut and, if ticked, a desktop shortcut.
-  3. Leave "Start PC Doctor" ticked and click Finish. Your browser opens PC
-     Doctor. The first time, choose a name and a password.
+  3. Leave "Diagnose this PC now" (or only "Start PC Doctor") ticked and
+     click Finish. Your browser opens PC Doctor. The first time, choose a
+     name and a password.
 
   To update, run the newer Setup: it closes PC Doctor first, replaces the
   program and keeps your data. To remove it: Settings > Apps > Installed
@@ -52,6 +67,16 @@ THE PC DOCTOR WINDOW
   Starting PC Doctor opens a small PC Doctor window. Its buttons start the
   same tests as the Test center, and one line shows how far the running
   test is:
+    - Diagnose this PC               the main button: the whole diagnosis
+                                     by itself, about 15 minutes (Check
+                                     this PC, Disk test 1 GB on the
+                                     Windows drive, Network test 2
+                                     minutes, CPU load test 5 minutes with
+                                     the temperature, quick Memory test).
+                                     Windows asks once. The Test center
+                                     shows it live; at the end the health
+                                     summary opens: what to replace,
+                                     repair, update or change.
     - Check this PC                  about a minute: crashes, shutdowns,
                                      failing drives. Windows asks to allow
                                      it; the diagnosis then opens by itself.
