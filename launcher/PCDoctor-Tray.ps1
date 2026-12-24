@@ -808,7 +808,7 @@ function Show-Window {
 function Confirm-Quit {
     # Quitting stops the server: a check or test still running cannot send
     # its result, and a running monitor's live page ends.
-    if (-not $script:checkRun -and -not $script:monitorRun -and -not $script:benchJob) { return $true }
+    if (-not $script:checkRun -and -not $script:monitorRun -and -not $script:runningBenchJob) { return $true }
     $answer = [System.Windows.Forms.MessageBox]::Show(
         "A check, test or the monitor is still running.`n`nQuit anyway? It is stopped, and its result is not sent to PC Doctor (what it saved stays in app\collector\runs, to drop on the Runs page later).",
         'Quit PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning,
@@ -820,9 +820,9 @@ function Exit-Tray {
     $script:quitting = $true
     # A running workup's administrator window starts no further step: no
     # one would send its result.
-    if ($script:workup) { try { Set-Content -LiteralPath $workupStopFile -Value 'stop' -Encoding ASCII } catch { } }
+    if ($script:workupRun) { try { Set-Content -LiteralPath $workupStopFile -Value 'stop' -Encoding ASCII } catch { } }
     # A test runs hidden: nobody could stop it after this.
-    if ($script:benchJob) { Stop-BenchJob }
+    if ($script:runningBenchJob) { Stop-BenchJob }
     $script:timer.Stop()
     # The Test center says at once that PC Doctor is not running here.
     if ($script:benchReady) { Remove-Item -LiteralPath $benchStatusFile -Force -ErrorAction SilentlyContinue }
@@ -1256,7 +1256,7 @@ function Start-NetworkTest {
 # buttons; Watch-Workup moves on when it is sent, when the step was skipped
 # (Stop) or when it ended without a result. At the end the window lists each
 # step's result and the Runs page opens.
-$script:workup = $null
+$script:workupRun = $null
 $script:workupSummary = $null
 $script:workupChoice = $null
 
@@ -1394,7 +1394,7 @@ function Test-WorkupWindowOpen {
 
 function Start-Workup {
     # The button starts a workup, or stops the running one.
-    if ($script:workup) { Stop-Workup; return }
+    if ($script:workupRun) { Stop-Workup; return }
     if (Test-CheckBusy) { return }
     # The same guard as Check this PC (the steps run as administrator), and
     # no second workup beside one still running from before.
@@ -1410,7 +1410,7 @@ function Start-Workup {
 function Start-WorkupStep {
     # Hands the next step to Watch-Check (its zip is uploaded as for the
     # buttons), or ends the workup after the last one.
-    $w = $script:workup
+    $w = $script:workupRun
     $w.index = $w.index + 1
     if ($w.index -ge $w.steps.Count) { Complete-Workup; return }
     $step = $w.steps[$w.index]
@@ -1437,7 +1437,7 @@ function Read-WorkupState {
 
 function Watch-Workup {
     # After Watch-Check, every second while a workup runs.
-    $w = $script:workup
+    $w = $script:workupRun
     if (-not $w) { return }
     $step = $w.steps[$w.index]
     $job = $w.job
@@ -1491,18 +1491,18 @@ function Watch-Workup {
 function Stop-Workup {
     # The steps after the running one do not start, and the running one
     # stops early, keeping its result so far (Stop-BenchJob).
-    $w = $script:workup
+    $w = $script:workupRun
     if (-not $w -or $w.stopping) { return }
     $sure = [System.Windows.Forms.MessageBox]::Show(
         "Stop the full bench workup?`n`nThe step running now stops early and keeps what it measured so far, which is sent as usual. The steps after it do not run.",
         'Full bench workup', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
-    if ($sure -ne [System.Windows.Forms.DialogResult]::Yes -or -not $script:workup) { return }
+    if ($sure -ne [System.Windows.Forms.DialogResult]::Yes -or -not $script:workupRun) { return }
     Stop-BenchJob
 }
 
 function Get-WorkupNote {
     # The line under the buttons while a workup runs.
-    $w = $script:workup
+    $w = $script:workupRun
     if (-not $w) { return $null }
     $index = [Math]::Max(0, [Math]::Min($w.index, $w.steps.Count - 1))
     $step = $w.steps[$index]
@@ -1544,8 +1544,8 @@ function Format-WorkupSummary($Steps, [int]$Minutes) {
 function Complete-Workup {
     # The last step is done: the result of each step here, the Runs page in
     # the browser, and the runs folder if a zip could not be sent.
-    $w = $script:workup
-    $script:workup = $null
+    $w = $script:workupRun
+    $script:workupRun = $null
     foreach ($file in @($workupStopFile, $workupStateFile)) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
     $minutes = [int][Math]::Round(((Get-Date) - $w.started).TotalMinutes)
     $script:workupSummary = Format-WorkupSummary -Steps $w.steps -Minutes $minutes
@@ -1769,7 +1769,7 @@ $benchSteps = @('check', 'disk', 'network', 'cpu', 'memory')
 $benchIdPattern = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z'
 $benchUtf8 = New-Object System.Text.UTF8Encoding($false)
 $script:benchReady = $false
-$script:benchJob = $null        # the running job
+$script:runningBenchJob = $null        # the running job
 $script:benchLast = $null       # the last one that ended, shown until the next starts
 $script:benchHistory = New-Object System.Collections.Generic.List[object]
 $script:benchStatusAt = [datetime]::MinValue
@@ -2172,8 +2172,8 @@ function Format-BenchProgressLine($Progress) {
 function Get-BusyReason {
     # Why no test can start now, or $null: one check, test, upload, workup
     # or monitor at a time.
-    if ($script:benchJob) { return "$($script:benchJob.label) is running. Stop it first, or wait until it is done." }
-    if ($script:workup) { return 'A full bench workup is running.' }
+    if ($script:runningBenchJob) { return "$($script:runningBenchJob.label) is running. Stop it first, or wait until it is done." }
+    if ($script:workupRun) { return 'A full bench workup is running.' }
     if ($script:monitorRun) { return 'The monitor is running. Stop it first.' }
     if ($script:checkRun) { return 'A check or test is still running, or its result is being sent.' }
     return $null
@@ -2462,7 +2462,7 @@ function Start-BenchJob {
         Write-LauncherLog "test center: $Mode did not start: $($_.Exception.Message)"
         return "It did not start: $($_.Exception.Message)"
     }
-    $script:benchJob = $job
+    $script:runningBenchJob = $job
     $script:workupSummary = $null
     Write-LauncherLog "test center: $Mode started from the $Origin (as administrator: $($job.command.elevated); live progress: $($job.command.arguments.Contains('-ProgressJson') -or ($job.kind -eq 'workup' -and [bool]$job.dir)))"
     Write-BenchStatus -Force
@@ -2484,8 +2484,8 @@ function Connect-BenchJob($Job) {
             $step.lastProgress = $null
             if ($Job.dir) { $step.progress = Join-Path $Job.dir "progress-$($step.id).json" }
         }
-        $script:workup = @{ steps = $steps; index = -1; process = $Job.process; before = $Job.before; started = Get-Date; stopping = $Job.stopping; job = $null; quietSince = $null; bench = $Job }
-        $Job.tracker = $script:workup
+        $script:workupRun = @{ steps = $steps; index = -1; process = $Job.process; before = $Job.before; started = Get-Date; stopping = $Job.stopping; job = $null; quietSince = $null; bench = $Job }
+        $Job.tracker = $script:workupRun
         Start-WorkupStep
     } elseif (@('cpu', 'power', 'monitor') -contains $Job.kind) {
         $seen = @()
@@ -2537,11 +2537,11 @@ function Get-BenchEndProblem($Job) {
 function Watch-BenchJob {
     # Every second, after Watch-Check and Watch-Workup: the running job's
     # start, state, progress and end.
-    $job = $script:benchJob
+    $job = $script:runningBenchJob
     if (-not $job) { return }
     if ($job -isnot [hashtable]) {
         Write-LauncherLog ("test center: the running job is a {0}, not a job; dropped" -f $job.GetType().FullName)
-        $script:benchJob = $null
+        $script:runningBenchJob = $null
         return
     }
     if ($job.launch) {
@@ -2599,7 +2599,7 @@ function Watch-BenchJob {
     $tracker = $job.tracker
     $stopped = $job.stopping -or ($job.progress -and $job.progress.outcome -eq 'stopped')
     if ($job.kind -eq 'workup') {
-        if ([object]::ReferenceEquals($script:workup, $tracker)) {
+        if ([object]::ReferenceEquals($script:workupRun, $tracker)) {
             # A step is alive while the workup process is: the process
             # itself ends a step at twice its limit.
             $run = $script:checkRun
@@ -2677,7 +2677,7 @@ function Complete-BenchJob {
             run_id = (Get-NullIfEmpty $Job.runId); run_url = $(if ($Job.runId) { "/runs/$($Job.runId)" } else { $null })
         })
     while ($script:benchHistory.Count -gt 10) { $script:benchHistory.RemoveAt(10) }
-    if ([object]::ReferenceEquals($script:benchJob, $Job)) { $script:benchJob = $null }
+    if ([object]::ReferenceEquals($script:runningBenchJob, $Job)) { $script:runningBenchJob = $null }
     $script:benchLast = $Job
     Write-LauncherLog "test center: $($Job.mode) $State$(if ($Problem) { " ($Problem)" })"
     Write-BenchStatus -Force
@@ -2695,13 +2695,13 @@ function Stop-BenchJob {
     # Stops the running job as Q in its window once did: the test ends
     # early and keeps its result so far, which is still sent; a workup runs
     # no further step. No question here: the window and the Test center ask.
-    $job = $script:benchJob
+    $job = $script:runningBenchJob
     if (-not $job -or $job.stopping) { return }
     $job.stopping = $true
     if ($job.stopFile) { try { [System.IO.File]::WriteAllText($job.stopFile, 'stop') } catch { Write-LauncherLog "test center: stop file not written: $($_.Exception.Message)" } }
     if ($job.kind -eq 'workup') {
         try { Set-Content -LiteralPath $workupStopFile -Value 'stop' -Encoding ASCII -ErrorAction Stop } catch { Write-LauncherLog "workup: stop file not written: $($_.Exception.Message)" }
-        if ($script:workup) { $script:workup.stopping = $true }
+        if ($script:workupRun) { $script:workupRun.stopping = $true }
     }
     Write-LauncherLog "test center: stop asked for $($job.mode)"
     Write-BenchStatus -Force
@@ -2710,19 +2710,19 @@ function Stop-BenchJob {
 
 function Confirm-BenchStop {
     # The window's Stop button.
-    $job = $script:benchJob
+    $job = $script:runningBenchJob
     if (-not $job) { return }
     if ($job.kind -eq 'workup') { Stop-Workup; return }
     $sure = [System.Windows.Forms.MessageBox]::Show(
         "Stop $($job.label)?`n`nIt ends early and keeps what it measured so far, which is sent to PC Doctor as usual.",
         'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
-    if ($sure -eq [System.Windows.Forms.DialogResult]::Yes -and [object]::ReferenceEquals($script:benchJob, $job)) { Stop-BenchJob }
+    if ($sure -eq [System.Windows.Forms.DialogResult]::Yes -and [object]::ReferenceEquals($script:runningBenchJob, $job)) { Stop-BenchJob }
 }
 
 function Invoke-BenchRequest($Request) {
     if ($Request.ignore) { Write-LauncherLog "test center: request ignored ($($Request.error))"; return }
     if ($Request.action -ceq 'stop') {
-        if ($script:benchJob) { Stop-BenchJob } else { Write-LauncherLog 'test center: stop asked with nothing running' }
+        if ($script:runningBenchJob) { Stop-BenchJob } else { Write-LauncherLog 'test center: stop asked with nothing running' }
         return
     }
     if (-not $Request.ok) {
@@ -2775,7 +2775,7 @@ function Write-BenchStatus([switch]$Force) {
     $every = $(if ($busy) { 0.9 } else { 4.9 })
     if (-not $Force -and ((Get-Date) - $script:benchStatusAt).TotalSeconds -lt $every) { return }
     $script:benchStatusAt = Get-Date
-    $shown = $script:benchJob
+    $shown = $script:runningBenchJob
     if (-not $shown) { $shown = $script:benchLast }
     $status = [ordered]@{
         v = 1
@@ -2798,10 +2798,10 @@ function Write-BenchStatus([switch]$Force) {
 
 function Get-BenchNote {
     # The window's line for the running job, or $null.
-    $job = $script:benchJob
+    $job = $script:runningBenchJob
     if (-not $job) { return $null }
     if ($job.state -eq 'waiting_for_admin') { return "$($job.label): waiting for Windows to allow it. Answer Yes in the Windows question." }
-    if ($job.kind -eq 'workup' -and $script:workup) { $text = Get-WorkupNote }
+    if ($job.kind -eq 'workup' -and $script:workupRun) { $text = Get-WorkupNote }
     elseif ($job.state -eq 'uploading') { $text = "$($job.label): sending the result to PC Doctor ..." }
     else {
         $line = Format-BenchProgressLine $job.progress
@@ -2931,7 +2931,7 @@ function Update-Menu {
         $script:ui.open.Enabled = $running
         $script:ui.bench.Enabled = $running
         $busy = [bool](Get-BusyReason)
-        $job = $script:benchJob
+        $job = $script:runningBenchJob
         # Left on even when the folder is open to others: a click says why.
         $script:ui.quick.Enabled = $running -and -not $busy
         $script:ui.capture.Enabled = $running -and -not $busy
@@ -2940,7 +2940,7 @@ function Update-Menu {
         $script:ui.network.Enabled = $running -and -not $busy
         $script:ui.loadTest.Enabled = $running -and -not $busy
         # The workup button is also its Stop button.
-        $working = [bool]$script:workup -or ($job -and $job.kind -eq 'workup')
+        $working = [bool]$script:workupRun -or ($job -and $job.kind -eq 'workup')
         $stopping = $job -and $job.stopping
         $script:ui.workup.Enabled = $running -and (($working -and -not $stopping) -or -not $busy)
         $script:ui.workup.Text = if ($working -and $stopping) { 'Stopping after this step ...' } elseif ($working) { 'Stop the workup' } else { 'Full bench workup' }
@@ -3622,7 +3622,7 @@ if ($Check) {
             try {
                 Write-Host '-- status.json:'
                 if (Test-Path -LiteralPath $benchStatusFile) { Write-Host ([System.IO.File]::ReadAllText($benchStatusFile)) } else { Write-Host '   (none)' }
-                foreach ($pair in @(@('running job', $script:benchJob), @('last job', $script:benchLast))) {
+                foreach ($pair in @(@('running job', $script:runningBenchJob), @('last job', $script:benchLast))) {
                     $j = $pair[1]
                     if (-not $j) { Write-Host "-- $($pair[0]): none"; continue }
                     $processId = ''
@@ -3638,7 +3638,7 @@ if ($Check) {
                     if ($run.upload) { $upload = "$($run.upload.task.Status)" }
                     Write-Host "-- checkRun: kind $($run.kind) started $($run.started) limit $($run.limit) zip '$($run.zip)' size $($run.size) upload $upload seen $($run.seen) lastSign $($run.lastSign)"
                 } else { Write-Host '-- checkRun: none' }
-                Write-Host "-- monitorRun: $([bool]$script:monitorRun); workup: $([bool]$script:workup)"
+                Write-Host "-- monitorRun: $([bool]$script:monitorRun); workup: $([bool]$script:workupRun)"
                 $folder = Join-Path $benchJobs $Id
                 Write-Host "-- job folder: $folder"
                 foreach ($file in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue)) {
@@ -3694,7 +3694,7 @@ if ($Check) {
             $traced = $began
             while ((Get-Date) -lt $until) {
                 Invoke-CheckTick
-                $job = $script:benchJob
+                $job = $script:runningBenchJob
                 $mine = $job -and $job.id -eq $Id
                 if ($mine) {
                     if ($job.progress) { $seen.progress = $true }
@@ -3732,19 +3732,19 @@ if ($Check) {
         function Reset-CheckBench([string]$Id) {
             # A job that did not end in time: stopped, its process ended, so
             # the next check starts clean (and says so).
-            if (-not $script:benchJob -and -not $script:checkRun -and -not $script:monitorRun -and -not $script:workup) { return }
+            if (-not $script:runningBenchJob -and -not $script:checkRun -and -not $script:monitorRun -and -not $script:workupRun) { return }
             Write-Host "   (job $Id did not end in time: stopping it)"
             Stop-BenchJob
-            $job = $script:benchJob
+            $job = $script:runningBenchJob
             if ($job -and $job.process) { try { Invoke-TaskKill -ProcessId $job.process.Id } catch { } }
             Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($collectorDir) } |
                 ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
             $until = (Get-Date).AddSeconds(45)
-            while (($script:benchJob -or $script:checkRun -or $script:monitorRun -or $script:workup) -and (Get-Date) -lt $until) { Invoke-CheckTick; Start-Sleep -Seconds 1 }
-            if ($script:benchJob -or $script:checkRun -or $script:monitorRun -or $script:workup) {
+            while (($script:runningBenchJob -or $script:checkRun -or $script:monitorRun -or $script:workupRun) -and (Get-Date) -lt $until) { Invoke-CheckTick; Start-Sleep -Seconds 1 }
+            if ($script:runningBenchJob -or $script:checkRun -or $script:monitorRun -or $script:workupRun) {
                 $failures.Add("the Test center stayed busy after its job $Id was stopped and its process ended")
                 Write-CheckDiagnosis -Id $Id -What 'still busy after the stop'
-                $script:benchJob = $null; $script:checkRun = $null; $script:monitorRun = $null; $script:workup = $null
+                $script:runningBenchJob = $null; $script:checkRun = $null; $script:monitorRun = $null; $script:workupRun = $null
             }
         }
         function Test-CheckJob([string]$Id, [string]$What, $Seen, [string[]]$States, [bool]$NeedRun) {
@@ -3799,8 +3799,8 @@ if ($Check) {
         $checkId = [guid]::NewGuid().ToString()
         Send-CheckRequest -Id $checkId -Body ('"action":"start","kind":"check","options":{},"requested_at":"' + (Format-BenchTime (Get-Date)) + '"')
         Invoke-CheckTick
-        if (-not $script:benchJob -or $script:benchJob.id -ne $checkId -or -not $script:benchJob.label -or -not $script:benchJob.started) {
-            $failures.Add("the check's job reads id '$($script:benchJob.id)', label '$($script:benchJob.label)', started '$($script:benchJob.started)'")
+        if (-not $script:runningBenchJob -or $script:runningBenchJob.id -ne $checkId -or -not $script:runningBenchJob.label -or -not $script:runningBenchJob.started) {
+            $failures.Add("the check's job reads id '$($script:runningBenchJob.id)', label '$($script:runningBenchJob.label)', started '$($script:runningBenchJob.started)'")
         }
         $seen = Wait-CheckJob -Id $checkId -Minutes 6
         $status = Get-CheckStatus

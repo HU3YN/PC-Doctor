@@ -326,8 +326,8 @@ def test_a_new_run_never_replaces_one_taken_while_a_question_was_open():
     assert "$busy = Get-BusyReason" in _function("Start-BenchJob")
     busy = _function("Get-BusyReason")
     for state in (
-        "$script:benchJob",
-        "$script:workup",
+        "$script:runningBenchJob",
+        "$script:workupRun",
         "$script:monitorRun",
         "$script:checkRun",
     ):
@@ -641,18 +641,18 @@ def test_stop_runs_no_further_step():
     assert "Stop-BenchJob" in _function("Stop-Workup")
     stop = _function("Stop-BenchJob")
     assert "Set-Content -LiteralPath $workupStopFile" in stop
-    assert "$script:workup.stopping = $true" in stop
+    assert "$script:workupRun.stopping = $true" in stop
     # The running step stops early too: the job's stop file, per step.
     assert "$jobStop = Join-Path $Job 'stop'" in runner
     assert "($jobStop -and (Test-Path -LiteralPath $jobStop))" in runner
     # Quitting PC Doctor stops it too: nobody would send its results.
     assert "Set-Content -LiteralPath $workupStopFile" in _function("Exit-Tray")
-    assert "if ($script:benchJob) { Stop-BenchJob }" in _function("Exit-Tray")
+    assert "if ($script:runningBenchJob) { Stop-BenchJob }" in _function("Exit-Tray")
     # A new workup starts without an old stop or state file.
     start = _function("Start-Workup")
     assert "@($workupStopFile, $workupStateFile)" in _function("Start-BenchJob")
     # The button is its Stop button.
-    assert "if ($script:workup) { Stop-Workup; return }" in start
+    assert "if ($script:workupRun) { Stop-Workup; return }" in start
     menu = _function("Update-Menu")
     assert "'Stop the workup'" in menu and "'Full bench workup'" in menu
 
@@ -1261,8 +1261,8 @@ def test_stop_uses_the_stop_file_and_quitting_stops_a_hidden_test():
     assert "Test-ScriptTakesProgress -Path $path" in command
     # The tests never delete the stop file: the launcher does at the end.
     assert "Remove-Item -LiteralPath $Job.stopFile" in _function("Complete-BenchJob")
-    assert "if ($script:benchJob) { Stop-BenchJob }" in _function("Exit-Tray")
-    assert "-not $script:benchJob" in _function("Confirm-Quit")
+    assert "if ($script:runningBenchJob) { Stop-BenchJob }" in _function("Exit-Tray")
+    assert "-not $script:runningBenchJob" in _function("Confirm-Quit")
     # A hidden monitor never runs for ever.
     assert "-MaxSeconds 43200" in command
 
@@ -1318,7 +1318,10 @@ def test_a_job_has_its_id_label_and_start_from_the_first_moment():
         assert f"$job['{key}'] = " in job, key
     assert "return @{" not in job
     check = TRAY[TRAY.index("if ($Check) {") :]
-    assert "-not $script:benchJob.label -or -not $script:benchJob.started" in check
+    assert (
+        "-not $script:runningBenchJob.label -or -not $script:runningBenchJob.started"
+        in check
+    )
 
 
 def test_a_job_that_was_never_followed_does_not_stay_busy_for_ever():
@@ -1382,3 +1385,15 @@ def test_a_failed_test_center_step_tells_ci_what_happened():
     # @($null).Count is 1: arrays from the status are counted safely.
     assert "@($status.job.steps).Count" not in check
     assert "Get-CheckCount" in check
+
+
+def test_no_script_variable_shares_a_name_with_a_script_parameter():
+    # PowerShell names are not case-sensitive, and a script parameter is a
+    # script-scope variable: [string]$BenchJob made $script:benchJob a string,
+    # so every Test center job turned into "System.Collections.Hashtable"
+    # (Windows CI, 2026-12-24).
+    params = re.search(r"^param\((.*?)^\)", TRAY, re.MULTILINE | re.DOTALL).group(1)
+    names = {n.lower() for n in re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", params)}
+    used = {n.lower() for n in re.findall(r"\$script:([A-Za-z_][A-Za-z0-9_]*)", TRAY)}
+    assert names, "the script's param block was not found"
+    assert not (names & used), sorted(names & used)
