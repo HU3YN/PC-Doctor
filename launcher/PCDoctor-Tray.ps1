@@ -4110,7 +4110,8 @@ if ($Check) {
         # A workup step's upload carries the workup's id, only as a GUID.
         $sessionId = [guid]::NewGuid().ToString()
         if ((Get-UploadSession $sessionId) -cne $sessionId) { $failures.Add("the upload session '$sessionId' was dropped") }
-        foreach ($bad in @('', $sessionId.ToUpperInvariant(), 'abc', "$sessionId x", ('a' * 36) + "`n")) {
+        # The last one in its own parentheses: a comma binds tighter than +.
+        foreach ($bad in @('', $sessionId.ToUpperInvariant(), 'abc', "$sessionId x", (('a' * 36) + "`n"))) {
             if (Get-UploadSession $bad) { $failures.Add("the upload session '$bad' was taken") }
         }
         $linkKey = 'AbCdEfGhIjKlMnOpQrStUvWxYz_-0123456789abcd'
