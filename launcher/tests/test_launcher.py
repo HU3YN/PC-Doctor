@@ -1306,7 +1306,7 @@ def test_the_ci_check_drives_the_test_center():
     ):
         assert kind in check, kind
     assert '"action":"stop"' in check
-    assert "MainWindowHandle -ne [IntPtr]::Zero" in check
+    assert "Test-CheckWindowVisible $job.process" in check
 
 
 def test_a_job_has_its_id_label_and_start_from_the_first_moment():
