@@ -1307,3 +1307,78 @@ def test_the_ci_check_drives_the_test_center():
         assert kind in check, kind
     assert '"action":"stop"' in check
     assert "MainWindowHandle -ne [IntPtr]::Zero" in check
+
+
+def test_a_job_has_its_id_label_and_start_from_the_first_moment():
+    """CI, 2026-12-20: the first job's label and start time read empty, so
+    the status crashed and the busy message named nobody. Each field is set
+    on its own line, and the CI check asserts them right after the start."""
+    job = _function("New-BenchJob")
+    for key in ("id", "kind", "mode", "label", "origin", "started", "state"):
+        assert f"$job['{key}'] = " in job, key
+    assert "return @{" not in job
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    assert "-not $script:benchJob.label -or -not $script:benchJob.started" in check
+
+
+def test_a_job_that_was_never_followed_does_not_stay_busy_for_ever():
+    """With no tracker, ReferenceEquals($script:checkRun, $null) is true
+    while no check runs: the job never ended and the Test center stayed
+    busy. Watch-BenchJob follows it (or fails it) first."""
+    bench = _function("Watch-BenchJob")
+    guard = bench.index("if (-not $job.tracker) {")
+    assert guard < bench.index("[object]::ReferenceEquals($script:checkRun, $tracker)")
+    assert "Connect-BenchJob $job" in bench[guard:]
+    assert "'PC Doctor lost track of it.'" in bench
+    # Connect-BenchJob picks by plain comparisons (no switch on the kind).
+    connect = _function("Connect-BenchJob")
+    assert "switch" not in connect
+    assert "$Job.tracker = $script:checkRun" in connect
+    # No answer to the Windows question for 15 minutes: the job fails.
+    assert "TotalMinutes -gt 15" in bench and "BeginStop" in bench
+
+
+def test_hidden_starts_cannot_wait_on_a_prompt():
+    for line in re.findall(r"'-NoProfile[^']*-File", TRAY):
+        assert line.startswith("'-NoProfile -NonInteractive "), line
+    hidden = _function("Start-HiddenProcess")
+    # Nothing to wait for without the Windows question: started at once;
+    # the runspace only for the elevated start (and the CI check of it).
+    assert "if (-not $Elevated -and -not $InRunspace) {" in hidden
+    assert "return @{ answer = $answer }" in hidden
+    assert "if ($Launch.answer) { return $true }" in _function(
+        "Test-HiddenProcessReady"
+    )
+    assert "Test-HiddenProcessReady $job.launch" in _function("Watch-BenchJob")
+    assert "Test-HiddenProcessReady $run.launch" in _function("Watch-EventLogs")
+    assert ".launch.handle.IsCompleted" not in TRAY
+    # The exit code is kept: the handle is read as soon as it starts.
+    assert "$null = $answer.process.Handle" in _function("Receive-HiddenProcess")
+    bench = _function("Watch-BenchJob")
+    assert "$job.exitCode = $job.process.ExitCode" in bench
+    assert "process ended (exit code $($job.exitCode))" in bench
+
+
+def test_a_failed_test_center_step_tells_ci_what_happened():
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    diagnosis = check[check.index("function Write-CheckDiagnosis") :]
+    diagnosis = diagnosis[: diagnosis.index("function Invoke-CheckTick")]
+    for part in (
+        "$benchStatusFile",  # status.json
+        "Join-Path $benchJobs $Id",  # the job folder
+        "progress*.json",  # with its progress files
+        "exit code $($j.exitCode)",
+        "$launcherLog 40",
+        "'collector.log'",
+        "$collectorRuns",
+        "$logFile 20",
+        "Win32_Process",
+    ):
+        assert part in diagnosis, part
+    assert check.count("Write-CheckDiagnosis -Id") >= 3
+    assert "Reset-CheckBench -Id $Id" in check
+    # The runspace start the elevated tests use is tried on its own.
+    assert "-Elevated $false -InRunspace" in check
+    # @($null).Count is 1: arrays from the status are counted safely.
+    assert "@($status.job.steps).Count" not in check
+    assert "Get-CheckCount" in check

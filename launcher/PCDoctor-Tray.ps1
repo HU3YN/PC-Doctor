@@ -220,7 +220,7 @@ function Invoke-WorkupRunner([string]$Plan, [string]$Job = '') {
         $code = -1
         try {
             $stepScript = Join-Path $collector $step.script
-            $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $stepScript + '" ' + $step.arguments
+            $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $stepScript + '" ' + $step.arguments
             if ($Job -and (Test-ScriptTakesProgress -Path $stepScript)) {
                 $arguments += ' -ProgressJson "' + (Join-Path $Job "progress-$($step.id).json") + '" -StopFile "' + $jobStop + '"'
             }
@@ -990,7 +990,7 @@ function Watch-Check {
             Where-Object { $job.before -notcontains $_.FullName -and $_.LastWriteTime -ge $since.AddSeconds(-5) -and ($job.kind -eq 'stress' -or $_.Name -notlike 'PCDoctor-stress-*') } |
             Where-Object { (Get-ZipKind -Name $_.Name) -eq $job.kind } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if ($new) { $job.zip = $new.FullName }
+        if ($new) { $job.zip = $new.FullName; Write-LauncherLog "result zip found: $($new.Name)" }
         return
     }
     # Wait until the zip is finished: the same size twice and readable.
@@ -1010,6 +1010,7 @@ function Watch-Check {
     $file.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/zip')
     $content.Add($file, 'file', [System.IO.Path]::GetFileName($job.zip))
     $job.upload = @{ client = $client; stream = $stream; task = $client.PostAsync("$script:direct/api/runs", $content) }
+    Write-LauncherLog "sending $([System.IO.Path]::GetFileName($job.zip)) ($size bytes) to PC Doctor"
     Update-Menu
 }
 
@@ -1582,7 +1583,7 @@ function Save-EventLogs {
     $arguments = '-EventLogsOnly -EventDays 30'
     if ($choice -eq [System.Windows.Forms.DialogResult]::No) { $arguments = '-EventLogsOnly -WholeEventLogs' }
     # Hidden, as administrator; Watch-EventLogs opens the folder at the end.
-    $command = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $collectorDir 'Collect-PCDoctor.ps1') + '" ' + $arguments + ' -NonInteractive'
+    $command = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $collectorDir 'Collect-PCDoctor.ps1') + '" ' + $arguments + ' -NonInteractive'
     $script:eventLogs = @{ launch = (Start-HiddenProcess -Arguments $command -Elevated (Test-RunElevated)); process = $null; started = Get-Date }
     Write-LauncherLog "event logs: $arguments"
 }
@@ -2225,12 +2226,29 @@ function Get-BenchLabel([string]$Mode, [hashtable]$Options) {
 
 function New-BenchJob([string]$Id, [string]$Mode, [hashtable]$Options, [string]$Origin) {
     # A job as Watch-BenchJob follows it and Write-BenchStatus shows it.
+    # Set one field at a time: the status and the busy check read id,
+    # label and started from the moment it exists (CI, 2026-12-20: a job
+    # whose label and start time read empty).
     $kind = $Mode
     if ($Mode -eq 'capture') { $kind = 'check' }
-    return @{ id = $Id; kind = $kind; mode = $Mode; options = $Options; label = (Get-BenchLabel -Mode $Mode -Options $Options); origin = $Origin
-        started = Get-Date; finished = $null; state = 'running'; error = ''; stopping = $false; runId = ''; result = ''
-        dir = ''; progressFile = ''; stopFile = ''; progress = $null; steps = $null; plan = ''; liveSession = ''; livePath = ''
-        command = $null; before = @(); launch = $null; process = $null; exitedAt = $null; tracker = $null }
+    $job = @{}
+    $job['id'] = $Id
+    $job['kind'] = $kind
+    $job['mode'] = $Mode
+    $job['options'] = $Options
+    $job['label'] = [string](Get-BenchLabel -Mode $Mode -Options $Options)
+    $job['origin'] = $Origin
+    $job['started'] = [datetime]::Now
+    $job['finished'] = $null
+    $job['state'] = 'running'
+    $job['error'] = ''
+    $job['stopping'] = $false
+    $job['runId'] = ''
+    $job['result'] = ''
+    foreach ($name in @('dir', 'progressFile', 'stopFile', 'plan', 'liveSession', 'livePath')) { $job[$name] = '' }
+    foreach ($name in @('progress', 'steps', 'command', 'launch', 'process', 'exitedAt', 'tracker', 'exitCode')) { $job[$name] = $null }
+    $job['before'] = @()
+    return $job
 }
 
 function Get-BenchCommand($Job) {
@@ -2273,19 +2291,22 @@ function Get-BenchCommand($Job) {
         }
     }
     if ($Job.mode -eq 'workup') {
-        $command.arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'PCDoctor-Tray.ps1') + '" -Workup "' + $Job.plan + '"'
+        $command.arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'PCDoctor-Tray.ps1') + '" -Workup "' + $Job.plan + '"'
         if ($Job.dir) { $command.arguments += ' -BenchJob "' + $Job.dir + '"' }
         return $command
     }
+    # Windows PowerShell's own -NonInteractive (before -File): hidden,
+    # nobody can answer a prompt, so one fails at once instead of waiting
+    # for ever. The script's -NonInteractive follows its own arguments.
     $path = Join-Path $collectorDir $command.file
-    $command.arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $path + '" ' + $command.arguments + ' -NonInteractive'
+    $command.arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $path + '" ' + $command.arguments + ' -NonInteractive'
     if ($Job.dir -and (Test-ScriptTakesProgress -Path $path)) {
         $command.arguments += ' -ProgressJson "' + $Job.progressFile + '" -StopFile "' + $Job.stopFile + '"'
     }
     return $command
 }
 
-function Start-HiddenProcess([string]$Arguments, [bool]$Elevated) {
+function Start-HiddenProcess([string]$Arguments, [bool]$Elevated, [switch]$InRunspace) {
     # Windows PowerShell with these arguments, from the collector's folder,
     # with no window. As administrator Windows asks first, and starting
     # waits for that answer, so it runs in a runspace of its own: this
@@ -2306,6 +2327,18 @@ function Start-HiddenProcess([string]$Arguments, [bool]$Elevated) {
         $info.UseShellExecute = $false
         $info.CreateNoWindow = $true
     }
+    if (-not $Elevated -and -not $InRunspace) {
+        # Nothing to wait for: started here and now (-InRunspace: the CI
+        # check tries the runspace the elevated start uses).
+        $answer = @{}
+        try {
+            $answer.process = [System.Diagnostics.Process]::Start($info)
+        } catch {
+            $answer.error = $_.Exception.Message
+            $answer.cancelled = $false
+        }
+        return @{ answer = $answer }
+    }
     $runspace = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
     $runspace.ApartmentState = [System.Threading.ApartmentState]::STA
     $runspace.Open()
@@ -2325,12 +2358,29 @@ function Start-HiddenProcess([string]$Arguments, [bool]$Elevated) {
     return @{ shell = $shell; runspace = $runspace; handle = $shell.BeginInvoke() }
 }
 
+function Test-HiddenProcessReady($Launch) {
+    # Whether Start-HiddenProcess has its answer (the Windows question was
+    # answered, or nothing was asked).
+    if ($Launch.answer) { return $true }
+    return [bool]$Launch.handle.IsCompleted
+}
+
 function Receive-HiddenProcess($Launch) {
     # Start-HiddenProcess's answer: @{ process } or @{ error; cancelled }.
+    if ($Launch.answer) {
+        $answer = $Launch.answer
+        if ($answer.process) { try { $null = $answer.process.Handle } catch { } }
+        if ($answer.process -or $answer.error) { return $answer }
+        return @{ error = 'it did not start'; cancelled = $false }
+    }
     try {
         $answer = $Launch.shell.EndInvoke($Launch.handle) | Select-Object -First 1
         if ($null -ne $answer) { $answer = $answer.PSObject.BaseObject }
-        if ($answer -is [hashtable] -and ($answer.process -or $answer.error)) { return $answer }
+        if ($answer -is [hashtable] -and ($answer.process -or $answer.error)) {
+            # Its handle kept now, or the exit code is lost once it ends.
+            if ($answer.process) { try { $null = $answer.process.Handle } catch { } }
+            return $answer
+        }
         return @{ error = 'it did not start'; cancelled = $false }
     } catch {
         return @{ error = $_.Exception.Message; cancelled = $false }
@@ -2416,35 +2466,31 @@ function Connect-BenchJob($Job) {
     # Its process runs: followed as the buttons' runs always were.
     # Watch-Check uploads the zip, Watch-Monitor hands over the load
     # test's, Watch-Workup moves through the steps.
-    switch ($Job.kind) {
-        'workup' {
-            $steps = ConvertFrom-WorkupPlan -Plan $Job.plan
-            foreach ($step in $steps) {
-                $step.status = 'waiting'
-                $step.headline = ''
-                $step.runId = ''
-                $step.progress = ''
-                $step.lastProgress = $null
-                if ($Job.dir) { $step.progress = Join-Path $Job.dir "progress-$($step.id).json" }
-            }
-            $script:workup = @{ steps = $steps; index = -1; process = $Job.process; before = $Job.before; started = Get-Date; stopping = $Job.stopping; job = $null; quietSince = $null; bench = $Job }
-            $Job.tracker = $script:workup
-            Start-WorkupStep
+    if ($Job.kind -eq 'workup') {
+        $steps = ConvertFrom-WorkupPlan -Plan $Job.plan
+        foreach ($step in $steps) {
+            $step.status = 'waiting'
+            $step.headline = ''
+            $step.runId = ''
+            $step.progress = ''
+            $step.lastProgress = $null
+            if ($Job.dir) { $step.progress = Join-Path $Job.dir "progress-$($step.id).json" }
         }
-        { @('cpu', 'power', 'monitor') -contains $_ } {
-            $seen = @()
-            if (Test-Path -LiteralPath $collectorRuns) { $seen = @(Get-ChildItem -LiteralPath $collectorRuns -Filter 'PCDoctor-stress-*.zip' | ForEach-Object { $_.FullName }) }
-            $script:monitorRun = @{ process = $Job.process; session = $Job.liveSession; seen = $seen; started = Get-Date; bench = $Job }
-            $Job.tracker = $script:monitorRun
-            # The live page opens from this window, never from the
-            # administrator side: for the window's buttons, and for the
-            # power test, whose graphics load runs on that page.
-            if ($Job.origin -eq 'window' -or $Job.kind -eq 'power') { Start-Process "$script:url/live/$($Job.liveSession)" }
-        }
-        default {
-            $script:checkRun = @{ before = $Job.before; started = Get-Date; limit = $Job.command.limit; zip = $null; size = -1; upload = $null; kind = $Job.command.zipKind; lastSign = Get-Date; progress = $Job.progressFile; bench = $Job }
-            $Job.tracker = $script:checkRun
-        }
+        $script:workup = @{ steps = $steps; index = -1; process = $Job.process; before = $Job.before; started = Get-Date; stopping = $Job.stopping; job = $null; quietSince = $null; bench = $Job }
+        $Job.tracker = $script:workup
+        Start-WorkupStep
+    } elseif (@('cpu', 'power', 'monitor') -contains $Job.kind) {
+        $seen = @()
+        if (Test-Path -LiteralPath $collectorRuns) { $seen = @(Get-ChildItem -LiteralPath $collectorRuns -Filter 'PCDoctor-stress-*.zip' | ForEach-Object { $_.FullName }) }
+        $script:monitorRun = @{ process = $Job.process; session = $Job.liveSession; seen = $seen; started = Get-Date; bench = $Job }
+        $Job.tracker = $script:monitorRun
+        # The live page opens from this window, never from the
+        # administrator side: for the window's buttons, and for the
+        # power test, whose graphics load runs on that page.
+        if ($Job.origin -eq 'window' -or $Job.kind -eq 'power') { Start-Process "$script:url/live/$($Job.liveSession)" }
+    } else {
+        $script:checkRun = @{ before = $Job.before; started = Get-Date; limit = $Job.command.limit; zip = $null; size = -1; upload = $null; kind = $Job.command.zipKind; lastSign = Get-Date; progress = $Job.progressFile; bench = $Job }
+        $Job.tracker = $script:checkRun
     }
 }
 
@@ -2486,7 +2532,16 @@ function Watch-BenchJob {
     $job = $script:benchJob
     if (-not $job) { return }
     if ($job.launch) {
-        if (-not $job.launch.handle.IsCompleted) { return }
+        if (-not (Test-HiddenProcessReady $job.launch)) {
+            # Nobody answered the Windows question for 15 minutes.
+            if (((Get-Date) - $job.started).TotalMinutes -gt 15) {
+                Write-LauncherLog "test center: $($job.mode) not started: the Windows question had no answer"
+                try { [void]$job.launch.shell.BeginStop($null, $null) } catch { }
+                $job.launch = $null
+                Complete-BenchJob -Job $job -State 'failed' -Problem 'Nobody answered the Windows question within 15 minutes.'
+            }
+            return
+        }
         $answer = Receive-HiddenProcess $job.launch
         $job.launch = $null
         if (-not $answer.process) {
@@ -2498,17 +2553,31 @@ function Watch-BenchJob {
         }
         $job.process = $answer.process
         $job.state = 'running'
+        $processId = 0
+        try { $processId = $job.process.Id } catch { }
+        Write-LauncherLog "test center: $($job.mode) running (process $processId)"
         # Stop was asked while Windows asked: it stops as soon as it starts.
         if ($job.stopping -and $job.stopFile) { try { [System.IO.File]::WriteAllText($job.stopFile, 'stop') } catch { } }
         Connect-BenchJob $job
         Update-Menu
         return
     }
+    # Never followed (Connect-BenchJob): $null would equal an empty
+    # $script:checkRun below, and the job would wait for ever (busy).
+    if (-not $job.tracker) {
+        Write-LauncherLog "test center: $($job.mode) was not followed yet; following it now"
+        Connect-BenchJob $job
+        if (-not $job.tracker) { Complete-BenchJob -Job $job -State 'failed' -Problem 'PC Doctor lost track of it.'; return }
+    }
     # A process that cannot be asked counts as running: the time limits
     # still end it.
     $alive = $true
-    try { $alive = -not $job.process.HasExited } catch { }
-    if (-not $alive -and -not $job.exitedAt) { $job.exitedAt = Get-Date }
+    if ($job.process) { try { $alive = -not $job.process.HasExited } catch { } }
+    if (-not $alive -and -not $job.exitedAt) {
+        $job.exitedAt = Get-Date
+        try { $job.exitCode = $job.process.ExitCode } catch { }
+        Write-LauncherLog "test center: $($job.mode) process ended (exit code $($job.exitCode))"
+    }
     if ($job.kind -eq 'workup') { Update-BenchSteps $job }
     else {
         $read = Read-BenchProgress $job.progressFile
@@ -2735,7 +2804,7 @@ function Watch-EventLogs {
     $run = $script:eventLogs
     if (-not $run) { return }
     if ($run.launch) {
-        if (-not $run.launch.handle.IsCompleted) { return }
+        if (-not (Test-HiddenProcessReady $run.launch)) { return }
         $answer = Receive-HiddenProcess $run.launch
         $run.launch = $null
         if (-not $answer.process) { $script:eventLogs = $null; Write-LauncherLog "event logs: did not start: $($answer.error)"; return }
@@ -3520,67 +3589,221 @@ if ($Check) {
 
         # ---- Tests from the Test center, end to end: a request file as the
         # server writes it, the test run hidden (no elevation prompt in CI),
-        # its zip uploaded and its run in the status.
+        # its zip uploaded and its run in the status. Any step that goes
+        # wrong prints what the Test center saw (Write-CheckDiagnosis).
         $env:PCDOCTOR_NO_ELEVATE = '1'
         function Send-CheckRequest([string]$Id, [string]$Body) {
             $text = '{"v":1,"id":"' + $Id + '",' + $Body + '}'
             [System.IO.File]::WriteAllText((Join-Path $benchRequests ".$Id.tmp"), $text)
             Move-Item -LiteralPath (Join-Path $benchRequests ".$Id.tmp") -Destination (Join-Path $benchRequests "$Id.json")
         }
+        function Write-CheckTail([string]$Path, [int]$Lines, [string]$Name) {
+            if ($Path -and (Test-Path -LiteralPath $Path -PathType Leaf)) {
+                Write-Host "-- $Name (last $Lines lines): $Path"
+                Get-Content -LiteralPath $Path -Tail $Lines -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "   $_" }
+            } else { Write-Host "-- ${Name}: none" }
+        }
+        function Write-CheckDiagnosis([string]$Id, [string]$What) {
+            # Everything the next CI log needs to say what happened.
+            Write-Host "======== $What (job $Id): what the Test center saw ========"
+            try {
+                Write-Host '-- status.json:'
+                if (Test-Path -LiteralPath $benchStatusFile) { Write-Host ([System.IO.File]::ReadAllText($benchStatusFile)) } else { Write-Host '   (none)' }
+                foreach ($pair in @(@('running job', $script:benchJob), @('last job', $script:benchLast))) {
+                    $j = $pair[1]
+                    if (-not $j) { Write-Host "-- $($pair[0]): none"; continue }
+                    $processId = ''
+                    $exited = ''
+                    if ($j.process) { try { $processId = $j.process.Id; $exited = $j.process.HasExited } catch { $exited = "unknown ($($_.Exception.Message))" } }
+                    Write-Host "-- $($pair[0]): id $($j.id) kind $($j.kind) mode $($j.mode) label '$($j.label)' state $($j.state) started $($j.started) stopping $($j.stopping)"
+                    Write-Host "   launch pending: $([bool]$j.launch); process $processId exited $exited exit code $($j.exitCode) at $($j.exitedAt); result '$($j.result)' run '$($j.runId)' error '$($j.error)'"
+                    if ($j.command) { Write-Host "   command: $($j.command.arguments)" }
+                }
+                $run = $script:checkRun
+                if ($run) {
+                    $upload = 'no'
+                    if ($run.upload) { $upload = "$($run.upload.task.Status)" }
+                    Write-Host "-- checkRun: kind $($run.kind) started $($run.started) limit $($run.limit) zip '$($run.zip)' size $($run.size) upload $upload seen $($run.seen) lastSign $($run.lastSign)"
+                } else { Write-Host '-- checkRun: none' }
+                Write-Host "-- monitorRun: $([bool]$script:monitorRun); workup: $([bool]$script:workup)"
+                $folder = Join-Path $benchJobs $Id
+                Write-Host "-- job folder: $folder"
+                foreach ($file in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue)) {
+                    Write-Host "   $($file.Name)  $($file.Length) bytes  $($file.LastWriteTime.ToString('HH:mm:ss'))"
+                    if ($file.Name -like 'progress*.json') { Write-Host "   $([System.IO.File]::ReadAllText($file.FullName))" }
+                }
+                Write-Host "-- requests folder: $(@(Get-ChildItem -LiteralPath $benchRequests -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')"
+                Write-CheckTail $launcherLog 40 'launcher.log'
+                Write-Host "-- runs folder: $collectorRuns"
+                $items = @(Get-ChildItem -LiteralPath $collectorRuns -Force -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 15)
+                foreach ($item in $items) { Write-Host "   $($item.Name)  $(if ($item.PSIsContainer) { 'folder' } else { "$($item.Length) bytes" })  $($item.LastWriteTime.ToString('HH:mm:ss'))" }
+                $newest = $items | Where-Object { $_.PSIsContainer -and $_.Name -like 'PCDoctor-*' } | Select-Object -First 1
+                $zip = $items | Where-Object { -not $_.PSIsContainer -and $_.Name -like 'PCDoctor-*.zip' } | Select-Object -First 1
+                if ($newest -and (Test-Path -LiteralPath (Join-Path $newest.FullName 'collector.log'))) {
+                    Write-CheckTail (Join-Path $newest.FullName 'collector.log') 40 'collector.log of the newest run folder'
+                } elseif ($zip) {
+                    try {
+                        Add-Type -AssemblyName System.IO.Compression.FileSystem
+                        $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+                        try {
+                            $entry = $archive.Entries | Where-Object { $_.Name -eq 'collector.log' } | Select-Object -First 1
+                            if ($entry) {
+                                $reader = New-Object System.IO.StreamReader($entry.Open())
+                                try { $lines = $reader.ReadToEnd() -split "`r?`n" } finally { $reader.Dispose() }
+                                Write-Host "-- collector.log in $($zip.Name) (last 40 lines):"
+                                $lines | Select-Object -Last 40 | ForEach-Object { Write-Host "   $_" }
+                            } else { Write-Host "-- $($zip.Name) has no collector.log" }
+                        } finally { $archive.Dispose() }
+                    } catch { Write-Host "-- could not read $($zip.Name): $($_.Exception.Message)" }
+                } else { Write-Host '-- no run folder or zip to read collector.log from' }
+                foreach ($name in @('memory-test-progress.txt', 'disk-test-progress.txt', 'network-test-progress.txt')) {
+                    $path = Join-Path $collectorRuns $name
+                    if (Test-Path -LiteralPath $path) { Write-Host "-- ${name}: $(Get-Content -LiteralPath $path -TotalCount 1)" }
+                }
+                Write-CheckTail $logFile 20 'server.log'
+                Write-Host '-- PowerShell processes:'
+                Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | ForEach-Object { Write-Host "   $($_.ProcessId) (parent $($_.ParentProcessId)): $($_.CommandLine)" }
+            } catch { Write-Host "(the diagnosis itself failed: $($_.Exception.Message) at $($_.InvocationInfo.PositionMessage))" }
+            Write-Host '======== end of diagnosis ========'
+        }
+        function Invoke-CheckTick {
+            Watch-Requests; Watch-Monitor; Watch-Check; Watch-Workup; Watch-BenchJob; Write-BenchStatus
+        }
         function Wait-CheckJob([string]$Id, [int]$Minutes, [int]$StopAfter = 0) {
-            # Ticks as the window's timer does until the job has ended.
-            # $StopAfter: seconds after it starts running to ask it to stop.
-            $until = (Get-Date).AddMinutes($Minutes)
-            $seen = @{ progress = $false; visible = $false; refused = '' }
+            # Ticks as the window's timer does until the job with this id has
+            # ended (and its upload is done). $StopAfter: seconds after its
+            # process starts to ask it to stop. A line every 30 seconds says
+            # how it goes.
+            $began = Get-Date
+            $until = $began.AddMinutes($Minutes)
+            $seen = @{ ended = $false; progress = $false; visible = $false; refused = ''; asked = $false; stopSent = $false }
             $running = $null
+            $traced = $began
             while ((Get-Date) -lt $until) {
-                Watch-Requests; Watch-Monitor; Watch-Check; Watch-Workup; Watch-BenchJob; Write-BenchStatus
+                Invoke-CheckTick
                 $job = $script:benchJob
-                if ($job -and $job.id -eq $Id) {
+                $mine = $job -and $job.id -eq $Id
+                if ($mine) {
                     if ($job.progress) { $seen.progress = $true }
                     if ($job.process) {
-                        if (-not $running) {
-                            $running = Get-Date
+                        if (-not $running) { $running = Get-Date }
+                        try { $job.process.Refresh(); if ($job.process.MainWindowHandle -ne [IntPtr]::Zero) { $seen.visible = $true } } catch { }
+                        if (-not $seen.asked) {
                             # One test at a time, from the window or the Test center.
+                            $seen.asked = $true
                             $seen.refused = [string](Start-BenchJob -Mode 'network' -Options @{ seconds = 120 } -Origin 'app')
                         }
-                        try { $job.process.Refresh(); if ($job.process.MainWindowHandle -ne [IntPtr]::Zero) { $seen.visible = $true } } catch { }
-                        if ($StopAfter -and ((Get-Date) - $running).TotalSeconds -ge $StopAfter -and -not $job.stopping) {
+                        if ($StopAfter -and -not $seen.stopSent -and ((Get-Date) - $running).TotalSeconds -ge $StopAfter) {
+                            $seen.stopSent = $true
                             Send-CheckRequest -Id ([guid]::NewGuid().ToString()) -Body '"action":"stop"'
                         }
                     }
                 }
-                if (-not $script:benchJob -and -not $script:checkRun -and -not $script:monitorRun -and $script:benchLast -and $script:benchLast.id -eq $Id) { break }
+                if (((Get-Date) - $traced).TotalSeconds -ge 30) {
+                    $traced = Get-Date
+                    $line = "   ... $([int]((Get-Date) - $began).TotalSeconds) s:"
+                    if ($mine) {
+                        $line += " $($job.state)"
+                        if ($job.progress) { $line += ", '$($job.progress.phase)' $($job.progress.percent)%" }
+                        if ($job.exitedAt) { $line += ", process ended (exit code $($job.exitCode))" }
+                    } elseif ($job) { $line += " another job runs: '$($job.label)' ($($job.id))" }
+                    else { $line += ' no job running' }
+                    if ($script:checkRun) { $line += "; result zip '$([System.IO.Path]::GetFileName([string]$script:checkRun.zip))', sending: $(if ($script:checkRun.upload) { $script:checkRun.upload.task.Status } else { 'no' })" }
+                    Write-Host $line
+                }
+                if (-not $mine -and -not $script:checkRun -and -not $script:monitorRun -and $script:benchLast -and $script:benchLast.id -eq $Id) { $seen.ended = $true; break }
                 Start-Sleep -Seconds 1
             }
             return $seen
         }
+        function Reset-CheckBench([string]$Id) {
+            # A job that did not end in time: stopped, its process ended, so
+            # the next check starts clean (and says so).
+            if (-not $script:benchJob -and -not $script:checkRun -and -not $script:monitorRun -and -not $script:workup) { return }
+            Write-Host "   (job $Id did not end in time: stopping it)"
+            Stop-BenchJob
+            $job = $script:benchJob
+            if ($job -and $job.process) { try { Invoke-TaskKill -ProcessId $job.process.Id } catch { } }
+            Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($collectorDir) } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            $until = (Get-Date).AddSeconds(45)
+            while (($script:benchJob -or $script:checkRun -or $script:monitorRun -or $script:workup) -and (Get-Date) -lt $until) { Invoke-CheckTick; Start-Sleep -Seconds 1 }
+            if ($script:benchJob -or $script:checkRun -or $script:monitorRun -or $script:workup) {
+                $failures.Add("the Test center stayed busy after its job $Id was stopped and its process ended")
+                Write-CheckDiagnosis -Id $Id -What 'still busy after the stop'
+                $script:benchJob = $null; $script:checkRun = $null; $script:monitorRun = $null; $script:workup = $null
+            }
+        }
+        function Test-CheckJob([string]$Id, [string]$What, $Seen, [string[]]$States, [bool]$NeedRun) {
+            # The job ended as it should; otherwise a failure and the diagnosis.
+            $last = $script:benchLast
+            $problems = New-Object System.Collections.Generic.List[string]
+            if (-not $Seen.ended) { $problems.Add('it did not end in time') }
+            if (-not $last -or $last.id -ne $Id) { $problems.Add("the last job is '$(if ($last) { $last.id })'") }
+            elseif ($States -notcontains $last.state) { $problems.Add("it ended '$($last.state)' ($($last.error))") }
+            elseif ($NeedRun -and -not (Test-RunId $last.runId)) { $problems.Add("it has no run ('$($last.runId)')") }
+            if ($Seen.visible) { $problems.Add('it showed a window') }
+            if ($problems.Count) {
+                $failures.Add("${What}: $($problems -join '; ')")
+                Write-CheckDiagnosis -Id $Id -What $What
+            }
+            Reset-CheckBench -Id $Id
+            return ($problems.Count -eq 0)
+        }
         function Get-CheckStatus {
             try { return ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($benchStatusFile)) } catch { return $null }
         }
+        function Get-CheckCount($Value) {
+            # How many items a JSON array has; 0 for null (@($null) counts 1).
+            if ($null -eq $Value) { return 0 }
+            return @($Value).Count
+        }
         $collectorProgress = Test-ScriptTakesProgress -Path (Join-Path $collectorDir 'Collect-PCDoctor.ps1')
         Write-Host "collector takes -ProgressJson/-StopFile: $collectorProgress"
+
+        # The hidden start in a runspace, as for a test that runs as
+        # administrator (CI cannot answer the Windows question): it starts,
+        # shows no window and its exit code comes back.
+        $launch = Start-HiddenProcess -Arguments '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 2; exit 7"' -Elevated $false -InRunspace
+        $until = (Get-Date).AddSeconds(30)
+        while (-not (Test-HiddenProcessReady $launch) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
+        if (-not (Test-HiddenProcessReady $launch)) { $failures.Add('the hidden start in a runspace did not answer in 30 seconds') }
+        else {
+            $answer = Receive-HiddenProcess $launch
+            if (-not $answer.process) { $failures.Add("the hidden start in a runspace failed: $($answer.error)") }
+            else {
+                $answer.process.Refresh()
+                if ($answer.process.MainWindowHandle -ne [IntPtr]::Zero) { $failures.Add('the hidden start in a runspace showed a window') }
+                if (-not $answer.process.WaitForExit(30000)) { $failures.Add('the hidden test process did not end') }
+                elseif ($answer.process.ExitCode -ne 7) { $failures.Add("the hidden test process's exit code read $($answer.process.ExitCode), not 7") }
+                else { Write-Host 'hidden start in a runspace: started, no window, exit code 7' }
+            }
+        }
 
         # "Check this PC".
         Write-LauncherLog 'check: Check this PC from the Test center'
         Write-Host 'check this PC: a request from the Test center'
         $checkId = [guid]::NewGuid().ToString()
         Send-CheckRequest -Id $checkId -Body ('"action":"start","kind":"check","options":{},"requested_at":"' + (Format-BenchTime (Get-Date)) + '"')
+        Invoke-CheckTick
+        if (-not $script:benchJob -or $script:benchJob.id -ne $checkId -or -not $script:benchJob.label -or -not $script:benchJob.started) {
+            $failures.Add("the check's job reads id '$($script:benchJob.id)', label '$($script:benchJob.label)', started '$($script:benchJob.started)'")
+        }
         $seen = Wait-CheckJob -Id $checkId -Minutes 6
-        # A collector left waiting would keep CI's step open for ever.
-        Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($collectorDir) } |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-        if (-not $script:lastCheck -or $script:lastCheck -like 'The *') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
-        Write-Host "check this PC: $script:lastCheck"
-        $last = $script:benchLast
-        if (-not $last -or $last.id -ne $checkId -or $last.state -ne 'done' -or -not (Test-RunId $last.runId)) { $failures.Add("the Test center's check ended '$($last.state)' with run '$($last.runId)' ($($last.error))") }
-        if ($seen.visible) { $failures.Add('the check showed a window') }
-        if ($seen.refused -notmatch 'is running') { $failures.Add("a second test started beside the check: '$($seen.refused)'") }
-        if ($collectorProgress -and -not $seen.progress) { $failures.Add('the check''s live progress never showed') }
         $status = Get-CheckStatus
-        if (-not $status -or $status.job.id -ne $checkId -or $status.job.state -ne 'done' -or $status.job.run_url -cne "/runs/$($last.runId)" -or $status.job.kind -ne 'check') { $failures.Add("the status after the check reads '$([System.IO.File]::ReadAllText($benchStatusFile))'") }
-        elseif (@($status.history).Count -lt 1 -or $status.history[0].id -ne $checkId -or $status.history[0].run_url -cne "/runs/$($last.runId)") { $failures.Add('the check is not first in the status history') }
+        $checkRunId = $(if ($script:benchLast) { $script:benchLast.runId } else { '' })
+        if (Test-CheckJob -Id $checkId -What 'the Test center''s Check this PC' -Seen $seen -States @('done') -NeedRun $true) {
+            if ($seen.refused -notmatch 'is running') { $failures.Add("a second test started beside the check: '$($seen.refused)'") }
+            if ($collectorProgress -and -not $seen.progress) { $failures.Add('the check''s live progress never showed'); Write-CheckDiagnosis -Id $checkId -What 'no live progress' }
+            if (-not $status -or $status.job.id -ne $checkId -or $status.job.state -ne 'done' -or $status.job.run_url -cne "/runs/$checkRunId" -or $status.job.kind -ne 'check' -or $status.job.label -ne 'Check this PC') {
+                $failures.Add("the status after the check reads '$([System.IO.File]::ReadAllText($benchStatusFile))'")
+            } elseif ((Get-CheckCount $status.history) -lt 1 -or $status.history[0].id -ne $checkId -or $status.history[0].run_url -cne "/runs/$checkRunId") {
+                $failures.Add('the check is not first in the status history')
+            }
+        }
+        if (-not $script:lastCheck -or $script:lastCheck -like 'The *') { $failures.Add("Check this PC did not give a diagnosis: '$script:lastCheck'") }
         if (Test-Path -LiteralPath (Join-Path $benchRequests "$checkId.json")) { $failures.Add('the request file was not deleted') }
+        Write-Host "check this PC: $script:lastCheck"
         Write-LauncherLog "check: Check this PC done: $script:lastCheck"
 
         # A full bench workup with one step: the hidden workup process, its
@@ -3589,16 +3812,19 @@ if ($Check) {
         $workupId = [guid]::NewGuid().ToString()
         Send-CheckRequest -Id $workupId -Body '"action":"start","kind":"workup","options":{"steps":["check"]}'
         $seen = Wait-CheckJob -Id $workupId -Minutes 6
-        Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($collectorDir) } |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-        $last = $script:benchLast
-        $step = $(if ($last -and $last.steps) { $last.steps[0] } else { $null })
-        if (-not $last -or $last.id -ne $workupId -or $last.state -ne 'done' -or -not $step -or @('passed', 'failed') -notcontains $step.state -or -not (Test-RunId $step.run_id)) { $failures.Add("the Test center's workup ended '$($last.state)', its step '$($step.state)' with run '$($step.run_id)' ($($last.error))") }
-        if ($seen.visible) { $failures.Add('the workup showed a window') }
-        if ($collectorProgress -and -not $seen.progress) { $failures.Add('the workup step''s live progress never showed') }
         $status = Get-CheckStatus
-        if (-not $status -or @($status.job.steps).Count -ne 1 -or $status.job.steps[0].id -ne 'check') { $failures.Add("the status after the workup reads '$([System.IO.File]::ReadAllText($benchStatusFile))'") }
-        Write-Host "full bench workup: $($last.state), step $($step.state)"
+        if (Test-CheckJob -Id $workupId -What 'the Test center''s workup' -Seen $seen -States @('done') -NeedRun $false) {
+            $steps = $script:benchLast.steps
+            $step = $(if ((Get-CheckCount $steps) -ge 1) { $steps[0] } else { $null })
+            if (-not $step -or @('passed', 'failed') -notcontains $step.state -or -not (Test-RunId $step.run_id)) {
+                $failures.Add("the workup's step reads '$(ConvertTo-Json -InputObject $step -Depth 3 -Compress)'")
+                Write-CheckDiagnosis -Id $workupId -What 'the workup step'
+            }
+            if ($collectorProgress -and -not $seen.progress) { $failures.Add('the workup step''s live progress never showed') }
+            $statusSteps = $(if ($status -and $status.job) { $status.job.steps } else { $null })
+            if ((Get-CheckCount $statusSteps) -ne 1 -or $statusSteps[0].id -ne 'check' -or $status.job.id -ne $workupId) { $failures.Add("the status after the workup reads '$([System.IO.File]::ReadAllText($benchStatusFile))'") }
+            Write-Host "full bench workup: $($script:benchLast.state), step $($step.state)"
+        }
 
         # "CPU load test": the monitor with a live session, a 1-minute test
         # saved, picked up, uploaded and diagnosed.
@@ -3607,14 +3833,8 @@ if ($Check) {
         $cpuId = [guid]::NewGuid().ToString()
         Send-CheckRequest -Id $cpuId -Body '"action":"start","kind":"cpu","options":{"seconds":60,"temps":false}'
         $seen = Wait-CheckJob -Id $cpuId -Minutes 6
-        if ($script:monitorRun) {
-            try { Stop-Process -Id $script:monitorRun.process.Id -Force -ErrorAction SilentlyContinue } catch { }
-            $script:monitorRun = $null
-        }
+        $null = Test-CheckJob -Id $cpuId -What 'the Test center''s CPU load test' -Seen $seen -States @('done') -NeedRun $true
         if (-not $script:lastCheck -or $script:lastCheck -like 'The *') { $failures.Add("the CPU load test did not give a diagnosis: '$script:lastCheck'") }
-        $last = $script:benchLast
-        if (-not $last -or $last.id -ne $cpuId -or $last.state -ne 'done' -or -not (Test-RunId $last.runId)) { $failures.Add("the Test center's CPU load test ended '$($last.state)' with run '$($last.runId)' ($($last.error))") }
-        if ($seen.visible) { $failures.Add('the CPU load test showed a window') }
         Write-Host "CPU load test: $script:lastCheck"
 
         # Stop, from the Test center: the network test ends early and its
@@ -3623,34 +3843,29 @@ if ($Check) {
             Write-Host 'network test, stopped after 20 seconds'
             $netId = [guid]::NewGuid().ToString()
             Send-CheckRequest -Id $netId -Body '"action":"start","kind":"network","options":{"seconds":600}'
-            $null = Wait-CheckJob -Id $netId -Minutes 5 -StopAfter 20
-            $last = $script:benchLast
-            if (-not $last -or $last.id -ne $netId -or $last.state -ne 'stopped' -or -not (Test-RunId $last.runId)) { $failures.Add("the stopped network test ended '$($last.state)' with run '$($last.runId)' ($($last.error))") }
-            elseif ($last.dir -and (Test-Path -LiteralPath $last.stopFile)) { $failures.Add('the stop file was left after the test ended') }
-            Write-Host "network test: $($last.state)"
+            $seen = Wait-CheckJob -Id $netId -Minutes 5 -StopAfter 20
+            $stopFile = $(if ($script:benchLast) { $script:benchLast.stopFile } else { '' })
+            if (Test-CheckJob -Id $netId -What 'the stopped network test' -Seen $seen -States @('stopped') -NeedRun $true) {
+                if ($stopFile -and (Test-Path -LiteralPath $stopFile)) { $failures.Add('the stop file was left after the test ended') }
+            }
+            Write-Host "network test: $(if ($script:benchLast) { $script:benchLast.state })"
         } else { Write-Host 'network test stop: the collector takes no -StopFile here' }
         if (Test-ScriptTakesProgress -Path (Join-Path $collectorDir 'Watch-PCDoctor.ps1')) {
             Write-Host 'monitor, stopped after 20 seconds'
             $monitorId = [guid]::NewGuid().ToString()
             Send-CheckRequest -Id $monitorId -Body '"action":"start","kind":"monitor","options":{"temps":false}'
-            $null = Wait-CheckJob -Id $monitorId -Minutes 3 -StopAfter 20
-            $last = $script:benchLast
-            if (-not $last -or $last.id -ne $monitorId -or $last.state -ne 'stopped') { $failures.Add("the stopped monitor ended '$($last.state)' ($($last.error))") }
-            if ($script:monitorRun) {
-                $failures.Add('the monitor still ran after Stop')
-                try { Stop-Process -Id $script:monitorRun.process.Id -Force -ErrorAction SilentlyContinue } catch { }
-                $script:monitorRun = $null
-            }
-            Write-Host "monitor: $($last.state)"
+            $seen = Wait-CheckJob -Id $monitorId -Minutes 3 -StopAfter 20
+            $null = Test-CheckJob -Id $monitorId -What 'the stopped monitor' -Seen $seen -States @('stopped') -NeedRun $false
+            Write-Host "monitor: $(if ($script:benchLast) { $script:benchLast.state })"
         } else { Write-Host 'monitor stop: the monitor takes no -StopFile here' }
         # A refused request is a failed job with the reason.
         $badId = [guid]::NewGuid().ToString()
         Send-CheckRequest -Id $badId -Body '"action":"start","kind":"disk","options":{"size_mb":2048}'
         Watch-Requests
-        if (-not $script:benchLast -or $script:benchLast.id -ne $badId -or $script:benchLast.state -ne 'failed' -or $script:benchLast.error -notmatch 'size_mb') { $failures.Add("a refused request shows as '$($script:benchLast.state)': '$($script:benchLast.error)'") }
+        if (-not $script:benchLast -or $script:benchLast.id -ne $badId -or $script:benchLast.state -ne 'failed' -or $script:benchLast.error -notmatch 'size_mb') { $failures.Add("a refused request shows as '$(if ($script:benchLast) { $script:benchLast.state })': '$(if ($script:benchLast) { $script:benchLast.error })'") }
         $status = Get-CheckStatus
-        if (@($status.history).Count -gt 10 -or $status.history[0].id -ne $badId) { $failures.Add('the refused request is not first in the history') }
-        Write-Host "status after the Test center's runs: $(([System.IO.File]::ReadAllText($benchStatusFile)).Length) bytes, $(@($status.history).Count) in the history"
+        if (-not $status -or (Get-CheckCount $status.history) -lt 1 -or (Get-CheckCount $status.history) -gt 10 -or $status.history[0].id -ne $badId) { $failures.Add('the refused request is not first in the history') }
+        if ($status) { Write-Host "status after the Test center's runs: $(([System.IO.File]::ReadAllText($benchStatusFile)).Length) bytes, $(Get-CheckCount $status.history) in the history" }
         $linkRoot = Join-Path $homeDir 'shortcut-check'
         New-Item -ItemType Directory -Path $linkRoot -Force | Out-Null
         Update-Shortcuts $linkRoot
