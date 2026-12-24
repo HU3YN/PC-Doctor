@@ -56,6 +56,34 @@ def test_start_background_only_when_asked():
     assert "-Background" not in start.launcher_command("x", ["--other"], {})
 
 
+def test_start_passes_on_only_its_own_switches():
+    start = load_start()
+    switches = start.launcher_switches
+    assert switches([]) == []
+    assert switches(["--diagnose"]) == ["-Diagnose"]
+    assert switches(["--background"]) == ["-Background"]
+    # The diagnosis opens the browser, so it wins over --background.
+    assert switches(["--background", "--diagnose"]) == ["-Diagnose"]
+    assert switches(["--diagnose", "--diagnose"]) == ["-Diagnose"]
+    # Only the exact words: nothing else reaches PowerShell's command line.
+    for other in (
+        "--Diagnose",
+        "-Diagnose",
+        "--diagnose=1",
+        "--diagnose ",
+        "-Workup",
+        "x; calc",
+    ):
+        assert switches([other]) == [], other
+    command = start.launcher_command("x", ["--diagnose", "-Workup", "check"], {})
+    assert command[-1] == "-Diagnose"
+    assert "-Workup" not in command and "check" not in command
+    # Every switch is one the tray script takes.
+    params = re.search(r"^param\((.*?)^\)", TRAY, re.MULTILINE | re.DOTALL).group(1)
+    for switch in start.SWITCHES.values():
+        assert f"[switch]${switch[1:]}" in params, switch
+
+
 def test_start_home_matches_the_tray():
     start = load_start()
     assert start.home_dir({"PCDOCTOR_HOME": "/h", "LOCALAPPDATA": "/l"}) == "/h"
@@ -158,6 +186,7 @@ def test_scripts_are_ascii(path):
     "label",
     [
         "Open PC Doctor",
+        "Diagnose this PC",
         "Check this PC",
         "Game capture",
         "Memory test",
@@ -674,7 +703,8 @@ def test_each_workup_step_is_uploaded_like_the_buttons_and_listed_at_the_end():
     assert "($job.kind -eq 'stress' -or $_.Name -notlike 'PCDoctor-stress-*')" in watch
     assert "Watch-Monitor; Watch-Check; Watch-Workup" in _function("Watch-Server")
     done = _function("Complete-Workup")
-    assert 'Start-Process "$script:url/"' in done
+    # The health summary of its check (or last result) opens, not the run list.
+    assert "Open-Page (Get-WorkupResultPath -Steps $w.steps)" in done
     assert "Format-WorkupSummary" in done and "Show-Window" in done
 
 
@@ -1337,14 +1367,16 @@ def test_the_collector_scripts_take_the_test_center_parameters_when_merged():
 
 def test_the_window_is_a_small_launcher_with_the_test_center():
     window = _function("New-Window")
-    assert "$ui.quick = New-Button 'Check this PC' $true" in window
+    assert "$ui.diagnose = New-Button 'Diagnose this PC' $true" in window
+    assert "$ui.quick = New-Button 'Check this PC' $false" in window
     assert "$ui.open = New-Button 'Open PC Doctor' $false" in window
     assert "$ui.bench = New-Button 'Open the Test center' $false" in window
     assert 'Start-Process "$script:url/bench"' in window
     assert "$ui.stop = New-Button 'Stop the test' $false" in window
     order = window[window.index("foreach ($control in @($title") :]
     assert (
-        order.index("$ui.checkRow")
+        order.index("$ui.diagnose")
+        < order.index("$ui.checkRow")
         < order.index("$ui.workup")
         < order.index("$ui.checkNote")
     )
@@ -1502,3 +1534,158 @@ def test_a_question_answered_after_the_job_gave_up_does_not_run_a_hidden_test():
     rest = bench[gave_up : bench.index("return", gave_up)]
     assert "[System.IO.File]::WriteAllText($job.stopFile, 'stop')" in rest
     assert "Set-Content -LiteralPath $workupStopFile" in rest
+
+
+# ---- Diagnose this PC (the main button, and Setup's tick box)
+
+
+def test_setup_offers_to_diagnose_the_pc_at_once():
+    run = _iss_section("Run")
+    lines = [line for line in run.splitlines() if line.startswith("Filename:")]
+    assert len(lines) == 2
+    diagnose, plain = lines
+    assert 'Description: "Diagnose this PC now (about 15 minutes)"' in diagnose
+    assert 'start.pyw"" --diagnose"' in diagnose
+    assert 'Description: "Start PC Doctor"' in plain and "--diagnose" not in plain
+    for line in lines:
+        # Ticked (no "unchecked"), never in a silent install, Setup does not wait.
+        assert "Flags: postinstall nowait skipifsilent" in line
+        assert "unchecked" not in line
+        assert 'Filename: "{app}\\python\\pythonw.exe"' in line
+    assert "--diagnose" in load_start().SWITCHES
+
+
+def test_the_diagnosis_is_the_workup_with_the_usual_settings():
+    steps = _function("Get-DiagnoseSteps")
+    assert "@('check', 'disk', 'network', 'cpu', 'memory')" in steps
+    assert "@('check', 'network', 'cpu', 'memory')" in steps
+    start = _function("Start-Diagnosis")
+    assert (
+        "Start-BenchJob -Mode 'workup' -Options @{ steps = $steps; temps = $true; diagnose = $true } -Origin 'window'"
+        in start
+    )
+    assert "Get-DiagnoseSteps -DiskReady (Test-SystemDriveTestable)" in start
+    # The disk step only with the room the disk test needs.
+    assert "-ge [int64]8GB" in _function("Test-SystemDriveTestable")
+    # The steps are ones the Test center's workup takes, in its order.
+    order = ["check", "disk", "network", "cpu", "memory"]
+    for found in re.findall(r"@\(('[a-z]+'(?:, '[a-z]+')*)\)", steps):
+        names = [name.strip("'") for name in found.split(", ")]
+        assert names == [name for name in order if name in names]
+    # Its name in the window and the Test center.
+    assert "if ($Options.diagnose) { return 'PC diagnosis' }" in _function(
+        "Get-BenchLabel"
+    )
+    # A Test center request cannot make itself a diagnosis.
+    assert "'workup' { $allowed = @('steps', 'temps') }" in _function(
+        "ConvertTo-BenchOptions"
+    )
+
+
+def test_the_diagnosis_asks_only_when_clicked():
+    start = _function("Start-Diagnosis")
+    auto = start[start.index("if ($Auto) {") : start.index("} else {")]
+    assert "MessageBox" not in auto and "Test-CheckBusy" not in auto
+    assert "Get-BusyReason" in auto and "Get-BenchRefusal -Kind 'workup'" in auto
+    clicked = start[start.index("} else {") : start.index("$steps = Get-DiagnoseSteps")]
+    assert "Show-BenchRefusal -Kind 'workup'" in clicked
+    assert "[System.Windows.Forms.DialogResult]::OK" in clicked
+    # Started by itself and refused: said in the window, no dialog waits.
+    failed = start[start.index("if ($problem) {") :]
+    assert "$script:diagnoseProblem = [string]$problem" in failed
+    assert "$script:diagnoseProblem" in _function("Update-Menu")
+    # Running already: show it, never a second one.
+    assert start.index(
+        "if (Test-DiagnoseJob $script:runningBenchJob) { Open-Page '/bench'; return $null }"
+    ) < start.index("Start-BenchJob")
+    assert "Open-Page '/bench?diagnosing=1'" in start
+
+
+def test_setup_diagnose_starts_once_the_server_answers():
+    params = re.search(r"^param\((.*?)^\)", TRAY, re.MULTILINE | re.DOTALL).group(1)
+    assert "[switch]$Diagnose" in params
+    main = TRAY[TRAY.index("$mutex = New-Object System.Threading.Mutex") :]
+    assert "if ($Diagnose) { $script:diagnosePending = $true }" in main
+    assert "if (-not $Background -or $Diagnose) { Show-Window }" in main
+    watch = _function("Watch-Server")
+    assert "if ($script:diagnosePending -and $script:state -eq 'running') {" in watch
+    assert "$null = Start-Diagnosis -Auto" in watch
+    # It opens the Test center, not the dashboard's front page as well.
+    assert "-and -not $script:diagnosePending) { Open-Dashboard }" in watch
+    # A second start with -Diagnose asks the running one, by the event the
+    # running one makes right after taking the mutex.
+    name = "'Local\\PCDoctorDiagnose'"
+    assert (
+        f"[System.Threading.EventWaitHandle]::TryOpenExisting({name}, [ref]$existing)"
+        in main
+    )
+    made = main.index(f"[System.Threading.EventResetMode]::AutoReset, {name})")
+    assert main.index("exit 0") < made < main.index("New-Tray")
+    assert "$script:diagnoseEvent.WaitOne(0)" in watch
+    assert watch.index("$script:diagnoseEvent.WaitOne(0)") < watch.index(
+        "$script:diagnosePending -and"
+    )
+
+
+def test_the_end_of_a_diagnosis_opens_the_health_summary():
+    path = _function("Get-HealthPath")
+    assert '"/r/$ShareKey/health?sent=1"' in path
+    assert '"/runs/$RunId/health"' in path
+    assert "'^[A-Za-z0-9_-]{16,200}\\z'" in path and "Test-RunId $RunId" in path
+    result = _function("Get-WorkupResultPath")
+    assert "if ($step.id -eq 'check') { break }" in result
+    assert "return '/'" in result
+    # Every result keeps its customer link (the window sends without a
+    # sign-in), and each workup step carries it to the end.
+    watch = _function("Watch-Check")
+    assert "$job.shareKey = [string]$answer.share_key" in watch
+    assert "$step.shareKey = [string]$job.shareKey" in _function("Watch-Workup")
+    # The window's own Check this PC opens the summary too; its tests and
+    # the game capture still open their run.
+    assert (
+        "if ($job.bench -and $job.bench.mode -eq 'check') { Open-Page (Get-HealthPath"
+        in watch
+    )
+    # Nothing opens in the browser during the CI check.
+    assert (
+        "if ($Check.IsPresent) { $script:checkOpened.Add($Path); return }"
+        in _function("Open-Page")
+    )
+    assert "-or $Check) { return }" in _function("Show-Window")
+
+
+def test_the_window_says_when_the_browser_needs_the_account_first():
+    note = _function("Get-DiagnoseNote")
+    assert "if (Test-AccountNeeded)" in note
+    assert "once you have made your account" in note
+    assert "Test-DiagnoseJob $job" in _function("Get-BenchNote")
+    account = _function("Test-AccountNeeded")
+    assert "/api/auth/status" in account and ".setup_needed" in account
+    assert "-lt 20" in account
+
+
+def test_the_ci_check_starts_and_stops_a_diagnosis():
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    for text in (
+        "Start-Diagnosis -Auto",
+        "Get-HealthPath -RunId",
+        "Get-WorkupResultPath -Steps $resultSteps",
+        "'/bench?diagnosing=1'",
+        "Test-CheckJob -Id $diagnosis.id",
+        "once you have made your account",
+    ):
+        assert text in check, text
+    # After the Test center's tests run without elevation.
+    assert check.index("$env:PCDOCTOR_NO_ELEVATE = '1'") < check.index(
+        "Start-Diagnosis -Auto"
+    )
+
+
+def test_the_readmes_start_with_the_download():
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    top = readme[: readme.index("## How it works")]
+    assert "## Download" in top
+    assert "https://github.com/HU3YN/PC-Doctor/releases/latest" in top
+    assert "Diagnose this PC now" in top and "More info" in top
+    assert "DOWNLOAD AND DIAGNOSE" in README[: README.index("INSTALL WITH SETUP")]
+    assert "Diagnose this PC now" in README

@@ -3,7 +3,9 @@
 Run by pythonw.exe from "PC Doctor.cmd" and the PC Doctor shortcuts.
 pythonw has no console, and CREATE_NO_WINDOW keeps PowerShell from opening
 one, so nothing flashes on screen; the window and its dialogs still show.
-Pass --background (the "Start with Windows" shortcut) to skip the browser.
+Pass --background (the "Start with Windows" shortcut) to skip the browser,
+or --diagnose (Setup's "Diagnose this PC now") to start the whole diagnosis
+at once. Nothing else on the command line is passed on.
 
 If PowerShell stops at once (on work or school PCs a policy can block
 scripts), nothing would show at all; so this waits a few seconds and, if the
@@ -43,9 +45,23 @@ def launcher_command(here: str, args: list[str], environ: dict[str, str]) -> lis
         "-File",
         os.path.join(here, "PCDoctor-Tray.ps1"),
     ]
-    if "--background" in args:
-        command.append("-Background")
+    command.extend(launcher_switches(args))
     return command
+
+
+# What start.pyw passes on to the tray script, each only as this exact word.
+SWITCHES = {"--background": "-Background", "--diagnose": "-Diagnose"}
+
+
+def launcher_switches(args: list[str]) -> list[str]:
+    """The tray script's switches for these arguments. Only the exact words
+    in SWITCHES count; anything else is dropped, never passed on. With
+    --diagnose the browser opens (it shows the diagnosis), so --background
+    is dropped then."""
+    asked = {arg for arg in args if arg in SWITCHES}
+    if "--diagnose" in asked:
+        return [SWITCHES["--diagnose"]]
+    return [SWITCHES[arg] for arg in sorted(asked)]
 
 
 def main() -> None:

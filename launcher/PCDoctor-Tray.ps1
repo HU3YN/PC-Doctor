@@ -27,6 +27,12 @@
     window, the icon and its menu, make the shortcuts in a test folder, stop
     again. Used by CI.
 
+.PARAMETER Diagnose
+    Started by Setup's "Diagnose this PC now" (start.pyw --diagnose): once
+    the server answers, start the whole diagnosis (Start-Diagnosis) by
+    itself and open the Test center to watch it; at its end the health
+    summary opens. A PC Doctor that is already running is asked to do it.
+
 .PARAMETER Workup
     Used by the "Full bench workup" only: run these steps of the workup one
     after another in this (administrator, hidden) process, for example
@@ -42,6 +48,7 @@
 param(
     [switch]$Background,
     [switch]$Check,
+    [switch]$Diagnose,
     [string]$Workup = '',
     [string]$BenchJob = ''
 )
@@ -740,6 +747,13 @@ function Invoke-Safely([scriptblock]$Action) {
 
 function Open-Dashboard { Start-Process $script:url }
 
+function Open-Page([string]$Path) {
+    # A page of PC Doctor in the browser ($Path starts with /). The CI check
+    # notes it instead (nothing may open there).
+    if ($Check.IsPresent) { $script:checkOpened.Add($Path); return }
+    Start-Process "$script:url$Path"
+}
+
 function Show-Balloon([string]$Text, [string]$Kind = 'Info') {
     if ($script:icon -and $script:icon.Visible) {
         $script:icon.ShowBalloonTip(8000, 'PC Doctor', $Text, [System.Windows.Forms.ToolTipIcon]::$Kind)
@@ -802,7 +816,8 @@ function Copy-LanAddress {
 }
 
 function Show-Window {
-    if (-not $script:window) { return }
+    # The CI check builds the window but never shows it.
+    if (-not $script:window -or $Check) { return }
     $script:window.Show()
     $script:window.WindowState = [System.Windows.Forms.FormWindowState]::Normal
     Set-WindowFit
@@ -938,9 +953,15 @@ function Watch-Check {
             $job.outcome = [string]$answer.run.verdict
             $job.headline = [string]$answer.run.headline
             $job.runId = [string]$answer.run.id
+            # The window uploads without a sign-in, so the run comes back
+            # with its customer link: a workup's end opens that (Get-HealthPath).
+            $job.shareKey = [string]$answer.share_key
             if ($job.bench) { $job.bench.runId = $job.runId }
             if (-not $quiet) {
-                if ($answer.share_key) { Start-Process "$script:url/r/$($answer.share_key)?sent=1" } else { Start-Process "$script:url/runs/$($answer.run.id)" }
+                # Check this PC opens the health summary; the tests and the
+                # game capture open their run, which shows their charts.
+                if ($job.bench -and $job.bench.mode -eq 'check') { Open-Page (Get-HealthPath -RunId $job.runId -ShareKey $job.shareKey) }
+                elseif ($answer.share_key) { Start-Process "$script:url/r/$($answer.share_key)?sent=1" } else { Start-Process "$script:url/runs/$($answer.run.id)" }
             }
         } else {
             $why = if ($task.Status -eq 'RanToCompletion') { "the server answered $([int]$task.Result.StatusCode)" } else { "$($task.Exception.InnerException.Message)" }
@@ -1488,6 +1509,7 @@ function Watch-Workup {
         }
         $step.headline = [string]$job.headline
         $step.runId = [string]$job.runId
+        $step.shareKey = [string]$job.shareKey
     }
     $w.quietSince = $null
     Write-LauncherLog "workup: $($step.id) $($step.status)"
@@ -1500,9 +1522,11 @@ function Stop-Workup {
     # stops early, keeping its result so far (Stop-BenchJob).
     $w = $script:workupRun
     if (-not $w -or $w.stopping) { return }
+    $what = 'the full bench workup'
+    if ($w.bench -and $w.bench.options -and $w.bench.options.diagnose) { $what = 'the diagnosis' }
     $sure = [System.Windows.Forms.MessageBox]::Show(
-        "Stop the full bench workup?`n`nThe step running now stops early and keeps what it measured so far, which is sent as usual. The steps after it do not run.",
-        'Full bench workup', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+        "Stop $($what)?`n`nThe step running now stops early and keeps what it measured so far, which is sent as usual. The steps after it do not run.",
+        'PC Doctor', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
     if ($sure -ne [System.Windows.Forms.DialogResult]::Yes -or -not $script:workupRun) { return }
     Stop-BenchJob
 }
@@ -1513,7 +1537,9 @@ function Get-WorkupNote {
     if (-not $w) { return $null }
     $index = [Math]::Max(0, [Math]::Min($w.index, $w.steps.Count - 1))
     $step = $w.steps[$index]
-    $text = "Full bench workup, step $($index + 1) of $($w.steps.Count): $($step.label)."
+    $name = 'Full bench workup'
+    if ($w.bench -and $w.bench.label) { $name = [string]$w.bench.label }
+    $text = "$name, step $($index + 1) of $($w.steps.Count): $($step.label)."
     $line = $null
     if ($w.bench) { $line = Format-BenchProgressLine $w.bench.progress }
     if ($script:checkRun -and $script:checkRun.upload) { $text += ' Sending its result to PC Doctor ...' }
@@ -1523,7 +1549,7 @@ function Get-WorkupNote {
     return $text
 }
 
-function Format-WorkupSummary($Steps, [int]$Minutes) {
+function Format-WorkupSummary($Steps, [int]$Minutes, [string]$Name = 'Full bench workup') {
     # What the window shows when a workup is over: a count, then one line a
     # step. A WARNING or CRITICAL diagnosis counts as failed.
     $passed = 0
@@ -1544,7 +1570,7 @@ function Format-WorkupSummary($Steps, [int]$Minutes) {
         if ($headline -and @('passed', 'warning', 'critical') -contains $step.status) { $result += ": $headline" }
         $lines.Add("- $($step.label): $result")
     }
-    $head = "Full bench workup done in $Minutes min: $passed passed, $failed failed, $skipped skipped."
+    $head = "$Name done in $Minutes min: $passed passed, $failed failed, $skipped skipped."
     return (@($head) + $lines.ToArray()) -join "`n"
 }
 
@@ -1555,14 +1581,142 @@ function Complete-Workup {
     $script:workupRun = $null
     foreach ($file in @($workupStopFile, $workupStateFile)) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
     $minutes = [int][Math]::Round(((Get-Date) - $w.started).TotalMinutes)
-    $script:workupSummary = Format-WorkupSummary -Steps $w.steps -Minutes $minutes
+    $name = 'Full bench workup'
+    if ($w.bench -and $w.bench.label) { $name = [string]$w.bench.label }
+    $script:workupSummary = Format-WorkupSummary -Steps $w.steps -Minutes $minutes -Name $name
     Write-LauncherLog "workup done: $(($w.steps | ForEach-Object { "$($_.id) $($_.status)" }) -join ', ')"
     if (@($w.steps | Where-Object { $_.status -eq 'unsent' }).Count) { Start-Process explorer.exe -ArgumentList "`"$collectorRuns`"" }
     # Started in the Test center: it shows each step's result there.
     if ($w.bench -and $w.bench.origin -eq 'app') { return }
-    Start-Process "$script:url/"
-    Show-Balloon 'The full bench workup is done. The PC Doctor window lists each step''s result.'
+    # The health summary of its check (or its last result): what is wrong,
+    # which parts to replace or repair, what was not tested.
+    Open-Page (Get-WorkupResultPath -Steps $w.steps)
+    Show-Balloon "$name is done. Your browser shows what was found; the PC Doctor window lists each step's result."
     Show-Window
+}
+
+# ---- "Diagnose this PC": the window's main button, and Setup's "Diagnose
+# this PC now" (start.pyw --diagnose, -Diagnose here). It is the full bench
+# workup with every step at its usual setting, chosen here so nobody has to:
+# Check this PC, the disk test (1 GB on the Windows drive, when it has the
+# room), the network test (2 minutes), the CPU load test (5 minutes, with
+# the CPU temperature) and the quick memory test. It starts hidden through
+# Start-BenchJob like the workup, so Windows asks once; the Test center
+# opens to watch it, and at the end the health summary of its check opens
+# (Complete-Workup, Get-WorkupResultPath).
+# On a fresh install the browser first asks for the account (the Test
+# center needs the sign-in), but the diagnosis does not wait for it: it
+# runs in this window's hidden process, its results are sent without a
+# sign-in (each comes back with its customer link) and the summary opens
+# through that link. The window's line says so (Get-DiagnoseNote).
+$script:diagnosePending = $false
+$script:diagnoseProblem = $null
+$script:accountCheck = $null
+
+function Test-SystemDriveTestable {
+    # The Windows drive is ready and has the 8 GB the disk test needs free.
+    $system = 'C'
+    if ($env:SystemDrive) { $system = $env:SystemDrive.Substring(0, 1).ToUpperInvariant() }
+    if ((Get-FixedDrives) -notcontains $system) { return $false }
+    try { return ((New-Object System.IO.DriveInfo $system).AvailableFreeSpace -ge [int64]8GB) } catch { return $false }
+}
+
+function Get-DiagnoseSteps([bool]$DiskReady) {
+    # The diagnosis's steps, in the workup's order (Get-WorkupPlan).
+    if ($DiskReady) { return , [string[]]@('check', 'disk', 'network', 'cpu', 'memory') }
+    return , [string[]]@('check', 'network', 'cpu', 'memory')
+}
+
+function Get-HealthPath([string]$RunId, [string]$ShareKey) {
+    # The health summary of a run (/runs/<id>/health), built from it and
+    # the same PC's other recent runs. The window sends its results without
+    # a sign-in, so it has the run's customer link: that opens without one
+    # too, and ?sent=1 marks it as this browser's own (as on the run page).
+    if ($ShareKey -cmatch '^[A-Za-z0-9_-]{16,200}\z') { return "/r/$ShareKey/health?sent=1" }
+    if (Test-RunId $RunId) { return "/runs/$RunId/health" }
+    return '/'
+}
+
+function Get-WorkupResultPath($Steps) {
+    # Where a finished workup opens: the health summary of its check's run,
+    # else of the last step that has a run, else the Runs page.
+    $best = $null
+    foreach ($step in $Steps) {
+        if (-not (Test-RunId ([string]$step.runId))) { continue }
+        $best = $step
+        if ($step.id -eq 'check') { break }
+    }
+    if (-not $best) { return '/' }
+    return Get-HealthPath -RunId ([string]$best.runId) -ShareKey ([string]$best.shareKey)
+}
+
+function Test-AccountNeeded {
+    # Whether PC Doctor here has no account yet: then the browser shows the
+    # account setup, and the Test center only once it is made. Asked at most
+    # every 20 seconds (the window's line is redrawn every second).
+    $now = Get-Date
+    if ($script:accountCheck -and ($now - $script:accountCheck.at).TotalSeconds -lt 20) { return [bool]$script:accountCheck.needed }
+    $needed = $false
+    try { $needed = [bool](Invoke-RestMethod -Uri "$script:direct/api/auth/status" -TimeoutSec 2 -UseBasicParsing).setup_needed } catch { $needed = $false }
+    $script:accountCheck = @{ at = $now; needed = $needed }
+    return $needed
+}
+
+function Test-DiagnoseJob($Job) {
+    # Whether this job is a diagnosis (Start-Diagnosis marks its options).
+    return [bool]($Job -and $Job.options -is [hashtable] -and $Job.options.diagnose)
+}
+
+function Get-DiagnoseNote {
+    # Added to the window's line while a diagnosis runs.
+    if (Test-AccountNeeded) { return 'It runs without you. Your browser shows it live once you have made your account there; the summary opens by itself at the end either way.' }
+    return 'It runs without you; the summary opens in your browser at the end.'
+}
+
+function Start-Diagnosis([switch]$Auto) {
+    # The main button, or -Diagnose ($Auto: Setup's tick box was the yes,
+    # so nothing is asked and nothing waits for a click). Returns $null, or
+    # why it did not start. A diagnosis already running: show it.
+    if (Test-DiagnoseJob $script:runningBenchJob) { Open-Page '/bench'; return $null }
+    $problem = $null
+    if ($Auto) {
+        $problem = Get-BusyReason
+        if (-not $problem) { $problem = Get-BenchRefusal -Kind 'workup' }
+    } else {
+        if (Test-CheckBusy) { return 'busy' }
+        # The same guard as the workup: its steps run as administrator.
+        if (Show-BenchRefusal -Kind 'workup') { return 'refused' }
+        $go = [System.Windows.Forms.MessageBox]::Show(
+            "Diagnose this PC?`n`nPC Doctor checks it, then tests the drive, the network, the CPU and the memory, one after another, by itself: about 15 minutes. Windows asks once to allow it; after that you can walk away. For the CPU temperature it installs a small driver (PawnIO) and removes it again.`n`nClose other programs first: the PC is slow while the tests run. When it is done, your browser shows what is wrong and which parts need replacing or repairing.",
+            'Diagnose this PC', [System.Windows.Forms.MessageBoxButtons]::OKCancel, [System.Windows.Forms.MessageBoxIcon]::Question)
+        if ($go -ne [System.Windows.Forms.DialogResult]::OK) { return 'cancelled' }
+        if (Test-CheckBusy) { return 'busy' }
+    }
+    $steps = Get-DiagnoseSteps -DiskReady (Test-SystemDriveTestable)
+    if (-not $problem) {
+        $problem = Start-BenchJob -Mode 'workup' -Options @{ steps = $steps; temps = $true; diagnose = $true } -Origin 'window'
+    }
+    if ($problem) {
+        Write-LauncherLog "diagnosis not started: $problem"
+        if ($Auto) {
+            # Nobody clicked: say it in the window, and open PC Doctor as a
+            # plain start would.
+            $script:diagnoseProblem = [string]$problem
+            Open-Dashboard
+            Update-Menu
+        } else {
+            [System.Windows.Forms.MessageBox]::Show([string]$problem, 'PC Doctor') | Out-Null
+        }
+        return [string]$problem
+    }
+    $script:diagnoseProblem = $null
+    $script:accountCheck = $null
+    Write-LauncherLog "diagnosis started: $($steps -join ', ')"
+    # ?diagnosing=1: the account setup page, shown first on a fresh
+    # install, says the diagnosis already runs.
+    Open-Page '/bench?diagnosing=1'
+    Update-Menu
+    return $null
 }
 
 # ---- "Save event logs": the Windows event logs (System, Application,
@@ -2226,7 +2380,7 @@ function Get-BenchLabel([string]$Mode, [hashtable]$Options) {
         'cpu' { if ($minutes) { return "CPU load test ($minutes)" } else { return 'CPU load test' } }
         'power' { if ($minutes) { return "Power test ($minutes)" } else { return 'Power test' } }
         'memory' { if ($Options.duration -eq 'Standard') { return 'Memory test (standard)' } else { return 'Memory test (quick)' } }
-        'workup' { return 'Full bench workup' }
+        'workup' { if ($Options.diagnose) { return 'PC diagnosis' } else { return 'Full bench workup' } }
         'monitor' { return 'Monitor this PC' }
     }
     return 'Test'
@@ -2495,6 +2649,7 @@ function Connect-BenchJob($Job) {
             $step.status = 'waiting'
             $step.headline = ''
             $step.runId = ''
+            $step.shareKey = ''
             $step.progress = ''
             $step.lastProgress = $null
             if ($Job.dir) { $step.progress = Join-Path $Job.dir "progress-$($step.id).json" }
@@ -2848,6 +3003,7 @@ function Get-BenchNote {
         $text = "$($job.label): $line."
         if ($job.stopping) { $text += ' Stopping ...' }
     }
+    if (Test-DiagnoseJob $job) { return "$text $(Get-DiagnoseNote)" }
     return "$text Follow it live in the Test center."
 }
 
@@ -2972,6 +3128,10 @@ function Update-Menu {
         $busy = [bool](Get-BusyReason)
         $job = $script:runningBenchJob
         # Left on even when the folder is open to others: a click says why.
+        # While a diagnosis runs, its button shows it in the Test center.
+        $diagnosing = Test-DiagnoseJob $job
+        $script:ui.diagnose.Enabled = $running -and ($diagnosing -or -not $busy)
+        $script:ui.diagnose.Text = if ($diagnosing) { 'Show the diagnosis' } else { 'Diagnose this PC' }
         $script:ui.quick.Enabled = $running -and -not $busy
         $script:ui.capture.Enabled = $running -and -not $busy
         $script:ui.memory.Enabled = $running -and -not $busy
@@ -2982,7 +3142,7 @@ function Update-Menu {
         $working = [bool]$script:workupRun -or ($job -and $job.kind -eq 'workup')
         $stopping = $job -and $job.stopping
         $script:ui.workup.Enabled = $running -and (($working -and -not $stopping) -or -not $busy)
-        $script:ui.workup.Text = if ($working -and $stopping) { 'Stopping after this step ...' } elseif ($working) { 'Stop the workup' } else { 'Full bench workup' }
+        $script:ui.workup.Text = if ($working -and $stopping) { 'Stopping after this step ...' } elseif ($working -and $diagnosing) { 'Stop the diagnosis' } elseif ($working) { 'Stop the workup' } else { 'Full bench workup' }
         # One Stop for every other test, which runs hidden.
         $script:ui.stop.Visible = $job -and -not $working
         $script:ui.stop.Enabled = -not $stopping
@@ -2999,6 +3159,7 @@ function Update-Menu {
             elseif ($script:checkRun -and $script:checkRun.upload) { 'Sending the result to PC Doctor. The diagnosis opens in your browser in a moment.' }
             elseif ($script:checkRun) { 'A result is being picked up ...' }
             elseif ($last -and $last.error -and $last.origin -eq 'window') { "$($last.label): $($last.error)" }
+            elseif ($script:diagnoseProblem) { "Diagnose this PC did not start: $script:diagnoseProblem" }
             elseif ($script:workupSummary) { $script:workupSummary }
             elseif ($script:lastCheck) { "Last check: $script:lastCheck" }
             else { $script:checkIdleNote }
@@ -3142,11 +3303,15 @@ function New-Window {
     $ui.update = New-Button 'Download the update' $false
     $ui.update.Visible = $false
     $ui.update.add_Click({ Invoke-Safely { if ($script:update) { Start-Process $script:update.url } } })
-    # The browser opens by itself at the start: the check is the main button.
+    # The browser opens by itself at the start. The main button runs the
+    # whole diagnosis by itself (Start-Diagnosis); Check this PC, the quick
+    # one, is beside Game capture under it.
+    $ui.diagnose = New-Button 'Diagnose this PC' $true
+    $ui.diagnose.add_Click({ Invoke-Safely { $null = Start-Diagnosis } })
     $ui.checkRow = New-Object System.Windows.Forms.FlowLayoutPanel
     $ui.checkRow.AutoSize = $true
     $ui.checkRow.Margin = (New-Pad 0 0 0 0)
-    $ui.quick = New-Button 'Check this PC' $true
+    $ui.quick = New-Button 'Check this PC' $false
     $ui.quick.Width = Px 186
     $ui.quick.add_Click({ Invoke-Safely { Start-Check 'Quick' } })
     $ui.capture = New-Button 'Game capture' $false
@@ -3265,7 +3430,7 @@ function New-Window {
     $hint.Margin = (New-Pad 0 6 0 0)
 
     $removeLink.Margin = (New-Pad 0 10 0 0)
-    foreach ($control in @($title, $ui.status, $ui.updateNote, $ui.update, $ui.folderWarn, $ui.checkRow, $ui.workup, $ui.checkNote, $ui.stop, $ui.testRow, $ui.toolsRow, $ui.monitorRow, $ui.monitorNote, $ui.openRow, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $ui.updates, $links, $ui.quit, $hint, $removeLink)) {
+    foreach ($control in @($title, $ui.status, $ui.updateNote, $ui.update, $ui.folderWarn, $ui.diagnose, $ui.checkRow, $ui.workup, $ui.checkNote, $ui.stop, $ui.testRow, $ui.toolsRow, $ui.monitorRow, $ui.monitorNote, $ui.openRow, $ui.restart, $ui.lan, $ui.address, $ui.copy, $ui.lanWarn, $ui.startup, $ui.updates, $links, $ui.quit, $hint, $removeLink)) {
         $panel.Controls.Add($control)
     }
     $form.Controls.Add($panel)
@@ -3365,6 +3530,17 @@ function Watch-Server {
         Exit-Tray
         return
     }
+    if ($script:diagnoseEvent -and $script:diagnoseEvent.WaitOne(0)) {
+        # PC Doctor was started again with -Diagnose (Setup's tick box).
+        Write-LauncherLog 'diagnose: asked by a second start'
+        $script:diagnosePending = $true
+        Show-Window
+    }
+    if ($script:diagnosePending -and $script:state -eq 'running') {
+        # Once the server answers (Setup's "Diagnose this PC now").
+        $script:diagnosePending = $false
+        $null = Start-Diagnosis -Auto
+    }
     Watch-Updates
     if ($script:state -eq 'running') { Watch-Requests; Watch-Monitor; Watch-Check; Watch-Workup }
     # The Test center: the running job, the event logs, the status file.
@@ -3381,7 +3557,8 @@ function Watch-Server {
             $script:state = 'running'
             Write-LauncherLog "server running at $script:url"
             Set-Tip "PC Doctor - $script:url"
-            if (-not $Background -and -not $script:openedOnce) { Open-Dashboard }
+            # A diagnosis opens the Test center instead (Start-Diagnosis).
+            if (-not $Background -and -not $script:openedOnce -and -not $script:diagnosePending) { Open-Dashboard }
             $script:openedOnce = $true
             Update-Menu
         } elseif ($script:server.HasExited -or ((Get-Date) - $script:startedAt).TotalSeconds -gt 120) {
@@ -3424,6 +3601,9 @@ function Test-CheckWindowVisible($Process) {
     }
     return [PCDoctorCheck.Window]::IsWindowVisible($handle)
 }
+
+# What Open-Page would have opened in the browser, for the CI check.
+$script:checkOpened = New-Object System.Collections.Generic.List[string]
 
 if ($Check) {
     Write-Host "folder open to other accounts: $(if ($script:openFolder) { $script:openFolder } else { 'no' })"
@@ -3909,6 +4089,63 @@ if ($Check) {
             Write-Host "full bench workup: $($script:benchLast.state), step $($step.state)"
         }
 
+        # "Diagnose this PC" (the main button, and Setup's -Diagnose): its
+        # steps, where its end opens, and its start as the window starts it,
+        # stopped at once (the whole diagnosis takes about 15 minutes).
+        $diagnoseAll = Get-DiagnoseSteps -DiskReady $true
+        if (($diagnoseAll -join ',') -ne 'check,disk,network,cpu,memory') { $failures.Add("the diagnosis's steps read '$($diagnoseAll -join ',')'") }
+        if (((Get-DiagnoseSteps -DiskReady $false) -join ',') -ne 'check,network,cpu,memory') { $failures.Add('without room on the Windows drive the diagnosis still runs the disk test') }
+        $linkKey = 'AbCdEfGhIjKlMnOpQrStUvWxYz_-0123456789abcd'
+        foreach ($case in @(
+                @('abc123', '', '/runs/abc123/health'),
+                @('abc123', $linkKey, "/r/$linkKey/health?sent=1"),
+                @('abc123', 'short', '/runs/abc123/health'),
+                @('../x', '', '/'),
+                @('', 'not a link key at all, it has spaces', '/'))) {
+            $got = Get-HealthPath -RunId $case[0] -ShareKey $case[1]
+            if ($got -cne $case[2]) { $failures.Add("the health summary of run '$($case[0])' with link '$($case[1])' opens '$got', not '$($case[2])'") }
+        }
+        $resultSteps = @(
+            @{ id = 'check'; runId = 'checkrun'; shareKey = '' },
+            @{ id = 'disk'; runId = 'diskrun'; shareKey = '' },
+            @{ id = 'memory'; runId = ''; shareKey = '' })
+        if ((Get-WorkupResultPath -Steps $resultSteps) -cne '/runs/checkrun/health') { $failures.Add("a finished workup opens '$(Get-WorkupResultPath -Steps $resultSteps)', not its check's health summary") }
+        $resultSteps[0].runId = ''
+        if ((Get-WorkupResultPath -Steps $resultSteps) -cne '/runs/diskrun/health') { $failures.Add("a finished workup without a check result opens '$(Get-WorkupResultPath -Steps $resultSteps)', not its last result's health summary") }
+        $resultSteps[1].runId = ''
+        if ((Get-WorkupResultPath -Steps $resultSteps) -cne '/') { $failures.Add('a finished workup without any result does not open the Runs page') }
+        Write-Host 'diagnose this PC: started as the window does, stopped at once'
+        $script:checkOpened.Clear()
+        $problem = Start-Diagnosis -Auto
+        $diagnosis = $script:runningBenchJob
+        if ($problem -or -not $diagnosis) { $failures.Add("Diagnose this PC did not start: '$problem'") }
+        else {
+            $wantSteps = (Get-DiagnoseSteps -DiskReady (Test-SystemDriveTestable)) -join ','
+            $gotSteps = ($diagnosis.steps | ForEach-Object { $_.id }) -join ','
+            if ($diagnosis.kind -ne 'workup' -or $diagnosis.origin -ne 'window' -or $diagnosis.label -ne 'PC diagnosis' -or -not (Test-DiagnoseJob $diagnosis) -or $gotSteps -ne $wantSteps -or -not ([string]$diagnosis.plan).Contains('cpu:300:temps')) {
+                $failures.Add("the diagnosis's job reads kind '$($diagnosis.kind)', origin '$($diagnosis.origin)', label '$($diagnosis.label)', steps '$gotSteps' (not '$wantSteps'), plan '$($diagnosis.plan)'")
+            }
+            if (-not $script:checkOpened.Contains('/bench?diagnosing=1')) { $failures.Add("Diagnose this PC opened '$($script:checkOpened -join ', ')', not the Test center") }
+            if ($script:ui.diagnose.Text -ne 'Show the diagnosis' -or -not $script:ui.diagnose.Enabled -or $script:ui.workup.Text -ne 'Stop the diagnosis') { $failures.Add("while the diagnosis runs the buttons say '$($script:ui.diagnose.Text)' and '$($script:ui.workup.Text)'") }
+            # Asked again while it runs: it shows the running one.
+            $script:checkOpened.Clear()
+            $again = Start-Diagnosis -Auto
+            if ($again -or -not [object]::ReferenceEquals($script:runningBenchJob, $diagnosis) -or -not $script:checkOpened.Contains('/bench')) { $failures.Add("a second Diagnose this PC did not just show the running one: '$again'") }
+            # No account exists in this check: the window says the browser
+            # shows the diagnosis once the account is made.
+            $note = [string](Get-BenchNote)
+            if ($note -notmatch 'once you have made your account') { $failures.Add("the window's line during the diagnosis reads '$note'") }
+            Stop-BenchJob
+            $script:checkOpened.Clear()
+            $seen = Wait-CheckJob -Id $diagnosis.id -Minutes 4
+            if (Test-CheckJob -Id $diagnosis.id -What 'Diagnose this PC, stopped' -Seen $seen -States @('stopped', 'done') -NeedRun $false) {
+                $opened = $script:checkOpened -join ', '
+                if ($script:checkOpened.Count -lt 1 -or $script:checkOpened[$script:checkOpened.Count - 1] -cnotmatch '^(/|/runs/[A-Za-z0-9_-]+/health|/r/[A-Za-z0-9_-]+/health\?sent=1)\z') { $failures.Add("the stopped diagnosis opened '$opened' at its end, not a health summary or the Runs page") }
+                if ($script:ui.diagnose.Text -ne 'Diagnose this PC' -or $script:ui.workup.Text -ne 'Full bench workup') { $failures.Add("after the diagnosis the buttons say '$($script:ui.diagnose.Text)' and '$($script:ui.workup.Text)'") }
+                Write-Host "diagnose this PC: $(if ($script:benchLast) { $script:benchLast.state }); opened at its end: $opened"
+            }
+        }
+
         # "CPU load test": the monitor with a live session, a 1-minute test
         # saved, picked up, uploaded and diagnosed.
         Write-Host 'CPU load test: a request from the Test center'
@@ -4001,12 +4238,30 @@ $created = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\PCDoctorTray', [ref]$created)
 $script:showEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\PCDoctorShow')
 if (-not $created) {
-    if (-not $Background) { [void]$script:showEvent.Set() }
+    if ($Diagnose) {
+        # The running one diagnoses (Watch-Server). It makes the event just
+        # after taking the mutex, so give a copy that is starting a moment;
+        # one too old to have it shows its window instead.
+        $asked = $false
+        for ($attempt = 0; $attempt -lt 40 -and -not $asked; $attempt++) {
+            $existing = $null
+            if ([System.Threading.EventWaitHandle]::TryOpenExisting('Local\PCDoctorDiagnose', [ref]$existing)) {
+                [void]$existing.Set()
+                $existing.Dispose()
+                $asked = $true
+            } else { Start-Sleep -Milliseconds 250 }
+        }
+        if (-not $asked) { [void]$script:showEvent.Set() }
+    } elseif (-not $Background) { [void]$script:showEvent.Set() }
     exit 0
 }
 # Setup and the uninstaller set this to close PC Doctor before they replace
 # or remove its files (an update keeps the data folder).
 $script:quitEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\PCDoctorQuit')
+# A second start with -Diagnose sets this: diagnose here (Watch-Server).
+$script:diagnoseEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\PCDoctorDiagnose')
+# Setup's "Diagnose this PC now": once the server answers.
+if ($Diagnose) { $script:diagnosePending = $true }
 # Only now, as the one launcher: it stops tests left from before and drops
 # old requests. Before the server starts, which is told where it is.
 Initialize-BenchFolder
@@ -4016,7 +4271,7 @@ try {
     try { Update-Shortcuts '' } catch { Write-LauncherLog "shortcuts: $($_.Exception.Message)" }
     Start-Server
     $script:icon.Visible = $true
-    if (-not $Background) { Show-Window }
+    if (-not $Background -or $Diagnose) { Show-Window }
     $script:timer.Start()
     [System.Windows.Forms.Application]::Run()
 } catch {

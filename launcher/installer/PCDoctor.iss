@@ -10,7 +10,9 @@
 ;     window's open-folder guard is satisfied);
 ;   - a Start menu shortcut, and a desktop one if ticked;
 ;   - an entry in Settings > Apps (HKCU), with the uninstaller;
-;   - "Start PC Doctor" on the last page.
+;   - on the last page "Diagnose this PC now" (start.pyw --diagnose: PC
+;     Doctor starts and runs the whole diagnosis by itself, then opens the
+;     health summary) and "Start PC Doctor", both ticked; either starts it.
 ; On an update it first asks a running PC Doctor to quit (the launcher's
 ; Local\PCDoctorQuit event) and waits for it; the data folder,
 ; %LOCALAPPDATA%\PC Doctor, is outside the program folder and never touched.
@@ -95,6 +97,10 @@ Name: "{userprograms}\PC Doctor"; Filename: "{app}\python\pythonw.exe"; Paramete
 Name: "{userdesktop}\PC Doctor"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\app\launcher\pcdoctor.ico"; Comment: "PC Doctor dashboard"; Tasks: desktopicon
 
 [Run]
+; Diagnose first, so its start is the one that runs; the second start then
+; finds PC Doctor running and only brings its window back (with both ticked
+; the launcher sorts it out whichever comes first). Never in a silent install.
+Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"" --diagnose"; WorkingDir: "{app}"; Description: "Diagnose this PC now (about 15 minutes)"; Flags: postinstall nowait skipifsilent
 Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"""; WorkingDir: "{app}"; Description: "Start PC Doctor"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
