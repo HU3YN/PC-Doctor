@@ -36,9 +36,14 @@ jobs:
       - name: Install what the API, the analysis and the bot need
         run: pip install -e workers -e "api[ai,photo,queue]" -e bot pip-audit
       # Our own packages are skipped: they are not on PyPI.
-      - run: pip-audit --skip-editable
+      # CVE-2026-137940 (Pillow 13.0.0) is skipped, with the owner's OK
+      # (2026-12-24), only while Pillow has no fixed release: 13.0.0 is the
+      # newest. Remove the skip as soon as a fixed Pillow is out, and update
+      # api/requirements.lock. Pillow only reads photos of error screens that
+      # a signed-in user uploads.
+      - run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
       - name: The exact versions the Docker image installs (api/requirements.lock)
-        run: pip-audit --require-hashes --disable-pip -r api/requirements.lock
+        run: pip-audit --require-hashes --disable-pip -r api/requirements.lock --ignore-vuln CVE-2026-137940
 
   npm-deps:
     name: dashboard dependencies (npm audit)
