@@ -1457,3 +1457,48 @@ def test_no_script_variable_shares_a_name_with_a_script_parameter():
     used = {n.lower() for n in re.findall(r"\$script:([A-Za-z_][A-Za-z0-9_]*)", TRAY)}
     assert names, "the script's param block was not found"
     assert not (names & used), sorted(names & used)
+
+
+def test_stop_clicked_while_a_whole_result_is_sent_does_not_make_it_stopped():
+    """A test whose progress file says how it ended is believed: Stop
+    clicked while its finished result was being sent (the "uploading"
+    state) used to mark that whole result "stopped"."""
+    bench = _function("Watch-BenchJob")
+    assert (
+        "$stopped = $job.stopping -or ($job.progress -and $job.progress.outcome -eq 'stopped')"
+        not in bench
+    )
+    assert (
+        "if ($job.progress -and $job.progress.done) { $stopped = ($job.progress.outcome -eq 'stopped') }"
+        in bench
+    )
+    # A workup is stopped only when a step was cut short or not run.
+    assert "-State $(if ($job.stopping) { 'stopped' } else { 'done' })" not in bench
+    assert "$_.state -eq 'skipped'" in bench
+    assert (
+        "-State $(if ($job.stopping -and $cut) { 'stopped' } else { 'done' })" in bench
+    )
+
+
+def test_a_workup_shows_its_steps_while_windows_asks():
+    """The Test center shows a workup's steps while it waits for the
+    Windows question (the web's waiting_for_admin view has a stepper);
+    the job used to have no steps until its process ran."""
+    start = _function("Start-BenchJob")
+    plan = start.index("$job.plan = Get-WorkupPlan")
+    steps = start.index("$job.steps = $pending.ToArray()")
+    assert plan < steps < start.index("$job.launch = Start-HiddenProcess")
+    assert "state = 'pending'; run_id = $null; progress = $null" in start
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    assert "the workup's steps at its start read" in check
+
+
+def test_a_question_answered_after_the_job_gave_up_does_not_run_a_hidden_test():
+    """After 15 minutes without an answer the job fails, but Windows can
+    still start it if the question is answered later, with nobody following
+    it: the stop file is left so it stops at once."""
+    bench = _function("Watch-BenchJob")
+    gave_up = bench.index("'Nobody answered the Windows question within 15 minutes.'")
+    rest = bench[gave_up : bench.index("return", gave_up)]
+    assert "[System.IO.File]::WriteAllText($job.stopFile, 'stop')" in rest
+    assert "Set-Content -LiteralPath $workupStopFile" in rest

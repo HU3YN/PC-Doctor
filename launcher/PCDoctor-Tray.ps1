@@ -2435,6 +2435,13 @@ function Start-BenchJob {
         }
         $job.plan = Get-WorkupPlan -QuickCheck ($Options.steps -contains 'check') -DiskDrive $drive -Network ($Options.steps -contains 'network') `
             -Cpu ($Options.steps -contains 'cpu') -CpuTemps ([bool]$Options.temps) -Memory ($Options.steps -contains 'memory')
+        # Its steps show from the start, all waiting, while Windows asks
+        # (Update-BenchSteps takes over once it runs).
+        $pending = New-Object System.Collections.Generic.List[object]
+        foreach ($step in (ConvertFrom-WorkupPlan -Plan $job.plan)) {
+            $pending.Add([ordered]@{ id = $step.id; label = $step.label; state = 'pending'; run_id = $null; progress = $null })
+        }
+        $job.steps = $pending.ToArray()
     }
     if ($script:benchReady) {
         $job.dir = Join-Path $benchJobs $Id
@@ -2560,6 +2567,10 @@ function Watch-BenchJob {
                 try { [void]$job.launch.shell.BeginStop($null, $null) } catch { }
                 $job.launch = $null
                 Complete-BenchJob -Job $job -State 'failed' -Problem 'Nobody answered the Windows question within 15 minutes.'
+                # The question can still be answered later, and Windows then
+                # starts it with nobody following it: it stops at once.
+                if ($job.stopFile) { try { [System.IO.File]::WriteAllText($job.stopFile, 'stop') } catch { } }
+                if ($job.kind -eq 'workup') { try { Set-Content -LiteralPath $workupStopFile -Value 'stop' -Encoding ASCII -ErrorAction Stop } catch { } }
             }
             return
         }
@@ -2605,7 +2616,10 @@ function Watch-BenchJob {
         if ($read) { $job.progress = $read }
     }
     $tracker = $job.tracker
-    $stopped = $job.stopping -or ($job.progress -and $job.progress.outcome -eq 'stopped')
+    # A test that said how it ended is believed: Stop clicked while its
+    # whole result was being sent does not make that result "stopped".
+    $stopped = $job.stopping
+    if ($job.progress -and $job.progress.done) { $stopped = ($job.progress.outcome -eq 'stopped') }
     if ($job.kind -eq 'workup') {
         if ([object]::ReferenceEquals($script:workupRun, $tracker)) {
             # A step is alive while the workup process is: the process
@@ -2614,7 +2628,10 @@ function Watch-BenchJob {
             if ($alive -and $run -and $run.workup -and -not $run.zip -and $run.progress) { $run.lastSign = Get-Date; $run.seen = $true }
             $job.state = $(if ($run -and $run.upload) { 'uploading' } else { 'running' })
         } else {
-            Complete-BenchJob -Job $job -State $(if ($job.stopping) { 'stopped' } else { 'done' })
+            # Stopped: a step was cut short or not run. Stop clicked while
+            # the last step's result was being sent changed nothing.
+            $cut = @($job.steps | Where-Object { $_.state -eq 'skipped' -or ($_.progress -and $_.progress.outcome -eq 'stopped') }).Count -gt 0
+            Complete-BenchJob -Job $job -State $(if ($job.stopping -and $cut) { 'stopped' } else { 'done' })
             return
         }
     } elseif (@('cpu', 'power', 'monitor') -contains $job.kind) {
@@ -3871,6 +3888,12 @@ if ($Check) {
         Write-Host 'full bench workup (Check this PC only): a request from the Test center'
         $workupId = [guid]::NewGuid().ToString()
         Send-CheckRequest -Id $workupId -Body '"action":"start","kind":"workup","options":{"steps":["check"]}'
+        # Its steps show, waiting, from the moment it starts (while Windows asks).
+        Watch-Requests
+        $first = $script:runningBenchJob
+        if (-not $first -or $first.id -ne $workupId -or (Get-CheckCount $first.steps) -ne 1 -or $first.steps[0].state -ne 'pending' -or $first.steps[0].id -ne 'check') {
+            $failures.Add("the workup's steps at its start read '$(if ($first) { ConvertTo-Json -InputObject $first.steps -Depth 3 -Compress })'")
+        }
         $seen = Wait-CheckJob -Id $workupId -Minutes 6
         $status = Get-CheckStatus
         if (Test-CheckJob -Id $workupId -What 'the Test center''s workup' -Seen $seen -States @('done') -NeedRun $false) {
