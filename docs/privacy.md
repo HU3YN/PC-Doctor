@@ -223,7 +223,7 @@ collector it offers has PresentMon inside.
 The PC Doctor window on the master computer asks GitHub whether a newer
 dashboard release is out: about 15 seconds after it starts, then once a day
 while it runs. It is one ordinary HTTPS request,
-`GET https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=20`, with
+`GET https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=100`, with
 the User-Agent `PC-Doctor-update-check`, no token, no cookie and nothing about
 the PC, its user, its runs or its version (the comparison with this copy's
 version, from its `VERSION.txt`, happens on the PC). GitHub sees the master
@@ -231,7 +231,8 @@ computer's IP address, as for any visit to github.com. If a newer release is
 out, the window shows a line and a "Download the update" button that opens the
 release page in the browser; nothing is downloaded or installed by itself. A
 failure (no network, GitHub's limit for requests without a token) is written
-to `launcher.log` only, as its kind (for example `HTTP 403`). Untick "Check
+to `launcher.log` only, as its kind (for example `HTTP 403`), and the check
+is tried again an hour later. Untick "Check
 for updates" in the window to stop it (`checkUpdates` in `launcher.json`).
 The PCs being checked never make this request: the collector has no update
 check.

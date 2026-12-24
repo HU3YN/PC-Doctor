@@ -855,6 +855,45 @@ def test_setup_closes_the_running_launcher_by_its_own_names():
     assert main.index("exit 0") < main.index("$script:quitEvent = New-Object")
 
 
+def test_only_one_setup_runs_at_a_time():
+    assert re.search(
+        r"^SetupMutex=PCDoctorSetup-\S+$", _iss_section("Setup"), re.MULTILINE
+    )
+
+
+def test_setup_waits_for_a_launcher_that_is_just_starting():
+    """The launcher holds its mutex a moment before it makes the quit event:
+    Setup must not call that a copy too old to be asked."""
+    close = _iss_function("ClosePCDoctor")
+    assert close.count("OpenEvent(EVENT_MODIFY_STATE, False, QuitEventName)") == 2
+    loop = close[close.index("while (Handle = 0)") :]
+    assert loop.index("OpenEvent(") < loop.index("if Handle = 0 then")
+    main = TRAY[TRAY.index("$mutex = New-Object System.Threading.Mutex") :]
+    assert main.index("[ref]$created") < main.index("$script:quitEvent = New-Object")
+
+
+def test_setup_points_a_zip_copys_start_with_windows_shortcut_here():
+    """Upgrading from the zip: the start-with-Windows shortcut started the old
+    copy, which then held the mutex, so the installed copy never ran."""
+    assert "PointStartupShortcutHere" in _iss_function("CurStepChanged")
+    assert "ssPostInstall" in _iss_function("CurStepChanged")
+    point = _iss_function("PointStartupShortcutHere")
+    assert r"ExpandConstant('{userstartup}\PC Doctor.lnk')" in point
+    assert "if not FileExists(Link) then" in point  # never made if there was none
+    assert r"ExpandConstant('{app}\python\pythonw.exe')" in point
+    assert (
+        """'-I "' + ExpandConstant('{app}\\app\\launcher\\start.pyw') + '" --background'"""
+        in point
+    )
+    # The same arguments the window's own start-with-Windows shortcut has.
+    assert 'Set-Shortcut $path "`"$startPyw`" --background"' in _function(
+        "Switch-Startup"
+    )
+    test = (INSTALLER / "Test-Installer.ps1").read_text(encoding="ascii")
+    assert "the start-with-Windows shortcut now starts the installed copy" in test
+    assert "@($menu, $desktop, $startup)" in test
+
+
 def _iss_function(name: str) -> str:
     start = re.search(rf"^(function|procedure) {name}\b", ISS, re.MULTILINE).start()
     end = ISS.find("\nend;\n", start)
@@ -943,7 +982,7 @@ def test_the_release_version_is_one_number():
 
 def test_the_update_check_asks_github_and_sends_nothing_else():
     assert (
-        "$updateApi = 'https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=20'"
+        "$updateApi = 'https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=100'"
         in TRAY
     )
     start = _function("Start-UpdateCheck")
@@ -957,6 +996,11 @@ def test_the_update_check_asks_github_and_sends_nothing_else():
 
 def test_the_update_check_opens_only_a_release_page_of_this_repository():
     select = _function("Select-NewerRelease")
+    # The page of the release the line names, not another one.
+    assert (
+        '$url -cne "https://github.com/HU3YN/PC-Doctor/releases/tag/dashboard-v$version"'
+        in select
+    )
     assert "$release.draft -ne $false" in select
     assert "$release.prerelease -ne $false" in select
     assert "'^dashboard-v(" in select
@@ -997,6 +1041,22 @@ def test_the_update_logic_is_covered_by_the_ci_check():
     assert "dashboard-v1.10.0" in check and "dashboard-v1.9.0" in check
     assert '"draft":true' in check and '"prerelease":true' in check
     assert "https://example.com/" in check
+    assert '"tag_name":"dashboard-v1.30.0"' in check  # its page is another one's
+    assert "dashboard-v1.0.0-rc1" in check
+    assert "@('1.0.10', '1.0.9', 1)" in check
+    assert '"failed`nHTTP 403"' in check
+
+
+def test_a_failed_update_check_is_tried_again_in_an_hour():
+    """A PC started with Windows is often not online 15 seconds after sign-in,
+    and GitHub's limit for requests without a token is per hour: a failure
+    must not wait a whole day."""
+    watch = _function("Watch-Updates")
+    failed = watch[watch.index("$status -cne 'ok'") :]
+    failed = failed[: failed.index("return")]
+    assert "$script:updateNextAt = (Get-Date).AddHours(1)" in failed
+    timeout = watch[watch.index("TotalSeconds -gt 60") :]
+    assert "$script:updateNextAt = (Get-Date).AddHours(1)" in timeout
 
 
 def test_the_update_check_is_documented():

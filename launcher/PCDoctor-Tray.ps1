@@ -572,9 +572,12 @@ function Update-Shortcuts([string]$Root) {
 # itself. The request is an ordinary HTTPS GET to api.github.com with a plain
 # User-Agent and no token or cookie: nothing about this PC or its user. It
 # runs in the background, so the window never waits for the network, and a
-# failure goes to launcher.log only. "Check for updates" in the window turns
-# it off (launcher.json, checkUpdates).
-$updateApi = 'https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=20'
+# failure goes to launcher.log only and is tried again an hour later (a PC
+# started with Windows is often not online yet 15 seconds after sign-in).
+# "Check for updates" in the window turns it off (launcher.json, checkUpdates).
+# 100 releases a page, GitHub's most: the collector's releases are in the
+# same list, newest first, and must not push the dashboard's off the page.
+$updateApi = 'https://api.github.com/repos/HU3YN/PC-Doctor/releases?per_page=100'
 $script:installed = Test-Path -LiteralPath $installedMarker
 $script:update = $null           # @{ version; url } once a newer release is found
 $script:updateJob = $null
@@ -620,6 +623,8 @@ function Select-NewerRelease($Releases, [string]$Current) {
         $version = $Matches[1]
         $url = [string]$release.html_url
         if ($url -cnotmatch '^https://github\.com/HU3YN/PC-Doctor/releases/tag/dashboard-v[0-9.]+\z') { continue }
+        # The page of this very release, so the button opens what the line says.
+        if ($url -cne "https://github.com/HU3YN/PC-Doctor/releases/tag/dashboard-v$version") { continue }
         if (-not $best -or (Compare-Version $version $best.version) -gt 0) { $best = @{ version = $version; url = $url } }
     }
     if ($best -and $Current -and (Compare-Version $best.version $Current) -gt 0) { return $best }
@@ -681,7 +686,8 @@ function Watch-Updates {
                 $answer = [string]($job.shell.EndInvoke($job.handle) | Select-Object -First 1)
                 $status, $body = $answer -split "`n", 2
                 if ($status -cne 'ok') {
-                    Write-LauncherLog "update check: GitHub did not answer ($body)"
+                    Write-LauncherLog "update check: GitHub did not answer ($body); trying again in an hour"
+                    $script:updateNextAt = (Get-Date).AddHours(1)
                     return
                 }
                 $releases = ConvertFrom-Json -InputObject $body
@@ -701,7 +707,8 @@ function Watch-Updates {
             }
         } elseif (((Get-Date) - $job.started).TotalSeconds -gt 60) {
             $script:updateJob = $null
-            Write-LauncherLog 'update check: no answer from GitHub in 60 seconds'
+            Write-LauncherLog 'update check: no answer from GitHub in 60 seconds; trying again in an hour'
+            $script:updateNextAt = (Get-Date).AddHours(1)
             try { [void]$job.shell.BeginStop($null, $null) } catch { }
         }
         return
@@ -3462,7 +3469,7 @@ if ($Check) {
         # The update check: the version of this copy, comparing versions,
         # and choosing the release from a made-up answer from GitHub.
         if (-not $script:version) { $failures.Add('VERSION.txt gives no version, so the update check never runs') }
-        foreach ($case in @(@('1.10.0', '1.9.0', 1), @('1.0', '1.0.0', 0), @('0.9.9', '1.0.0', -1), @('2.0.0', '10.0.0', -1), @('1.0.1', '1.0.0', 1))) {
+        foreach ($case in @(@('1.10.0', '1.9.0', 1), @('1.0', '1.0.0', 0), @('0.9.9', '1.0.0', -1), @('2.0.0', '10.0.0', -1), @('1.0.1', '1.0.0', 1), @('1.0.10', '1.0.9', 1), @('01.0', '1.0', 0))) {
             $got = Compare-Version $case[0] $case[1]
             if ($got -ne $case[2]) { $failures.Add("Compare-Version $($case[0]) $($case[1]) gave $got, not $($case[2])") }
         }
@@ -3472,6 +3479,8 @@ if ($Check) {
                 '{"tag_name":"dashboard-v2.0.0","draft":false,"prerelease":true,"html_url":"' + $page + 'dashboard-v2.0.0"},'
                 '{"tag_name":"collector-v9.0.0","draft":false,"prerelease":false,"html_url":"' + $page + 'collector-v9.0.0"},'
                 '{"tag_name":"dashboard-v1.20.0","draft":false,"prerelease":false,"html_url":"https://example.com/dashboard-v1.20.0"},'
+                '{"tag_name":"dashboard-v1.30.0","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.0.1"},'
+                '{"tag_name":"dashboard-v1.0.0-rc1","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.0.0-rc1"},'
                 '{"tag_name":"dashboard-v1.10.0","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.10.0"},'
                 '{"tag_name":"dashboard-v1.9.0","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.9.0"},'
                 '{"tag_name":"dashboard-v1.2.0-beta","draft":false,"prerelease":false,"html_url":"' + $page + 'dashboard-v1.2.0-beta"}]'
@@ -3495,6 +3504,16 @@ if ($Check) {
         $script:settings.checkUpdates = $true
         $script:update = $null
         Update-Menu
+        # A failed check (GitHub's limit, no network yet) is tried again in
+        # an hour, not a day: the answer as the request's runspace gives it.
+        $fake = [PowerShell]::Create()
+        [void]$fake.AddScript({ "failed`nHTTP 403" })
+        $script:updateJob = @{ shell = $fake; handle = $fake.BeginInvoke(); started = Get-Date }
+        while (-not $script:updateJob.handle.IsCompleted) { Start-Sleep -Milliseconds 50 }
+        $script:updateNextAt = (Get-Date).AddDays(1)
+        Watch-Updates
+        $wait = ($script:updateNextAt - (Get-Date)).TotalMinutes
+        if ($script:updateJob -or $script:update -or $wait -lt 55 -or $wait -gt 61) { $failures.Add("after a failed update check the next one is in $([int]$wait) minutes, not an hour") }
         # The real request (its answer is only printed: GitHub limits
         # requests without a token, and a busy CI address can hit it).
         if ($script:version) {

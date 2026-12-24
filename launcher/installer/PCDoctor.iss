@@ -17,6 +17,8 @@
 ; The uninstaller does the same, removes the program folder and shortcuts,
 ; then asks whether to delete the data too (default: keep it; a silent
 ; uninstall always keeps it).
+; Setup also points a "start with Windows" shortcut that a copy unzipped
+; by hand made at the installed copy, so the old copy does not start at sign-in.
 
 #ifndef AppVersion
   #error Pass /DAppVersion=<version> (Build-Installer.ps1 does)
@@ -60,6 +62,9 @@ MinVersion=10.0
 ; for anything else still holding a file, and nothing is started again.
 CloseApplications=yes
 RestartApplications=no
+; A second Setup started while one runs (a double click too many) says so
+; and stops, instead of both closing PC Doctor and copying the same files.
+SetupMutex=PCDoctorSetup-9D346251
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -126,8 +131,19 @@ begin
     Exit;
   Log('PC Doctor is running: asking it to quit');
   Handle := OpenEvent(EVENT_MODIFY_STATE, False, QuitEventName);
+  { A PC Doctor that is just starting holds its mutex a moment before it
+    makes the event: give it 5 seconds. }
+  Waited := 0;
+  while (Handle = 0) and (Waited < 5000) and CheckForMutexes(TrayMutex) do
+  begin
+    Sleep(250);
+    Waited := Waited + 250;
+    Handle := OpenEvent(EVENT_MODIFY_STATE, False, QuitEventName);
+  end;
   if Handle = 0 then
   begin
+    if not CheckForMutexes(TrayMutex) then
+      Exit;
     { A copy too old to be asked: the technician quits it. }
     Log('PC Doctor did not offer a way to ask it to quit');
     Result := False;
@@ -156,6 +172,33 @@ begin
   Result := '';
   if not ClosePCDoctor then
     Result := StillRunning;
+end;
+
+{ A "start with Windows" shortcut (the PC Doctor window makes it) that a
+  copy unzipped by hand made starts that old copy: point it at this one, as
+  the launcher itself does when it starts. Not logged for the uninstaller,
+  which removes it only if it still starts this copy (RemoveStartupShortcut). }
+procedure PointStartupShortcutHere;
+var
+  Link: String;
+begin
+  Link := ExpandConstant('{userstartup}\PC Doctor.lnk');
+  if not FileExists(Link) then
+    Exit;
+  Log('Pointing the start-with-Windows shortcut at this copy');
+  try
+    CreateShellLink(Link, 'PC Doctor dashboard', ExpandConstant('{app}\python\pythonw.exe'),
+      '-I "' + ExpandConstant('{app}\app\launcher\start.pyw') + '" --background',
+      ExpandConstant('{app}'), ExpandConstant('{app}\app\launcher\pcdoctor.ico'), 0, SW_SHOWNORMAL);
+  except
+    Log('Could not change the start-with-Windows shortcut: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    PointStartupShortcutHere;
 end;
 
 { A string as it is stored in UTF-16 inside a shortcut file. }

@@ -6,7 +6,8 @@
 
 .DESCRIPTION
     1. A silent install for this user: the program files, the Start menu and
-       desktop shortcuts, the Settings > Apps entry.
+       desktop shortcuts, the Settings > Apps entry, and a start-with-Windows
+       shortcut that a copy unzipped elsewhere made now starts this copy.
     2. Unless -SkipCheck: the installed copy's own PCDoctor-Tray.ps1 -Check
        (server, window, Check this PC, CPU load test, update check), with
        its data in a throwaway folder, and it must find its folder safe.
@@ -14,7 +15,7 @@
        must close it first and keep the data folder.
     4. Start it again, then the silent uninstall: it must close it, remove
        the program folder, the shortcuts and the Settings > Apps entry, and
-       keep the data folder.
+       keep the data folder, and remove the start-with-Windows shortcut.
     Uses the real per-user places (%LOCALAPPDATA%\Programs\PC Doctor and
     %LOCALAPPDATA%\PC Doctor), so run it only where that does no harm.
 
@@ -37,6 +38,7 @@ $app = Join-Path $env:LOCALAPPDATA 'Programs\PC Doctor'
 $homeDir = Join-Path $env:LOCALAPPDATA 'PC Doctor'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PC Doctor.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PC Doctor.lnk'
+$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'PC Doctor.lnk'
 $logs = Join-Path ([System.IO.Path]::GetTempPath()) "pcdoctor-setup-test-$PID"
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 
@@ -77,8 +79,18 @@ function Start-Installed {
 }
 
 try {
-    # 1. Install.
+    # 1. Install, over a start-with-Windows shortcut that a copy unzipped
+    #    by hand made (the PC Doctor window's Set-Shortcut).
+    $old = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
+    $old.TargetPath = 'C:\PC Doctor zip\PCDoctor\python\pythonw.exe'
+    $old.Arguments = '-I "C:\PC Doctor zip\PCDoctor\app\launcher\start.pyw" --background'
+    $old.Save()
     Invoke-Setup 'install'
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
+    if ($link.TargetPath -ne "$app\python\pythonw.exe" -or $link.Arguments -ne "-I `"$app\app\launcher\start.pyw`" --background") {
+        throw "After the install the start-with-Windows shortcut starts '$($link.TargetPath) $($link.Arguments)'."
+    }
+    'install: the start-with-Windows shortcut now starts the installed copy'
     foreach ($path in @("$app\python\pythonw.exe", "$app\app\launcher\PCDoctor-Tray.ps1", "$app\VERSION.txt", "$app\INSTALLED.txt", "$app\unins000.exe", $menu, $desktop)) {
         if (-not (Test-Path -LiteralPath $path)) { throw "Missing after the install: $path" }
     }
@@ -138,7 +150,7 @@ try {
         throw 'The uninstaller left the program folder.'
     }
     if ((Get-Server).Count) { throw 'PC Doctor was still running after the uninstall.' }
-    foreach ($path in @($menu, $desktop)) { if (Test-Path -LiteralPath $path) { throw "The uninstaller left $path." } }
+    foreach ($path in @($menu, $desktop, $startup)) { if (Test-Path -LiteralPath $path) { throw "The uninstaller left $path." } }
     if (Get-AppsEntry) { throw 'PC Doctor is still in Settings > Apps after the uninstall.' }
     if (-not (Test-Path -LiteralPath (Join-Path $homeDir 'data'))) { throw 'The silent uninstall deleted the data folder (it must keep it).' }
     'uninstall: closed PC Doctor, removed the program, shortcuts and Settings > Apps entry, kept the data'
@@ -147,6 +159,7 @@ try {
     Write-Host "FAIL: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 } finally {
+    Remove-Item -LiteralPath $startup -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|pcdoctor_api' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
