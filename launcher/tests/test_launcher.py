@@ -1689,3 +1689,27 @@ def test_the_readmes_start_with_the_download():
     assert "Diagnose this PC now" in top and "More info" in top
     assert "DOWNLOAD AND DIAGNOSE" in README[: README.index("INSTALL WITH SETUP")]
     assert "Diagnose this PC now" in README
+
+
+def test_a_workup_steps_uploads_carry_the_workups_id_as_session():
+    """The server groups the runs of one workup or diagnosis by the upload's
+    session field; anything but its format is a 422 that fails the upload."""
+    assert "'^[0-9a-f-]{36}\\z'" in _function("Get-UploadSession")
+    step = _function("Start-WorkupStep")
+    assert (
+        "if ($w.bench) { $job.session = Get-UploadSession ([string]$w.bench.id) }"
+        in step
+    )
+    watch = _function("Watch-Check")
+    assert "$session = Get-UploadSession ([string]$job.session)" in watch
+    assert (
+        "if ($session) { $content.Add((New-Object System.Net.Http.StringContent($session)), 'session') }"
+        in watch
+    )
+    assert (
+        watch.index("$content.Add($file, 'file'")
+        < watch.index("'session')")
+        < watch.index("PostAsync(")
+    )
+    check = TRAY[TRAY.index("if ($Check) {") :]
+    assert "Get-UploadSession $sessionId" in check

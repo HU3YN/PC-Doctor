@@ -911,6 +911,13 @@ function Start-Check([string]$Mode) {
     Start-WindowJob -Mode $(if ($Mode -eq 'Capture') { 'capture' } else { 'check' }) -Options $options
 }
 
+function Get-UploadSession([string]$Id) {
+    # The upload's session field: a workup's job id (a GUID), or '' when it
+    # is not one. The server refuses anything else, which would fail the upload.
+    if ($Id -cmatch '^[0-9a-f-]{36}\z') { return $Id }
+    return ''
+}
+
 function Get-ZipKind([string]$Name) {
     # Which kind of run wrote a zip in the runs folder, by its name (the
     # names the collector's scripts give them).
@@ -1037,6 +1044,10 @@ function Watch-Check {
     $file = New-Object System.Net.Http.StreamContent($stream)
     $file.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/zip')
     $content.Add($file, 'file', [System.IO.Path]::GetFileName($job.zip))
+    # A workup's steps carry its id, so the server groups exactly these runs
+    # (two customers' identical laptops never merge). Left out if not set.
+    $session = Get-UploadSession ([string]$job.session)
+    if ($session) { $content.Add((New-Object System.Net.Http.StringContent($session)), 'session') }
     $job.upload = @{ client = $client; stream = $stream; task = $client.PostAsync("$script:direct/api/runs", $content) }
     Write-LauncherLog "sending $([System.IO.Path]::GetFileName($job.zip)) ($size bytes) to PC Doctor"
     Update-Menu
@@ -1443,6 +1454,7 @@ function Start-WorkupStep {
     if ($w.index -ge $w.steps.Count) { Complete-Workup; return }
     $step = $w.steps[$w.index]
     $job = @{ before = $w.before; started = Get-Date; since = $w.started; limit = $step.limit; zip = $null; size = -1; upload = $null; kind = $step.kind; workup = $true }
+    if ($w.bench) { $job.session = Get-UploadSession ([string]$w.bench.id) }
     if ($step.progress) { $job.progress = $step.progress; $job.lastSign = Get-Date }
     $step.status = 'running'
     $w.job = $job
@@ -4095,6 +4107,12 @@ if ($Check) {
         $diagnoseAll = Get-DiagnoseSteps -DiskReady $true
         if (($diagnoseAll -join ',') -ne 'check,disk,network,cpu,memory') { $failures.Add("the diagnosis's steps read '$($diagnoseAll -join ',')'") }
         if (((Get-DiagnoseSteps -DiskReady $false) -join ',') -ne 'check,network,cpu,memory') { $failures.Add('without room on the Windows drive the diagnosis still runs the disk test') }
+        # A workup step's upload carries the workup's id, only as a GUID.
+        $sessionId = [guid]::NewGuid().ToString()
+        if ((Get-UploadSession $sessionId) -cne $sessionId) { $failures.Add("the upload session '$sessionId' was dropped") }
+        foreach ($bad in @('', $sessionId.ToUpperInvariant(), 'abc', "$sessionId x", ('a' * 36) + "`n")) {
+            if (Get-UploadSession $bad) { $failures.Add("the upload session '$bad' was taken") }
+        }
         $linkKey = 'AbCdEfGhIjKlMnOpQrStUvWxYz_-0123456789abcd'
         foreach ($case in @(
                 @('abc123', '', '/runs/abc123/health'),
