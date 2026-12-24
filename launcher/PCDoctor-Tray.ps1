@@ -1772,6 +1772,7 @@ $script:benchReady = $false
 $script:runningBenchJob = $null        # the running job
 $script:benchLast = $null       # the last one that ended, shown until the next starts
 $script:benchHistory = New-Object System.Collections.Generic.List[object]
+$script:benchStatusErrorAt = [datetime]::MinValue
 $script:benchStatusAt = [datetime]::MinValue
 $script:eventLogs = $null
 $script:bundleOnNetwork = $false
@@ -2777,21 +2778,35 @@ function Write-BenchStatus([switch]$Force) {
     $script:benchStatusAt = Get-Date
     $shown = $script:runningBenchJob
     if (-not $shown) { $shown = $script:benchLast }
-    $status = [ordered]@{
-        v = 1
-        updated_at = (Format-BenchTime (Get-Date))
-        app_version = $(if ($script:version) { $script:version } else { '0.0.0' })
-        busy = $busy
-        job = (ConvertTo-BenchJobStatus $shown)
-        history = $script:benchHistory.ToArray()
-    }
     $temporary = "$benchStatusFile.tmp"
     try {
+        $status = [ordered]@{
+            v = 1
+            updated_at = (Format-BenchTime (Get-Date))
+            app_version = $(if ($script:version) { $script:version } else { '0.0.0' })
+            busy = $busy
+            job = (ConvertTo-BenchJobStatus $shown)
+            history = $script:benchHistory.ToArray()
+        }
         [System.IO.File]::WriteAllText($temporary, (ConvertTo-Json -InputObject $status -Depth 12 -Compress), $benchUtf8)
-        if (Test-Path -LiteralPath $benchStatusFile) { [System.IO.File]::Replace($temporary, $benchStatusFile, $null) }
-        else { [System.IO.File]::Move($temporary, $benchStatusFile) }
+        if (-not (Test-Path -LiteralPath $benchStatusFile)) { [System.IO.File]::Move($temporary, $benchStatusFile) }
+        else {
+            try { [System.IO.File]::Replace($temporary, $benchStatusFile, $null) }
+            catch {
+                # Replace needs to delete the old file, which fails while the
+                # server has it open (CI, 2026-12-24: the status stayed at
+                # its first write). Copying over it only needs write access;
+                # a read caught half way is refused by the server and the
+                # next second's write is whole again.
+                [System.IO.File]::Copy($temporary, $benchStatusFile, $true)
+                Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+            }
+        }
     } catch {
-        # The server reading it just then: again next second.
+        if (((Get-Date) - $script:benchStatusErrorAt).TotalSeconds -ge 60) {
+            $script:benchStatusErrorAt = Get-Date
+            Write-LauncherLog "test center: status.json not written: $($_.Exception.Message)"
+        }
         $script:benchStatusAt = [datetime]::MinValue
     }
 }
@@ -3373,6 +3388,19 @@ if ($script:openFolder) { Write-LauncherLog "folder: other accounts on this PC c
 $script:bundleOnNetwork = Test-BundleOnNetwork
 if ($script:bundleOnNetwork) { Write-LauncherLog 'folder: on a network drive, so the tests run without administrator rights' }
 
+
+function Test-CheckWindowVisible($Process) {
+    # A window someone could see: a process can own an invisible top-level
+    # window (an input method's, say) with a non-zero MainWindowHandle.
+    $handle = [IntPtr]::Zero
+    try { $handle = $Process.MainWindowHandle } catch { return $false }
+    if ($handle -eq [IntPtr]::Zero) { return $false }
+    if (-not ('PCDoctorCheck.Window' -as [type])) {
+        Add-Type -Namespace 'PCDoctorCheck' -Name 'Window' -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr hWnd);'
+    }
+    return [PCDoctorCheck.Window]::IsWindowVisible($handle)
+}
+
 if ($Check) {
     Write-Host "folder open to other accounts: $(if ($script:openFolder) { $script:openFolder } else { 'no' })"
     Write-Host "version: $(if ($script:version) { $script:version } else { 'unknown' }); installed by Setup: $(if ($script:installed) { 'yes' } else { 'no' })"
@@ -3700,7 +3728,7 @@ if ($Check) {
                     if ($job.progress) { $seen.progress = $true }
                     if ($job.process) {
                         if (-not $running) { $running = Get-Date }
-                        try { $job.process.Refresh(); if ($job.process.MainWindowHandle -ne [IntPtr]::Zero) { $seen.visible = $true } } catch { }
+                        try { $job.process.Refresh(); if (Test-CheckWindowVisible $job.process) { $seen.visible = $true } } catch { }
                         if (-not $seen.asked) {
                             # One test at a time, from the window or the Test center.
                             $seen.asked = $true
@@ -3786,7 +3814,7 @@ if ($Check) {
             if (-not $answer.process) { $failures.Add("the hidden start in a runspace failed: $($answer.error)") }
             else {
                 $answer.process.Refresh()
-                if ($answer.process.MainWindowHandle -ne [IntPtr]::Zero) { $failures.Add('the hidden start in a runspace showed a window') }
+                if (Test-CheckWindowVisible $answer.process) { $failures.Add('the hidden start in a runspace showed a window') }
                 if (-not $answer.process.WaitForExit(30000)) { $failures.Add('the hidden test process did not end') }
                 elseif ($answer.process.ExitCode -ne 7) { $failures.Add("the hidden test process's exit code read $($answer.process.ExitCode), not 7") }
                 else { Write-Host 'hidden start in a runspace: started, no window, exit code 7' }
@@ -3852,7 +3880,13 @@ if ($Check) {
 
         # Stop, from the Test center: the network test ends early and its
         # result so far is still sent; the monitor ends.
-        if (Test-ScriptTakesProgress -Path (Join-Path $collectorDir 'Test-PCDoctorNetwork.ps1')) {
+        if ($script:openFolder) {
+            # The network test never asks for administrator rights, so the
+            # folder guard always applies to it: from a folder other accounts
+            # can change (the unzipped bundle on the CI runner) it is refused,
+            # which is right. The installed copy's check runs it.
+            Write-Host 'network test, stopped after 20 seconds: refused here, the folder is open to other accounts (right); the installed copy tests it'
+        } elseif (Test-ScriptTakesProgress -Path (Join-Path $collectorDir 'Test-PCDoctorNetwork.ps1')) {
             Write-Host 'network test, stopped after 20 seconds'
             $netId = [guid]::NewGuid().ToString()
             Send-CheckRequest -Id $netId -Body '"action":"start","kind":"network","options":{"seconds":600}'
