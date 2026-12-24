@@ -1091,11 +1091,14 @@ def _cross_checks(parts: dict[str, _Part], labels: dict[str, str]) -> None:
         if key.startswith("storage:") and c.tested_by == "disk_test" and c.quality == "high"
     ]
     for key, entry in parts.items():
+        # A clean test only disagrees when it is another test: the network
+        # test's passed Wi-Fi check does not contradict its own lost pings.
         found = {p.code for p in entry.problems}
+        by = {p.tested_by for p in entry.problems}
         tests = [
             c
             for c in entry.covers
-            if c.quality == "high" and c.tested_by != "check" and c.code not in found
+            if c.quality == "high" and c.tested_by not in ("check", *by) and c.code not in found
         ]
         names = " and the ".join(sorted({_test_name(c.tested_by) for c in tests}))
         history = [p for p in entry.problems if p.source == "history"]

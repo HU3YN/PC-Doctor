@@ -406,3 +406,11 @@ def test_a_newer_check_of_other_drives_keeps_an_older_drive_finding():
     healed = one_run(id="new", disks=DISKS, checks=checks)
     parts = by_part(build_verdict([old, healed]))
     assert parts["storage:C"]["action"] == "ok"
+
+
+def test_a_tests_own_passed_checks_do_not_contradict_its_findings():
+    # The owner's Wi-Fi: lost pings, while the same network test's signal
+    # check passed. That is not "another test ran clean".
+    network = by_part(build_verdict(runs("desktop")))["network_adapter"]
+    assert network["confidence"] == "medium"
+    assert "ran clean" not in network["why"]
