@@ -1,0 +1,1514 @@
+{
+ "about": "An HP Spectre x360 laptop, 2026-12-18: two checks, then the disk, CPU, network and memory tests (analysis results only, reduced).",
+ "runs": [
+  {
+   "id": "run1-quick",
+   "mode": "quick",
+   "started_at": "2026-12-19T06:08:34Z",
+   "findings": [
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "severity": "info",
+     "title": "Firmware lowered the CPU's speed to save power (11 events)",
+     "summary": "Windows logged 11 events in the last 30 days saying the processor's speed was limited by the PC's own firmware. The longest total for one processor was about 31038 minutes. On a laptop this is usually routine power management: the firmware lowers the processor's speed on battery, when the battery saver is on, or to keep a thin laptop cool and quiet. This laptop ran on battery for 300 of the last 321 entries in its battery report. Nothing else in this run shows the CPU held back under load, so on its own this is not a fault. It matters only if the laptop is slow under load while plugged into its own charger.",
+     "next_checks": [
+      "If the laptop feels slow, plug in its own charger, set Windows to Best performance (Settings > System > Power), and run the CPU load test: a CPU that holds its base speed under load is fine.",
+      "If it is slow on the charger too: check CPU temperatures, clean the vents and update the BIOS."
+     ],
+     "evidence": {
+      "laptop": true,
+      "count": 11,
+      "first": "2026-11-20T23:34:13Z",
+      "last": "2026-12-18T08:35:43Z",
+      "longest_total_seconds": 1862278,
+      "cpu_perf_median_pct": null
+     }
+    },
+    {
+     "code": "safety.bitlocker_on",
+     "category": "os",
+     "severity": "info",
+     "title": "BitLocker is on for drive C:",
+     "summary": "Drive C: is encrypted with BitLocker (or Windows device encryption). Make sure the customer has the BitLocker recovery key before a BIOS or firmware update, or a motherboard, TPM or drive change: without it, Windows can ask for the key at the next start and the data may be locked out for good.",
+     "next_checks": [
+      "Before any work, ask the customer for the recovery key (48 digits). With a Microsoft account it is at aka.ms/myrecoverykey, signed in as them; a work PC's IT department has it; otherwise it was printed or saved when BitLocker was set up.",
+      "Before a BIOS update, suspend BitLocker (Control Panel > BitLocker Drive Encryption > Suspend protection) so the next start does not ask for the key.",
+      "If the key cannot be found, back up the customer's files first, while Windows still starts."
+     ],
+     "evidence": {
+      "drives": [
+       "C:"
+      ],
+      "suspended": []
+     }
+    },
+    {
+     "code": "safety.no_restore_point",
+     "category": "os",
+     "severity": "info",
+     "title": "System Restore is off",
+     "summary": "System Restore (system protection) is turned off, so Windows cannot be put back to an earlier state if a driver or an update goes wrong during the repair.",
+     "next_checks": [
+      "Make a restore point before you change drivers, updates or settings: Start > type 'Create a restore point' > select the Windows drive > Configure > Turn on system protection (if it is off) > OK > Create."
+     ],
+     "evidence": {
+      "enabled": false
+     }
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "severity": "info",
+     "title": "Graphics driver is 80 months old: Intel(R) Iris(R) Plus Graphics",
+     "summary": "The driver for Intel(R) Iris(R) Plus Graphics is dated 2020-04-11 (version 26.20.100.8141). Newer games may run slower or crash on a driver this old. It is not a fault by itself - and on a stable machine that only runs older software, leaving it is reasonable.",
+     "next_checks": [
+      "Install the current driver from the GPU maker.",
+      "If problems started after an update instead, roll back one version."
+     ],
+     "evidence": {
+      "gpu": "Intel(R) Iris(R) Plus Graphics",
+      "driver_version": "26.20.100.8141",
+      "driver_date": "2020-04-11",
+      "age_months": 80
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "power.battery_wear_fast",
+     "category": "power",
+     "title": "Battery wear over time",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_cycles_high",
+     "category": "power",
+     "title": "Battery charge cycles",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_calibration",
+     "category": "power",
+     "title": "Battery gauge calibration",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_drain_high",
+     "category": "power",
+     "title": "Battery run time",
+     "status": "passed"
+    },
+    {
+     "code": "hardware.whea_fatal",
+     "category": "cpu",
+     "title": "Fatal hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "hardware.whea_corrected",
+     "category": "cpu",
+     "title": "Corrected hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "power.unexpected_shutdown",
+     "category": "power",
+     "title": "Unexpected shutdowns",
+     "status": "passed"
+    },
+    {
+     "code": "stability.bluescreen",
+     "category": "os",
+     "title": "Blue screens",
+     "status": "passed"
+    },
+    {
+     "code": "gpu.driver_timeout",
+     "category": "gpu",
+     "title": "Graphics driver resets",
+     "status": "passed"
+    },
+    {
+     "code": "storage.io_errors",
+     "category": "storage",
+     "title": "Disk and file-system errors",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "title": "CPU speed limited by firmware",
+     "status": "found"
+    },
+    {
+     "code": "safety.bitlocker_on",
+     "category": "os",
+     "title": "Drive encryption (BitLocker)",
+     "status": "found"
+    },
+    {
+     "code": "safety.windows_not_activated",
+     "category": "os",
+     "title": "Windows activation",
+     "status": "passed"
+    },
+    {
+     "code": "safety.no_restore_point",
+     "category": "os",
+     "title": "System Restore",
+     "status": "found"
+    },
+    {
+     "code": "os.many_startup_items",
+     "category": "os",
+     "title": "Programs starting with Windows",
+     "status": "passed"
+    },
+    {
+     "code": "os.startup_from_temp",
+     "category": "os",
+     "title": "Startup programs in a Temp folder",
+     "status": "passed"
+    },
+    {
+     "code": "os.unsigned_startup",
+     "category": "os",
+     "title": "Unsigned startup programs",
+     "status": "passed"
+    },
+    {
+     "code": "os.startup_missing_file",
+     "category": "os",
+     "title": "Startup entries for missing files",
+     "status": "passed"
+    },
+    {
+     "code": "storage.disk_unhealthy",
+     "category": "storage",
+     "title": "Disk health status",
+     "status": "passed"
+    },
+    {
+     "code": "storage.ssd_worn",
+     "category": "storage",
+     "title": "SSD wear",
+     "status": "passed"
+    },
+    {
+     "code": "storage.drive_hot",
+     "category": "thermal",
+     "title": "Drive temperature",
+     "status": "passed"
+    },
+    {
+     "code": "storage.low_space",
+     "category": "storage",
+     "title": "Free disk space",
+     "status": "passed"
+    },
+    {
+     "code": "storage.windows_on_hdd",
+     "category": "storage",
+     "title": "Windows drive type",
+     "status": "passed"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "found"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_worn",
+     "category": "power",
+     "title": "Laptop battery health",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.shutdown",
+     "category": "thermal",
+     "title": "Thermal shutdowns",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz",
+    "gpu": "Intel(R) Iris(R) Plus Graphics",
+    "ram_gb": 16,
+    "ram_modules": 2,
+    "motherboard": "HP 86F9",
+    "system": "HP HP Spectre x360 Convertible 13t-aw000",
+    "type": "laptop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": [
+    {
+     "number": 0,
+     "name": "SK hynix PC601 HFS001TD9TNG-L2A0A",
+     "bus": "NVMe",
+     "letters": [
+      "C"
+     ],
+     "system": true
+    }
+   ],
+   "facts": {}
+  },
+  {
+   "id": "run2-quick",
+   "mode": "quick",
+   "started_at": "2026-12-19T06:10:54Z",
+   "findings": [
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "severity": "info",
+     "title": "Firmware lowered the CPU's speed to save power (11 events)",
+     "summary": "Windows logged 11 events in the last 30 days saying the processor's speed was limited by the PC's own firmware. The longest total for one processor was about 31038 minutes. On a laptop this is usually routine power management: the firmware lowers the processor's speed on battery, when the battery saver is on, or to keep a thin laptop cool and quiet. This laptop ran on battery for 300 of the last 321 entries in its battery report. Nothing else in this run shows the CPU held back under load, so on its own this is not a fault. It matters only if the laptop is slow under load while plugged into its own charger.",
+     "next_checks": [
+      "If the laptop feels slow, plug in its own charger, set Windows to Best performance (Settings > System > Power), and run the CPU load test: a CPU that holds its base speed under load is fine.",
+      "If it is slow on the charger too: check CPU temperatures, clean the vents and update the BIOS."
+     ],
+     "evidence": {
+      "laptop": true,
+      "count": 11,
+      "first": "2026-11-20T23:34:13Z",
+      "last": "2026-12-18T08:35:43Z",
+      "longest_total_seconds": 1862278,
+      "cpu_perf_median_pct": null
+     }
+    },
+    {
+     "code": "safety.bitlocker_on",
+     "category": "os",
+     "severity": "info",
+     "title": "BitLocker is decrypting drive C:",
+     "summary": "Drive C: is encrypted with BitLocker (or Windows device encryption). Make sure the customer has the BitLocker recovery key before a BIOS or firmware update, or a motherboard, TPM or drive change: without it, Windows can ask for the key at the next start and the data may be locked out for good. Right now BitLocker is decrypting C: (36% still encrypted). While it works the drive is busy and slower than normal, so a disk test run now is not a fair measure. Once decryption finishes the drive is no longer encrypted and no key is needed; until then it still is.",
+     "next_checks": [
+      "Before any work, ask the customer for the recovery key (48 digits). With a Microsoft account it is at aka.ms/myrecoverykey, signed in as them; a work PC's IT department has it; otherwise it was printed or saved when BitLocker was set up.",
+      "Before a BIOS update, suspend BitLocker (Control Panel > BitLocker Drive Encryption > Suspend protection) so the next start does not ask for the key.",
+      "If the key cannot be found, back up the customer's files first, while Windows still starts."
+     ],
+     "evidence": {
+      "drives": [
+       "C:"
+      ],
+      "suspended": [
+       "C:"
+      ],
+      "converting": {
+       "C:": "decrypting C: (36% still encrypted)"
+      }
+     }
+    },
+    {
+     "code": "safety.no_restore_point",
+     "category": "os",
+     "severity": "info",
+     "title": "System Restore is off",
+     "summary": "System Restore (system protection) is turned off, so Windows cannot be put back to an earlier state if a driver or an update goes wrong during the repair.",
+     "next_checks": [
+      "Make a restore point before you change drivers, updates or settings: Start > type 'Create a restore point' > select the Windows drive > Configure > Turn on system protection (if it is off) > OK > Create."
+     ],
+     "evidence": {
+      "enabled": false
+     }
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "severity": "info",
+     "title": "Graphics driver is 80 months old: Intel(R) Iris(R) Plus Graphics",
+     "summary": "The driver for Intel(R) Iris(R) Plus Graphics is dated 2020-04-11 (version 26.20.100.8141). Newer games may run slower or crash on a driver this old. It is not a fault by itself - and on a stable machine that only runs older software, leaving it is reasonable.",
+     "next_checks": [
+      "Install the current driver from the GPU maker.",
+      "If problems started after an update instead, roll back one version."
+     ],
+     "evidence": {
+      "gpu": "Intel(R) Iris(R) Plus Graphics",
+      "driver_version": "26.20.100.8141",
+      "driver_date": "2020-04-11",
+      "age_months": 80
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "power.battery_wear_fast",
+     "category": "power",
+     "title": "Battery wear over time",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_cycles_high",
+     "category": "power",
+     "title": "Battery charge cycles",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_calibration",
+     "category": "power",
+     "title": "Battery gauge calibration",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_drain_high",
+     "category": "power",
+     "title": "Battery run time",
+     "status": "passed"
+    },
+    {
+     "code": "hardware.whea_fatal",
+     "category": "cpu",
+     "title": "Fatal hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "hardware.whea_corrected",
+     "category": "cpu",
+     "title": "Corrected hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "power.unexpected_shutdown",
+     "category": "power",
+     "title": "Unexpected shutdowns",
+     "status": "passed"
+    },
+    {
+     "code": "stability.bluescreen",
+     "category": "os",
+     "title": "Blue screens",
+     "status": "passed"
+    },
+    {
+     "code": "gpu.driver_timeout",
+     "category": "gpu",
+     "title": "Graphics driver resets",
+     "status": "passed"
+    },
+    {
+     "code": "storage.io_errors",
+     "category": "storage",
+     "title": "Disk and file-system errors",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "title": "CPU speed limited by firmware",
+     "status": "found"
+    },
+    {
+     "code": "safety.bitlocker_on",
+     "category": "os",
+     "title": "Drive encryption (BitLocker)",
+     "status": "found"
+    },
+    {
+     "code": "safety.windows_not_activated",
+     "category": "os",
+     "title": "Windows activation",
+     "status": "passed"
+    },
+    {
+     "code": "safety.no_restore_point",
+     "category": "os",
+     "title": "System Restore",
+     "status": "found"
+    },
+    {
+     "code": "os.many_startup_items",
+     "category": "os",
+     "title": "Programs starting with Windows",
+     "status": "passed"
+    },
+    {
+     "code": "os.startup_from_temp",
+     "category": "os",
+     "title": "Startup programs in a Temp folder",
+     "status": "passed"
+    },
+    {
+     "code": "os.unsigned_startup",
+     "category": "os",
+     "title": "Unsigned startup programs",
+     "status": "passed"
+    },
+    {
+     "code": "os.startup_missing_file",
+     "category": "os",
+     "title": "Startup entries for missing files",
+     "status": "passed"
+    },
+    {
+     "code": "storage.disk_unhealthy",
+     "category": "storage",
+     "title": "Disk health status",
+     "status": "passed"
+    },
+    {
+     "code": "storage.ssd_worn",
+     "category": "storage",
+     "title": "SSD wear",
+     "status": "passed"
+    },
+    {
+     "code": "storage.drive_hot",
+     "category": "thermal",
+     "title": "Drive temperature",
+     "status": "passed"
+    },
+    {
+     "code": "storage.low_space",
+     "category": "storage",
+     "title": "Free disk space",
+     "status": "passed"
+    },
+    {
+     "code": "storage.windows_on_hdd",
+     "category": "storage",
+     "title": "Windows drive type",
+     "status": "passed"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "found"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "power.battery_worn",
+     "category": "power",
+     "title": "Laptop battery health",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.shutdown",
+     "category": "thermal",
+     "title": "Thermal shutdowns",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz",
+    "gpu": "Intel(R) Iris(R) Plus Graphics",
+    "ram_gb": 16,
+    "ram_modules": 2,
+    "motherboard": "HP 86F9",
+    "system": "HP HP Spectre x360 Convertible 13t-aw000",
+    "type": "laptop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": [
+    {
+     "number": 0,
+     "name": "SK hynix PC601 HFS001TD9TNG-L2A0A",
+     "bus": "NVMe",
+     "letters": [
+      "C"
+     ],
+     "system": true
+    }
+   ],
+   "facts": {}
+  },
+  {
+   "id": "run3-disk_test",
+   "mode": "disk_test",
+   "started_at": "2026-12-19T06:11:18Z",
+   "findings": [
+    {
+     "code": "storage.slow_disk",
+     "category": "storage",
+     "severity": "warning",
+     "title": "C: (SK hynix PC601 HFS001TD9TNG-L2A0A) is far slower than a working NVMe SSD",
+     "summary": "PC Doctor's disk test measured C: (SK hynix PC601 HFS001TD9TNG-L2A0A): sequential reads at 253 MB/s (a working NVMe SSD does at least 800, usually 1,500 to 7,000 MB/s). That is far below the slowest working drive of this kind, so the PC will feel slow to start, open programs and load games.",
+     "next_checks": [
+      "Look at this run's other storage findings first: a drive with wear, reallocated sectors or uncorrectable errors that is also slow is failing. Back up first.",
+      "Run the test again with every other program closed (and after Windows updates finish), to rule out something else using the drive.",
+      "Check the drive's temperature under load: an NVMe drive without a heatsink can slow itself down to a fraction of its speed when hot.",
+      "Check which M.2 slot it is in: some slots share lanes or run at PCIe x1/x2 or an older PCIe version (the motherboard manual says which).",
+      "Update the drive's firmware with its maker's tool."
+     ],
+     "evidence": {
+      "drive_letter": "C",
+      "disk_name": "SK hynix PC601 HFS001TD9TNG-L2A0A",
+      "media_type": "SSD",
+      "bus_type": "NVMe",
+      "file_gb": 1.0,
+      "results": {
+       "seq_read": {
+        "mb_per_s": 253.3,
+        "iops": 242.0,
+        "latency_median_ms": 1.355,
+        "latency_p99_ms": 46.05
+       },
+       "seq_write": {
+        "mb_per_s": 351.2,
+        "iops": 335.0,
+        "latency_median_ms": 1.082,
+        "latency_p99_ms": 43.804
+       },
+       "rand_read_qd1": {
+        "mb_per_s": 1.4,
+        "iops": 346.0,
+        "latency_median_ms": 0.388,
+        "latency_p99_ms": 34.978
+       },
+       "rand_write_qd1": {
+        "mb_per_s": 1.5,
+        "iops": 358.0,
+        "latency_median_ms": 0.223,
+        "latency_p99_ms": 37.702
+       },
+       "rand_read_qd32": {
+        "mb_per_s": 98.9,
+        "iops": 24135.0,
+        "latency_median_ms": 0.253,
+        "latency_p99_ms": 30.868
+       },
+       "rand_write_qd32": {
+        "mb_per_s": 59.4,
+        "iops": 14508.0,
+        "latency_median_ms": 0.266,
+        "latency_p99_ms": 27.93
+       }
+      },
+      "kind": "nvme",
+      "floors": {
+       "seq_read_mb_s": 800,
+       "seq_write_mb_s": 150,
+       "qd1_read_median_ms": 1.0,
+       "qd1_read_p99_ms": 50
+      },
+      "slow": [
+       "sequential reads at 253 MB/s (a working NVMe SSD does at least 800, usually 1,500 to 7,000 MB/s)"
+      ]
+     }
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "severity": "info",
+     "title": "Graphics driver is 80 months old: Intel(R) Iris(R) Plus Graphics",
+     "summary": "The driver for Intel(R) Iris(R) Plus Graphics is dated 2020-04-11 (version 26.20.100.8141). Newer games may run slower or crash on a driver this old. It is not a fault by itself - and on a stable machine that only runs older software, leaving it is reasonable.",
+     "next_checks": [
+      "Install the current driver from the GPU maker.",
+      "If problems started after an update instead, roll back one version."
+     ],
+     "evidence": {
+      "gpu": "Intel(R) Iris(R) Plus Graphics",
+      "driver_version": "26.20.100.8141",
+      "driver_date": "2020-04-11",
+      "age_months": 80
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "storage.slow_disk",
+     "category": "storage",
+     "title": "PC Doctor disk test speed",
+     "status": "found"
+    },
+    {
+     "code": "storage.disk_test_errors",
+     "category": "storage",
+     "title": "PC Doctor disk test errors",
+     "status": "passed"
+    },
+    {
+     "code": "storage.disk_unhealthy",
+     "category": "storage",
+     "title": "Disk health status",
+     "status": "passed"
+    },
+    {
+     "code": "storage.ssd_worn",
+     "category": "storage",
+     "title": "SSD wear",
+     "status": "passed"
+    },
+    {
+     "code": "storage.drive_hot",
+     "category": "thermal",
+     "title": "Drive temperature",
+     "status": "passed"
+    },
+    {
+     "code": "storage.low_space",
+     "category": "storage",
+     "title": "Free disk space",
+     "status": "passed"
+    },
+    {
+     "code": "storage.windows_on_hdd",
+     "category": "storage",
+     "title": "Windows drive type",
+     "status": "passed"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "found"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz",
+    "gpu": "Intel(R) Iris(R) Plus Graphics",
+    "ram_gb": 16,
+    "ram_modules": 2,
+    "motherboard": "HP 86F9",
+    "system": "HP HP Spectre x360 Convertible 13t-aw000",
+    "type": "laptop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": [
+    {
+     "number": 0,
+     "name": "SK hynix PC601 HFS001TD9TNG-L2A0A",
+     "bus": "NVMe",
+     "letters": [
+      "C"
+     ],
+     "system": true
+    }
+   ],
+   "facts": {}
+  },
+  {
+   "id": "run4-stress",
+   "mode": "stress",
+   "started_at": "2026-12-19T06:15:29Z",
+   "findings": [
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "severity": "info",
+     "title": "Firmware lowered the CPU's speed to save power (11 events)",
+     "summary": "Windows logged 11 events in the last 30 days saying the processor's speed was limited by the PC's own firmware. The longest total for one processor was about 31038 minutes. On a laptop this is usually routine power management: the firmware lowers the processor's speed on battery, when the battery saver is on, or to keep a thin laptop cool and quiet. Nothing else in this run shows the CPU held back under load, so on its own this is not a fault. It matters only if the laptop is slow under load while plugged into its own charger.",
+     "next_checks": [
+      "If the laptop feels slow, plug in its own charger, set Windows to Best performance (Settings > System > Power), and run the CPU load test: a CPU that holds its base speed under load is fine.",
+      "If it is slow on the charger too: check CPU temperatures, clean the vents and update the BIOS."
+     ],
+     "evidence": {
+      "laptop": true,
+      "count": 11,
+      "first": "2026-11-20T23:34:13Z",
+      "last": "2026-12-18T08:35:43Z",
+      "longest_total_seconds": 1862278,
+      "cpu_perf_median_pct": 174.0
+     }
+    },
+    {
+     "code": "cpu.stress_errors",
+     "category": "cpu",
+     "severity": "info",
+     "title": "CPU load test: no calculation errors in 5 minutes",
+     "summary": "Every thread of the CPU load test checked each result against the known answer for 5 minutes and found no mistakes. Score: 15,404 work units per second (load test version 1). Read the heat and throttling checks for the same run alongside this one: a CPU can calculate correctly and still run too hot.",
+     "next_checks": [
+      "Compare the score with the same PC after a repair (or a similar PC): a much lower score at the same settings points at heat or power limits. Only compare scores of the same load test version."
+     ],
+     "evidence": {
+      "kind": "cpu",
+      "seconds": 302.6,
+      "errors": 0,
+      "threads": 8,
+      "threads_with_errors": 0,
+      "units_per_second": 15403.5,
+      "stopped_early": false,
+      "peak_cpu_power_w": 16.0,
+      "load_version": 1
+     }
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "severity": "info",
+     "title": "Graphics driver is 80 months old: Intel(R) Iris(R) Plus Graphics",
+     "summary": "The driver for Intel(R) Iris(R) Plus Graphics is dated 2020-04-11 (version 26.20.100.8141). Newer games may run slower or crash on a driver this old. It is not a fault by itself - and on a stable machine that only runs older software, leaving it is reasonable.",
+     "next_checks": [
+      "Install the current driver from the GPU maker.",
+      "If problems started after an update instead, roll back one version."
+     ],
+     "evidence": {
+      "gpu": "Intel(R) Iris(R) Plus Graphics",
+      "driver_version": "26.20.100.8141",
+      "driver_date": "2020-04-11",
+      "age_months": 80
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "hardware.whea_fatal",
+     "category": "cpu",
+     "title": "Fatal hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "hardware.whea_corrected",
+     "category": "cpu",
+     "title": "Corrected hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "power.unexpected_shutdown",
+     "category": "power",
+     "title": "Unexpected shutdowns",
+     "status": "passed"
+    },
+    {
+     "code": "stability.bluescreen",
+     "category": "os",
+     "title": "Blue screens",
+     "status": "passed"
+    },
+    {
+     "code": "gpu.driver_timeout",
+     "category": "gpu",
+     "title": "Graphics driver resets",
+     "status": "passed"
+    },
+    {
+     "code": "storage.io_errors",
+     "category": "storage",
+     "title": "Disk and file-system errors",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "title": "CPU speed limited by firmware",
+     "status": "found"
+    },
+    {
+     "code": "storage.disk_unhealthy",
+     "category": "storage",
+     "title": "Disk health status",
+     "status": "passed"
+    },
+    {
+     "code": "storage.ssd_worn",
+     "category": "storage",
+     "title": "SSD wear",
+     "status": "passed"
+    },
+    {
+     "code": "storage.drive_hot",
+     "category": "thermal",
+     "title": "Drive temperature",
+     "status": "passed"
+    },
+    {
+     "code": "storage.low_space",
+     "category": "storage",
+     "title": "Free disk space",
+     "status": "passed"
+    },
+    {
+     "code": "storage.windows_on_hdd",
+     "category": "storage",
+     "title": "Windows drive type",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.stress_errors",
+     "category": "cpu",
+     "title": "CPU load test errors",
+     "status": "found"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "memory.ram_exhausted",
+     "category": "memory",
+     "title": "RAM usage during the run",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "found"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.cpu_hot",
+     "category": "thermal",
+     "title": "CPU temperature",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.cpu_throttling",
+     "category": "thermal",
+     "title": "CPU thermal throttling",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.shutdown",
+     "category": "thermal",
+     "title": "Thermal shutdowns",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz",
+    "gpu": "Intel(R) Iris(R) Plus Graphics",
+    "ram_gb": 16,
+    "ram_modules": 2,
+    "motherboard": "HP 86F9",
+    "system": "HP HP Spectre x360 Convertible 13t-aw000",
+    "type": "laptop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": [
+    {
+     "number": 0,
+     "name": "SK hynix PC601 HFS001TD9TNG-L2A0A",
+     "bus": "NVMe",
+     "letters": [
+      "C"
+     ],
+     "system": true
+    }
+   ],
+   "facts": {}
+  },
+  {
+   "id": "run5-network_test",
+   "mode": "network_test",
+   "started_at": "2026-12-19T06:12:33Z",
+   "findings": [
+    {
+     "code": "network.old_adapter_driver",
+     "category": "driver",
+     "severity": "warning",
+     "title": "Network driver is 6 years old: Intel(R) Wi-Fi 6 AX201 160MHz",
+     "summary": "The driver for Intel(R) Wi-Fi 6 AX201 160MHz is dated 2020-10-20 (version 22.10.0.7, from Intel). Wi-Fi drivers this old often drop the connection or connect slowly, especially with newer routers.",
+     "next_checks": [
+      "Update the network adapter's driver from the maker of the adapter or of the PC (Intel, Realtek, Killer, MediaTek, Qualcomm, or the laptop's support page), not only from Windows Update.",
+      "If problems started after a driver update instead, roll back one version (Device Manager > the adapter > Driver > Roll Back Driver)."
+     ],
+     "evidence": {
+      "adapter": "Intel(R) Wi-Fi 6 AX201 160MHz",
+      "kind": "wifi",
+      "driver_version": "22.10.0.7",
+      "driver_date": "2020-10-20",
+      "driver_provider": "Intel",
+      "age_months": 74
+     }
+    },
+    {
+     "code": "network.high_latency",
+     "category": "network",
+     "severity": "warning",
+     "title": "Slow or uneven replies from the router: 1 in 20 over 200 ms, jitter 38 ms",
+     "summary": "The router should answer in a few milliseconds, every time. These replies (1 in 20 over 200 ms, jitter 38 ms) mean the link inside the house is the bottleneck: Wi-Fi that is weak, crowded by neighbours' networks, or shared with a device that is uploading or streaming. Video calls and games feel it as lag and stutter.",
+     "next_checks": [
+      "Test again next to the router. If the problem goes away there, it is the distance or walls: move the router to a central, open spot, or add a mesh point or access point (an extender halves the speed).",
+      "5 GHz is faster but reaches less far through walls; 2.4 GHz reaches further but is slower and more crowded. Near the router use 5 GHz; far away 2.4 GHz may hold the connection better.",
+      "Try an Ethernet cable from the PC to the router. If the problem goes away on the cable, it is the Wi-Fi (signal, interference or the adapter), not the line.",
+      "Update the network adapter's driver from the maker of the adapter or of the PC (Intel, Realtek, Killer, MediaTek, Qualcomm, or the laptop's support page), not only from Windows Update.",
+      "Restart the router (power off for 30 seconds); a router that has run for months can drop Wi-Fi clients.",
+      "Pause big uploads and downloads on other devices (cloud backup, game updates, cameras) and test again."
+     ],
+     "evidence": {
+      "targets": {
+       "router": {
+        "sent": 120,
+        "lost": 2,
+        "loss_pct": 1.7,
+        "median_ms": 4.0,
+        "p95_ms": 200.0,
+        "jitter_ms": 38.4
+       },
+       "1.1.1.1": {
+        "sent": 120,
+        "lost": 2,
+        "loss_pct": 1.7,
+        "median_ms": 23.5,
+        "p95_ms": 321.0,
+        "jitter_ms": 39.5
+       },
+       "8.8.8.8": {
+        "sent": 120,
+        "lost": 2,
+        "loss_pct": 1.7,
+        "median_ms": 21.5,
+        "p95_ms": 320.0,
+        "jitter_ms": 39.2
+       }
+      },
+      "where": "local"
+     }
+    },
+    {
+     "code": "network.packet_loss",
+     "category": "network",
+     "severity": "info",
+     "title": "The network test lost no pings that matter (router 4.0 ms, internet 22 ms)",
+     "summary": "Over 119 seconds, the router: 2 of 120 lost (1.7%), median 4.0 ms; 1.1.1.1: 2 of 120 lost (1.7%), median 24 ms; 8.8.8.8: 2 of 120 lost (1.7%), median 22 ms. The connection held while the test ran. If the customer's problem comes and goes, run the 30-minute test at the time it usually happens.",
+     "next_checks": [
+      "If the internet still feels slow, compare a speed test with the speed the customer pays for; a clean test with a slow speed is the plan or the line."
+     ],
+     "evidence": {
+      "targets": {
+       "router": {
+        "sent": 120,
+        "lost": 2,
+        "loss_pct": 1.7,
+        "median_ms": 4.0,
+        "p95_ms": 200.0,
+        "jitter_ms": 38.4
+       },
+       "1.1.1.1": {
+        "sent": 120,
+        "lost": 2,
+        "loss_pct": 1.7,
+        "median_ms": 23.5,
+        "p95_ms": 321.0,
+        "jitter_ms": 39.5
+       },
+       "8.8.8.8": {
+        "sent": 120,
+        "lost": 2,
+        "loss_pct": 1.7,
+        "median_ms": 21.5,
+        "p95_ms": 320.0,
+        "jitter_ms": 39.2
+       }
+      }
+     }
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "severity": "info",
+     "title": "Graphics driver is 80 months old: Intel(R) Iris(R) Plus Graphics",
+     "summary": "The driver for Intel(R) Iris(R) Plus Graphics is dated 2020-04-11 (version 26.20.100.8141). Newer games may run slower or crash on a driver this old. It is not a fault by itself - and on a stable machine that only runs older software, leaving it is reasonable.",
+     "next_checks": [
+      "Install the current driver from the GPU maker.",
+      "If problems started after an update instead, roll back one version."
+     ],
+     "evidence": {
+      "gpu": "Intel(R) Iris(R) Plus Graphics",
+      "driver_version": "26.20.100.8141",
+      "driver_date": "2020-04-11",
+      "age_months": 80
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "network.packet_loss",
+     "category": "network",
+     "title": "Network test: lost pings",
+     "status": "found"
+    },
+    {
+     "code": "network.high_latency",
+     "category": "network",
+     "title": "Network test: delay and jitter",
+     "status": "found"
+    },
+    {
+     "code": "network.weak_wifi",
+     "category": "network",
+     "title": "Network test: Wi-Fi signal",
+     "status": "passed"
+    },
+    {
+     "code": "network.old_adapter_driver",
+     "category": "driver",
+     "title": "Network adapter driver age",
+     "status": "found"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "found"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz",
+    "gpu": "Intel(R) Iris(R) Plus Graphics",
+    "ram_gb": 16,
+    "ram_modules": 2,
+    "motherboard": "HP 86F9",
+    "system": "HP HP Spectre x360 Convertible 13t-aw000",
+    "type": "laptop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": null,
+   "facts": {
+    "network_adapter": "Intel(R) Wi-Fi 6 AX201 160MHz"
+   }
+  },
+  {
+   "id": "run6-memory_test",
+   "mode": "memory_test",
+   "started_at": "2026-12-19T06:20:51Z",
+   "findings": [
+    {
+     "code": "memory.test_errors",
+     "category": "memory",
+     "severity": "info",
+     "title": "The memory test ran clean (1 pass, 4.7 GB)",
+     "summary": "PC Doctor's memory test found no errors in 1 full pass over 4.7 GB of RAM, in 7.2 seconds. A test that short is some evidence the RAM is sound, not strong evidence: one pass on a modern PC takes only seconds, and many faults show only after minutes of testing. A test inside Windows also cannot reach the memory Windows and running programs were using.",
+     "next_checks": [
+      "For the memory Windows uses, run Windows Memory Diagnostic at the next restart (the Memory test button in the PC Doctor window, or mdsched.exe); the next Check this PC reads its result.",
+      "If crashes go on, run the Standard test (at least 15 minutes), or leave it running for an hour with the case closed and the PC warm."
+     ],
+     "evidence": {
+      "errors_total": 0,
+      "passes_completed": 1,
+      "gb_tested": 4.7,
+      "duration_seconds": 7.2,
+      "stop_reason": null
+     }
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "severity": "info",
+     "title": "Graphics driver is 80 months old: Intel(R) Iris(R) Plus Graphics",
+     "summary": "The driver for Intel(R) Iris(R) Plus Graphics is dated 2020-04-11 (version 26.20.100.8141). Newer games may run slower or crash on a driver this old. It is not a fault by itself - and on a stable machine that only runs older software, leaving it is reasonable.",
+     "next_checks": [
+      "Install the current driver from the GPU maker.",
+      "If problems started after an update instead, roll back one version."
+     ],
+     "evidence": {
+      "gpu": "Intel(R) Iris(R) Plus Graphics",
+      "driver_version": "26.20.100.8141",
+      "driver_date": "2020-04-11",
+      "age_months": 80
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "memory.test_errors",
+     "category": "memory",
+     "title": "PC Doctor memory test",
+     "status": "found"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "found"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "Intel(R) Core(TM) i7-1065G7 CPU @ 1.30GHz",
+    "gpu": "Intel(R) Iris(R) Plus Graphics",
+    "ram_gb": 16,
+    "ram_modules": 2,
+    "motherboard": "HP 86F9",
+    "system": "HP HP Spectre x360 Convertible 13t-aw000",
+    "type": "laptop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": null,
+   "facts": {}
+  }
+ ]
+}

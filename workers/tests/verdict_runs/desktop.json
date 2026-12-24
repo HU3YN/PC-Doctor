@@ -1,0 +1,1178 @@
+{
+ "about": "The owner's desktop, 2026-12-18: a check, then the disk, network, CPU and memory tests (analysis results only, reduced).",
+ "runs": [
+  {
+   "id": "run1-quick",
+   "mode": "quick",
+   "started_at": "2026-12-19T06:07:30Z",
+   "findings": [
+    {
+     "code": "storage.io_errors",
+     "category": "storage",
+     "severity": "warning",
+     "title": "4 disk error events in the event log",
+     "summary": "Windows logged storage errors in the last 30 days: 2x an I/O operation that had to be retried; 2x an error during a paging operation. Resets and retries mean a drive stopped answering for a moment - a failing drive, a bad cable or port, or a power problem. The newest of them is 10 days old. Disk 3 is none of the drives listed - often a USB drive or card reader that is no longer plugged in.",
+     "next_checks": [
+      "If it was a USB drive or memory card that is unplugged now, the errors are about that drive, not this PC: plug it in and check again, or ignore them if you no longer use it.",
+      "If a drive inside the PC is missing from This PC or Disk Management, it may have failed: back up what you can, then check its cable and power, or its M.2 slot."
+     ],
+     "evidence": {
+      "count": 4,
+      "by_kind": {
+       "an I/O operation that had to be retried": 2,
+       "an error during a paging operation": 2
+      },
+      "first": "2026-12-08T06:18:24Z",
+      "last": "2026-12-08T06:21:33Z",
+      "disk_numbers": [
+       3
+      ],
+      "removable_only": false,
+      "absent_only": true,
+      "during_capture": false,
+      "newest_age_days": 10,
+      "minutes_before_a_blue_screen": null
+     }
+    },
+    {
+     "code": "os.many_startup_items",
+     "category": "os",
+     "severity": "info",
+     "title": "15 programs start with Windows",
+     "summary": "15 programs start when someone signs in to Windows (not counting Windows' own). Each one adds to the wait before the PC is usable and most stay in memory afterwards, so a long list is a common reason for a PC that is slow to start and slow for the first minutes. Also 15 services from other publishers than Microsoft run all the time; those are usually drivers' and security software's, so leave them unless one is clearly left over.",
+     "next_checks": [
+      "To stop one starting with Windows: Task Manager (Ctrl+Shift+Esc) > Startup apps, select it and choose Disable. It stays installed and still opens by hand; Enable puts it back.",
+      "Ask the owner which ones they use every day before turning anything off; keep security software, cloud backup and the touchpad, audio and graphics helpers.",
+      "Uninstall programs nobody uses any more instead of only stopping them."
+     ],
+     "evidence": {
+      "sign_in_items_on": 15,
+      "sign_in_items_off": 15,
+      "services": 15,
+      "commonly_not_needed": []
+     }
+    },
+    {
+     "code": "os.startup_missing_file",
+     "category": "os",
+     "severity": "info",
+     "title": "2 startup entries point at missing files",
+     "summary": "Windows tries to start AMDInstallUEP (AMDInstallUEP.exe), P508PowerAgent_sdk (P508PowerAgent.exe) at sign-in, but the file is not there any more. It is usually left over from a program that was removed or moved. It does no harm beyond a failed start, but it can show an error box at sign-in, and it means the program may not be working as the owner expects.",
+     "next_checks": [
+      "If the program is still wanted, reinstall it; otherwise disable the entry in Task Manager > Startup apps (or delete the scheduled task in Task Scheduler)."
+     ],
+     "evidence": {
+      "items": [
+       "AMDInstallUEP",
+       "P508PowerAgent_sdk"
+      ],
+      "sources": [
+       "task"
+      ]
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "hardware.whea_fatal",
+     "category": "cpu",
+     "title": "Fatal hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "hardware.whea_corrected",
+     "category": "cpu",
+     "title": "Corrected hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "power.unexpected_shutdown",
+     "category": "power",
+     "title": "Unexpected shutdowns",
+     "status": "passed"
+    },
+    {
+     "code": "stability.bluescreen",
+     "category": "os",
+     "title": "Blue screens",
+     "status": "passed"
+    },
+    {
+     "code": "gpu.driver_timeout",
+     "category": "gpu",
+     "title": "Graphics driver resets",
+     "status": "passed"
+    },
+    {
+     "code": "storage.io_errors",
+     "category": "storage",
+     "title": "Disk and file-system errors",
+     "status": "found"
+    },
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "title": "CPU speed limited by firmware",
+     "status": "passed"
+    },
+    {
+     "code": "safety.bitlocker_on",
+     "category": "os",
+     "title": "Drive encryption (BitLocker)",
+     "status": "passed"
+    },
+    {
+     "code": "safety.windows_not_activated",
+     "category": "os",
+     "title": "Windows activation",
+     "status": "passed"
+    },
+    {
+     "code": "safety.no_restore_point",
+     "category": "os",
+     "title": "System Restore",
+     "status": "passed"
+    },
+    {
+     "code": "os.many_startup_items",
+     "category": "os",
+     "title": "Programs starting with Windows",
+     "status": "found"
+    },
+    {
+     "code": "os.startup_from_temp",
+     "category": "os",
+     "title": "Startup programs in a Temp folder",
+     "status": "passed"
+    },
+    {
+     "code": "os.unsigned_startup",
+     "category": "os",
+     "title": "Unsigned startup programs",
+     "status": "passed"
+    },
+    {
+     "code": "os.startup_missing_file",
+     "category": "os",
+     "title": "Startup entries for missing files",
+     "status": "found"
+    },
+    {
+     "code": "storage.disk_unhealthy",
+     "category": "storage",
+     "title": "Disk health status",
+     "status": "passed"
+    },
+    {
+     "code": "storage.ssd_worn",
+     "category": "storage",
+     "title": "SSD wear",
+     "status": "passed"
+    },
+    {
+     "code": "storage.drive_hot",
+     "category": "thermal",
+     "title": "Drive temperature",
+     "status": "passed"
+    },
+    {
+     "code": "storage.low_space",
+     "category": "storage",
+     "title": "Free disk space",
+     "status": "passed"
+    },
+    {
+     "code": "storage.windows_on_hdd",
+     "category": "storage",
+     "title": "Windows drive type",
+     "status": "passed"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "passed"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.raptor_lake_bios",
+     "category": "motherboard",
+     "title": "Intel 13th/14th Gen BIOS fix",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.shutdown",
+     "category": "thermal",
+     "title": "Thermal shutdowns",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "ram_gb": 32,
+    "ram_modules": 2,
+    "motherboard": "ASUSTeK COMPUTER INC. TUF GAMING B650-E WIFI",
+    "system": "ASUS System Product Name",
+    "type": "desktop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": [
+    {
+     "number": 2,
+     "name": "WD Blue SN580 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "D"
+     ],
+     "system": false
+    },
+    {
+     "number": 1,
+     "name": "Samsung SSD 980 PRO 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "E"
+     ],
+     "system": false
+    },
+    {
+     "number": 0,
+     "name": "Samsung SSD 970 EVO Plus 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "C"
+     ],
+     "system": true
+    }
+   ],
+   "facts": {}
+  },
+  {
+   "id": "run2-disk_test",
+   "mode": "disk_test",
+   "started_at": "2026-12-19T06:07:39Z",
+   "findings": [
+    {
+     "code": "storage.slow_disk",
+     "category": "storage",
+     "severity": "info",
+     "title": "Disk test of C: (Samsung SSD 970 EVO Plus 2TB): normal speed for an NVMe SSD",
+     "summary": "PC Doctor's disk test measured C: (Samsung SSD 970 EVO Plus 2TB): sequential read 2694 MB/s; sequential write 1565 MB/s; random 4 KiB read (QD1) 44 MB/s (10807 IOPS, 0.09 ms each); random 4 KiB write (QD1) 202 MB/s (49342 IOPS, 0.02 ms each); random 4 KiB read (QD32) 1273 MB/s (310878 IOPS); random 4 KiB write (QD32) 1971 MB/s (481100 IOPS). Nothing is far below what a working NVMe SSD does. Speed alone does not prove a drive is healthy: the health checks of this run read its wear and error counters.",
+     "next_checks": [],
+     "evidence": {
+      "drive_letter": "C",
+      "disk_name": "Samsung SSD 970 EVO Plus 2TB",
+      "media_type": "SSD",
+      "bus_type": "NVMe",
+      "file_gb": 1.0,
+      "results": {
+       "seq_read": {
+        "mb_per_s": 2693.9,
+        "iops": 2569.0,
+        "latency_median_ms": 0.378,
+        "latency_p99_ms": 0.45
+       },
+       "seq_write": {
+        "mb_per_s": 1564.9,
+        "iops": 1492.0,
+        "latency_median_ms": 0.36,
+        "latency_p99_ms": 6.887
+       },
+       "rand_read_qd1": {
+        "mb_per_s": 44.3,
+        "iops": 10807.0,
+        "latency_median_ms": 0.086,
+        "latency_p99_ms": 0.149
+       },
+       "rand_write_qd1": {
+        "mb_per_s": 202.1,
+        "iops": 49342.0,
+        "latency_median_ms": 0.017,
+        "latency_p99_ms": 0.053
+       },
+       "rand_read_qd32": {
+        "mb_per_s": 1273.4,
+        "iops": 310878.0,
+        "latency_median_ms": 0.095,
+        "latency_p99_ms": 0.212
+       },
+       "rand_write_qd32": {
+        "mb_per_s": 1970.6,
+        "iops": 481100.0,
+        "latency_median_ms": 0.054,
+        "latency_p99_ms": 0.253
+       }
+      },
+      "kind": "nvme",
+      "floors": {
+       "seq_read_mb_s": 800,
+       "seq_write_mb_s": 150,
+       "qd1_read_median_ms": 1.0,
+       "qd1_read_p99_ms": 50
+      }
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "storage.slow_disk",
+     "category": "storage",
+     "title": "PC Doctor disk test speed",
+     "status": "found"
+    },
+    {
+     "code": "storage.disk_test_errors",
+     "category": "storage",
+     "title": "PC Doctor disk test errors",
+     "status": "passed"
+    },
+    {
+     "code": "storage.disk_unhealthy",
+     "category": "storage",
+     "title": "Disk health status",
+     "status": "passed"
+    },
+    {
+     "code": "storage.ssd_worn",
+     "category": "storage",
+     "title": "SSD wear",
+     "status": "passed"
+    },
+    {
+     "code": "storage.drive_hot",
+     "category": "thermal",
+     "title": "Drive temperature",
+     "status": "passed"
+    },
+    {
+     "code": "storage.low_space",
+     "category": "storage",
+     "title": "Free disk space",
+     "status": "passed"
+    },
+    {
+     "code": "storage.windows_on_hdd",
+     "category": "storage",
+     "title": "Windows drive type",
+     "status": "passed"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "passed"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.raptor_lake_bios",
+     "category": "motherboard",
+     "title": "Intel 13th/14th Gen BIOS fix",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "ram_gb": 32,
+    "ram_modules": 2,
+    "motherboard": "ASUSTeK COMPUTER INC. TUF GAMING B650-E WIFI",
+    "system": "ASUS System Product Name",
+    "type": "desktop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": [
+    {
+     "number": 2,
+     "name": "WD Blue SN580 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "D"
+     ],
+     "system": false
+    },
+    {
+     "number": 1,
+     "name": "Samsung SSD 980 PRO 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "E"
+     ],
+     "system": false
+    },
+    {
+     "number": 0,
+     "name": "Samsung SSD 970 EVO Plus 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "C"
+     ],
+     "system": true
+    }
+   ],
+   "facts": {}
+  },
+  {
+   "id": "run3-network_test",
+   "mode": "network_test",
+   "started_at": "2026-12-19T06:08:43Z",
+   "findings": [
+    {
+     "code": "network.packet_loss",
+     "category": "network",
+     "severity": "warning",
+     "title": "9.2% of pings to the router were lost",
+     "summary": "The router itself lost 11 of 120 pings. The router is in the same house, so this is a local problem: the Wi-Fi signal or interference, or the Wi-Fi adapter or its driver. Everything beyond the router suffers from it too, so fix this first and test again before blaming the ISP.",
+     "next_checks": [
+      "Test again next to the router. If the problem goes away there, it is the distance or walls: move the router to a central, open spot, or add a mesh point or access point (an extender halves the speed).",
+      "5 GHz is faster but reaches less far through walls; 2.4 GHz reaches further but is slower and more crowded. Near the router use 5 GHz; far away 2.4 GHz may hold the connection better.",
+      "Try an Ethernet cable from the PC to the router. If the problem goes away on the cable, it is the Wi-Fi (signal, interference or the adapter), not the line.",
+      "Update the network adapter's driver from the maker of the adapter or of the PC (Intel, Realtek, Killer, MediaTek, Qualcomm, or the laptop's support page), not only from Windows Update.",
+      "Restart the router (power off for 30 seconds); a router that has run for months can drop Wi-Fi clients."
+     ],
+     "evidence": {
+      "targets": {
+       "router": {
+        "sent": 120,
+        "lost": 11,
+        "loss_pct": 9.2,
+        "median_ms": 4.0,
+        "p95_ms": 956.0,
+        "jitter_ms": 123.5
+       },
+       "1.1.1.1": {
+        "sent": 120,
+        "lost": 13,
+        "loss_pct": 10.8,
+        "median_ms": 24.0,
+        "p95_ms": 956.0,
+        "jitter_ms": 127.1
+       },
+       "8.8.8.8": {
+        "sent": 120,
+        "lost": 12,
+        "loss_pct": 10.0,
+        "median_ms": 23.0,
+        "p95_ms": 956.0,
+        "jitter_ms": 125.9
+       }
+      },
+      "where": "Wi-Fi"
+     }
+    },
+    {
+     "code": "network.high_latency",
+     "category": "network",
+     "severity": "warning",
+     "title": "Slow or uneven replies from the router: 1 in 20 over 956 ms, jitter 124 ms",
+     "summary": "The router should answer in a few milliseconds, every time. These replies (1 in 20 over 956 ms, jitter 124 ms) mean the link inside the house is the bottleneck: Wi-Fi that is weak, crowded by neighbours' networks, or shared with a device that is uploading or streaming. Video calls and games feel it as lag and stutter.",
+     "next_checks": [
+      "Test again next to the router. If the problem goes away there, it is the distance or walls: move the router to a central, open spot, or add a mesh point or access point (an extender halves the speed).",
+      "5 GHz is faster but reaches less far through walls; 2.4 GHz reaches further but is slower and more crowded. Near the router use 5 GHz; far away 2.4 GHz may hold the connection better.",
+      "Try an Ethernet cable from the PC to the router. If the problem goes away on the cable, it is the Wi-Fi (signal, interference or the adapter), not the line.",
+      "Update the network adapter's driver from the maker of the adapter or of the PC (Intel, Realtek, Killer, MediaTek, Qualcomm, or the laptop's support page), not only from Windows Update.",
+      "Restart the router (power off for 30 seconds); a router that has run for months can drop Wi-Fi clients.",
+      "Pause big uploads and downloads on other devices (cloud backup, game updates, cameras) and test again."
+     ],
+     "evidence": {
+      "targets": {
+       "router": {
+        "sent": 120,
+        "lost": 11,
+        "loss_pct": 9.2,
+        "median_ms": 4.0,
+        "p95_ms": 956.0,
+        "jitter_ms": 123.5
+       },
+       "1.1.1.1": {
+        "sent": 120,
+        "lost": 13,
+        "loss_pct": 10.8,
+        "median_ms": 24.0,
+        "p95_ms": 956.0,
+        "jitter_ms": 127.1
+       },
+       "8.8.8.8": {
+        "sent": 120,
+        "lost": 12,
+        "loss_pct": 10.0,
+        "median_ms": 23.0,
+        "p95_ms": 956.0,
+        "jitter_ms": 125.9
+       }
+      },
+      "where": "local"
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "network.packet_loss",
+     "category": "network",
+     "title": "Network test: lost pings",
+     "status": "found"
+    },
+    {
+     "code": "network.high_latency",
+     "category": "network",
+     "title": "Network test: delay and jitter",
+     "status": "found"
+    },
+    {
+     "code": "network.weak_wifi",
+     "category": "network",
+     "title": "Network test: Wi-Fi signal",
+     "status": "passed"
+    },
+    {
+     "code": "network.old_adapter_driver",
+     "category": "driver",
+     "title": "Network adapter driver age",
+     "status": "passed"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "passed"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.raptor_lake_bios",
+     "category": "motherboard",
+     "title": "Intel 13th/14th Gen BIOS fix",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "ram_gb": 32,
+    "ram_modules": 2,
+    "motherboard": "ASUSTeK COMPUTER INC. TUF GAMING B650-E WIFI",
+    "system": "ASUS System Product Name",
+    "type": "desktop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": null,
+   "facts": {
+    "network_adapter": "MediaTek Wi-Fi 6E MT7922 (RZ616) 160MHz Wireless LAN Card"
+   }
+  },
+  {
+   "id": "run4-stress",
+   "mode": "stress",
+   "started_at": "2026-12-19T06:11:03Z",
+   "findings": [
+    {
+     "code": "storage.io_errors",
+     "category": "storage",
+     "severity": "warning",
+     "title": "4 disk error events in the event log",
+     "summary": "Windows logged storage errors in the last 30 days: 2x an I/O operation that had to be retried; 2x an error during a paging operation. Resets and retries mean a drive stopped answering for a moment - a failing drive, a bad cable or port, or a power problem. The newest of them is 10 days old. Disk 3 is none of the drives listed - often a USB drive or card reader that is no longer plugged in.",
+     "next_checks": [
+      "If it was a USB drive or memory card that is unplugged now, the errors are about that drive, not this PC: plug it in and check again, or ignore them if you no longer use it.",
+      "If a drive inside the PC is missing from This PC or Disk Management, it may have failed: back up what you can, then check its cable and power, or its M.2 slot."
+     ],
+     "evidence": {
+      "count": 4,
+      "by_kind": {
+       "an I/O operation that had to be retried": 2,
+       "an error during a paging operation": 2
+      },
+      "first": "2026-12-08T06:18:24Z",
+      "last": "2026-12-08T06:21:33Z",
+      "disk_numbers": [
+       3
+      ],
+      "removable_only": false,
+      "absent_only": true,
+      "during_capture": false,
+      "newest_age_days": 10,
+      "minutes_before_a_blue_screen": null
+     }
+    },
+    {
+     "code": "cpu.stress_errors",
+     "category": "cpu",
+     "severity": "info",
+     "title": "CPU load test: no calculation errors in 5 minutes",
+     "summary": "Every thread of the CPU load test checked each result against the known answer for 5 minutes and found no mistakes. Score: 66,614 work units per second (load test version 1). Read the heat and throttling checks for the same run alongside this one: a CPU can calculate correctly and still run too hot.",
+     "next_checks": [
+      "Compare the score with the same PC after a repair (or a similar PC): a much lower score at the same settings points at heat or power limits. Only compare scores of the same load test version."
+     ],
+     "evidence": {
+      "kind": "cpu",
+      "seconds": 300.6,
+      "errors": 0,
+      "threads": 16,
+      "threads_with_errors": 0,
+      "units_per_second": 66613.5,
+      "stopped_early": false,
+      "peak_cpu_power_w": 83.7,
+      "peak_gpu_power_w": 55.4,
+      "load_version": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "hardware.whea_fatal",
+     "category": "cpu",
+     "title": "Fatal hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "hardware.whea_corrected",
+     "category": "cpu",
+     "title": "Corrected hardware errors (WHEA)",
+     "status": "passed"
+    },
+    {
+     "code": "power.unexpected_shutdown",
+     "category": "power",
+     "title": "Unexpected shutdowns",
+     "status": "passed"
+    },
+    {
+     "code": "stability.bluescreen",
+     "category": "os",
+     "title": "Blue screens",
+     "status": "passed"
+    },
+    {
+     "code": "gpu.driver_timeout",
+     "category": "gpu",
+     "title": "Graphics driver resets",
+     "status": "passed"
+    },
+    {
+     "code": "storage.io_errors",
+     "category": "storage",
+     "title": "Disk and file-system errors",
+     "status": "found"
+    },
+    {
+     "code": "cpu.firmware_speed_limit",
+     "category": "cpu",
+     "title": "CPU speed limited by firmware",
+     "status": "passed"
+    },
+    {
+     "code": "storage.disk_unhealthy",
+     "category": "storage",
+     "title": "Disk health status",
+     "status": "passed"
+    },
+    {
+     "code": "storage.ssd_worn",
+     "category": "storage",
+     "title": "SSD wear",
+     "status": "passed"
+    },
+    {
+     "code": "storage.drive_hot",
+     "category": "thermal",
+     "title": "Drive temperature",
+     "status": "passed"
+    },
+    {
+     "code": "storage.low_space",
+     "category": "storage",
+     "title": "Free disk space",
+     "status": "passed"
+    },
+    {
+     "code": "storage.windows_on_hdd",
+     "category": "storage",
+     "title": "Windows drive type",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.stress_errors",
+     "category": "cpu",
+     "title": "CPU load test errors",
+     "status": "found"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "memory.ram_exhausted",
+     "category": "memory",
+     "title": "RAM usage during the run",
+     "status": "passed"
+    },
+    {
+     "code": "gpu.vram_exhausted",
+     "category": "gpu",
+     "title": "Video memory usage during the run",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "passed"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.raptor_lake_bios",
+     "category": "motherboard",
+     "title": "Intel 13th/14th Gen BIOS fix",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.cpu_hot",
+     "category": "thermal",
+     "title": "CPU temperature",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.cpu_throttling",
+     "category": "thermal",
+     "title": "CPU thermal throttling",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.gpu_hot",
+     "category": "thermal",
+     "title": "GPU temperature",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.gpu_throttling",
+     "category": "thermal",
+     "title": "GPU thermal throttling",
+     "status": "passed"
+    },
+    {
+     "code": "thermal.shutdown",
+     "category": "thermal",
+     "title": "Thermal shutdowns",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "ram_gb": 32,
+    "ram_modules": 2,
+    "motherboard": "ASUSTeK COMPUTER INC. TUF GAMING B650-E WIFI",
+    "system": "ASUS System Product Name",
+    "type": "desktop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": [
+    {
+     "number": 2,
+     "name": "WD Blue SN580 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "D"
+     ],
+     "system": false
+    },
+    {
+     "number": 1,
+     "name": "Samsung SSD 980 PRO 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "E"
+     ],
+     "system": false
+    },
+    {
+     "number": 0,
+     "name": "Samsung SSD 970 EVO Plus 2TB",
+     "bus": "NVMe",
+     "letters": [
+      "C"
+     ],
+     "system": true
+    }
+   ],
+   "facts": {}
+  },
+  {
+   "id": "run5-memory_test",
+   "mode": "memory_test",
+   "started_at": "2026-12-19T06:16:14Z",
+   "findings": [
+    {
+     "code": "memory.test_errors",
+     "category": "memory",
+     "severity": "info",
+     "title": "The memory test ran clean (1 pass, 14.1 GB)",
+     "summary": "PC Doctor's memory test found no errors in 1 full pass over 14.1 GB of RAM, in 9.5 seconds. A test that short is some evidence the RAM is sound, not strong evidence: one pass on a modern PC takes only seconds, and many faults show only after minutes of testing. A test inside Windows also cannot reach the memory Windows and running programs were using.",
+     "next_checks": [
+      "For the memory Windows uses, run Windows Memory Diagnostic at the next restart (the Memory test button in the PC Doctor window, or mdsched.exe); the next Check this PC reads its result.",
+      "If crashes go on, run the Standard test (at least 15 minutes), or leave it running for an hour with the case closed and the PC warm."
+     ],
+     "evidence": {
+      "errors_total": 0,
+      "passes_completed": 1,
+      "gb_tested": 14.1,
+      "duration_seconds": 9.5,
+      "stop_reason": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "memory.test_errors",
+     "category": "memory",
+     "title": "PC Doctor memory test",
+     "status": "found"
+    },
+    {
+     "code": "memory.single_channel",
+     "category": "memory",
+     "title": "RAM channel layout",
+     "status": "passed"
+    },
+    {
+     "code": "memory.slow_speed",
+     "category": "memory",
+     "title": "RAM speed (XMP / EXPO)",
+     "status": "passed"
+    },
+    {
+     "code": "memory.mixed_modules",
+     "category": "memory",
+     "title": "Matching RAM modules",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_missing",
+     "category": "driver",
+     "title": "Graphics driver installed",
+     "status": "passed"
+    },
+    {
+     "code": "driver.gpu_old",
+     "category": "driver",
+     "title": "Graphics driver age",
+     "status": "passed"
+    },
+    {
+     "code": "os.power_saver_plan",
+     "category": "os",
+     "title": "Windows power plan",
+     "status": "passed"
+    },
+    {
+     "code": "display.refresh_below_max",
+     "category": "peripheral",
+     "title": "Screen refresh rate",
+     "status": "passed"
+    },
+    {
+     "code": "cpu.raptor_lake_bios",
+     "category": "motherboard",
+     "title": "Intel 13th/14th Gen BIOS fix",
+     "status": "passed"
+    },
+    {
+     "code": "os.windows_10_end_of_support",
+     "category": "os",
+     "title": "Windows still supported",
+     "status": "passed"
+    },
+    {
+     "code": "driver.device_problem",
+     "category": "driver",
+     "title": "Devices in Device Manager",
+     "status": "passed"
+    },
+    {
+     "code": "os.no_page_file",
+     "category": "os",
+     "title": "Page file",
+     "status": "passed"
+    },
+    {
+     "code": "os.long_uptime",
+     "category": "os",
+     "title": "Time since the last restart",
+     "status": "passed"
+    },
+    {
+     "code": "os.restart_pending",
+     "category": "os",
+     "title": "Restart waiting",
+     "status": "passed"
+    }
+   ],
+   "device": {
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "ram_gb": 32,
+    "ram_modules": 2,
+    "motherboard": "ASUSTeK COMPUTER INC. TUF GAMING B650-E WIFI",
+    "system": "ASUS System Product Name",
+    "type": "desktop",
+    "os": "Microsoft Windows 11 Pro"
+   },
+   "disks": null,
+   "facts": {}
+  }
+ ]
+}
