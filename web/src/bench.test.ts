@@ -76,6 +76,18 @@ describe("bench status", () => {
     expect(pollEvery(CPU, true)).toBe(false);
   });
 
+  it("polls every second right after a start until the window shows it", () => {
+    const asked = { id: "job-1", at: 1000 };
+    // The window reads requests every second: waiting 5 s showed nothing.
+    expect(pollEvery(IDLE, false, asked, 2000)).toBe(1000);
+    expect(pollEvery(DONE, false, { id: "other", at: 1000 }, 2000)).toBe(1000);
+    // Shown (CPU and DONE are job-1): back to the usual pace.
+    expect(pollEvery(DONE, false, asked, 2000)).toBe(5000);
+    // Never shown (the window dropped it): not for ever.
+    expect(pollEvery(IDLE, false, asked, 1000 + 16000)).toBe(5000);
+    expect(pollEvery(IDLE, true, asked, 2000)).toBe(false);
+  });
+
   it("knows this PC from another", () => {
     expect(isThisPc("127.0.0.1")).toBe(true);
     expect(isThisPc("localhost")).toBe(true);

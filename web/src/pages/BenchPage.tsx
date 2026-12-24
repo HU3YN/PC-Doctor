@@ -46,6 +46,7 @@ import {
   safeRunUrl,
   smooth,
   workupPercent,
+  type Asked,
   type Figure,
   type LiveHistory,
   type OptionChoice,
@@ -125,7 +126,7 @@ export function forgetLiveHistory() {
   kept = EMPTY_LIVE_HISTORY;
 }
 
-function useBench() {
+function useBench(asked: Asked | null) {
   return useQuery({
     queryKey: ["bench"],
     queryFn: async () => {
@@ -136,7 +137,8 @@ function useBench() {
     },
     // react-query does not poll a hidden tab (refetchIntervalInBackground is
     // off), so this is "1 s busy, 5 s idle, paused while hidden".
-    refetchInterval: (query) => pollEvery(query.state.data?.info, typeof document !== "undefined" && document.hidden),
+    // Right after a start, every second until the window shows it.
+    refetchInterval: (query) => pollEvery(query.state.data?.info, typeof document !== "undefined" && document.hidden, asked),
     retry: false,
   });
 }
@@ -294,18 +296,23 @@ function TestCard({
   lead,
   blocked,
   why,
+  onStarted,
 }: {
   test: TestDefinition;
   lead: boolean;
   blocked: boolean;
   why: string | null;
+  onStarted: (id: string) => void;
 }) {
   const client = useQueryClient();
   const [options, setOptions] = useState<BenchOptions>(() => defaultOptions(test.kind));
   const clean = optionsFor(test.kind, options);
   const start = useMutation({
     mutationFn: () => api.startBench(test.kind, clean ?? {}),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["bench"] }),
+    onSuccess: (accepted) => {
+      onStarted(accepted.request_id);
+      return client.invalidateQueries({ queryKey: ["bench"] });
+    },
   });
   const titleId = useId();
   const problem =
@@ -707,7 +714,10 @@ function History({ items }: { items: BenchHistoryItem[] }) {
 // ----------------------------------------------------------------- page
 
 export function BenchPage({ hostname }: { hostname?: string }) {
-  const bench = useBench();
+  // The start this page asked for: polled fast until the window shows it,
+  // and its result opens by itself even if it ended between two polls.
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const bench = useBench(asked);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const limits = useMemo(
     () => ({ cpuWarn: meta.data?.limits?.cpu_temp_warn_c ?? 90, cpuCrit: meta.data?.limits?.cpu_temp_crit_c ?? 100 }),
@@ -789,7 +799,17 @@ export function BenchPage({ hostname }: { hostname?: string }) {
           </div>
           <div className="bench-grid">
             {TESTS.map((test) => (
-              <TestCard key={test.kind} test={test} lead={test.kind === "check"} blocked={!thisPc || busy} why={why} />
+              <TestCard
+                key={test.kind}
+                test={test}
+                lead={test.kind === "check"}
+                blocked={!thisPc || busy}
+                why={why}
+                onStarted={(id) => {
+                  setAsked({ id, at: Date.now() });
+                  setWatched((now) => new Set(now).add(id));
+                }}
+              />
             ))}
           </div>
         </section>

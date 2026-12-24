@@ -81,6 +81,22 @@ describe("BenchPage", () => {
     expect(start?.body).toEqual({ kind: "disk", options: { drive: "D", size_mb: 4096 } });
   });
 
+  it("shows a started test within a second or two, not at the next idle poll", async () => {
+    const running = { ...CPU, status: CPU.status && { ...CPU.status, job: CPU.status.job && { ...CPU.status.job, id: "b7c1" } } };
+    serve([IDLE, IDLE, IDLE, running]);
+    show();
+    fireEvent.click(within((await screen.findByRole("heading", { name: "Check this PC", level: 3 })).closest("article") as HTMLElement).getByRole("button", { name: "Start" }));
+    expect(await screen.findByRole("progressbar", {}, { timeout: 3500 })).toBeInTheDocument();
+  });
+
+  it("opens the result of a test it started even if it ended between two polls", async () => {
+    const done = { ...DONE, status: DONE.status && { ...DONE.status, job: DONE.status.job && { ...DONE.status.job, id: "b7c1" } } };
+    serve([IDLE, IDLE, done]);
+    show();
+    fireEvent.click(within((await screen.findByRole("heading", { name: "Check this PC", level: 3 })).closest("article") as HTMLElement).getByRole("button", { name: "Start" }));
+    expect(await screen.findByText(/Opening the result in/, {}, { timeout: 3500 })).toBeInTheDocument();
+  });
+
   it("refuses a bad drive letter and a workup with no steps before asking", async () => {
     serve([IDLE]);
     show();

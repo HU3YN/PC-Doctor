@@ -212,11 +212,28 @@ export function clock(seconds: number | null | undefined): string {
 
 // ------------------------------------------------------------------ status
 
-/** Every second while a test runs, every 5 seconds otherwise, never while the
- *  tab is hidden (the window keeps going; the page catches up on return). */
-export function pollEvery(info: BenchInfo | undefined, hidden: boolean): number | false {
+/** A start the window accepted, which the page waits to see. */
+export interface Asked {
+  id: string;
+  at: number;
+}
+
+/** How long the page polls fast for a start it asked for: the window reads
+ *  requests every second, so it shows well within this. */
+export const ASKED_FOR_MS = 15000;
+
+/** Whether the page still waits for the window to show this start. */
+export function waitingFor(info: BenchInfo | undefined, asked: Asked | null, now: number): boolean {
+  if (!asked || now - asked.at > ASKED_FOR_MS) return false;
+  return info?.status?.job?.id !== asked.id;
+}
+
+/** Every second while a test runs or a start was just asked for, every 5
+ *  seconds otherwise, never while the tab is hidden (the window keeps going;
+ *  the page catches up on return). */
+export function pollEvery(info: BenchInfo | undefined, hidden: boolean, asked: Asked | null = null, now = Date.now()): number | false {
   if (hidden) return false;
-  return info?.status?.busy ? 1000 : 5000;
+  return info?.status?.busy || waitingFor(info, asked, now) ? 1000 : 5000;
 }
 
 /** Tests start only from the PC being tested: the API refuses others. */
