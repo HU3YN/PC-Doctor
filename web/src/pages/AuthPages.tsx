@@ -32,6 +32,26 @@ export function ProviderButtons({ intent }: { intent: "login" | "link" }) {
   );
 }
 
+/** Set by the PC Doctor window when it opens the Test center for "Diagnose
+ * this PC" (/bench?diagnosing=1). On a first start the account is asked for
+ * first, but the diagnosis already runs without it. */
+function useDiagnosing(): boolean {
+  const [params] = useSearchParams();
+  return params.get("diagnosing") === "1";
+}
+
+function DiagnosingNote({ action }: { action: string }) {
+  return (
+    <div className="notice" role="status">
+      <Icon name="info" />
+      <span className="grow">
+        <b>PC Doctor is already diagnosing this PC.</b> It runs by itself; you do not have to wait here. {action} to
+        watch it in the Test center. Either way, the summary of what is wrong opens in this browser when it is done.
+      </span>
+    </div>
+  );
+}
+
 /** Under the provider buttons: what they are for, so the password form below reads as the technician's. */
 function ProviderNote() {
   const oauth = useQuery({ queryKey: ["oauth"], queryFn: api.oauth, staleTime: Infinity });
@@ -48,6 +68,7 @@ function ProviderNote() {
 export function LoginPage() {
   const [params] = useSearchParams();
   const problem = PROBLEMS[params.get("problem") ?? ""];
+  const diagnosing = useDiagnosing();
   const client = useQueryClient();
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
@@ -56,7 +77,8 @@ export function LoginPage() {
     mutationFn: () => api.login({ username, password }),
     onSuccess: async () => {
       await client.invalidateQueries();
-      navigate("/");
+      // Signed in from the Test center's address: back to it.
+      navigate(diagnosing ? "/bench" : "/");
     },
   });
   return (
@@ -68,6 +90,7 @@ export function LoginPage() {
       }}
     >
       <h1>Sign in</h1>
+      {diagnosing && <DiagnosingNote action="Sign in" />}
       {problem && (
         <div className="notice warn" role="alert">
           <Icon name="warning" />
@@ -95,6 +118,7 @@ export function LoginPage() {
 
 export function SetupPage() {
   const client = useQueryClient();
+  const diagnosing = useDiagnosing();
   const status = useQuery({ queryKey: ["auth"], queryFn: api.authStatus });
   // From this same PC under PC Doctor's launcher no code is asked for; from
   // another computer (or behind a proxy) it still is.
@@ -118,6 +142,7 @@ export function SetupPage() {
     >
       <h1>Welcome to PC Doctor</h1>
       <p className="muted small">Pick a name and a password to keep your runs private. You only do this once.</p>
+      {diagnosing && <DiagnosingNote action="Make your account below" />}
       {needCode && (
         <label className="field">
           Setup code

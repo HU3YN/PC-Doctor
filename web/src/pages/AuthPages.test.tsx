@@ -8,7 +8,7 @@ import { SetupPage } from "./AuthPages";
 
 afterEach(() => vi.unstubAllGlobals());
 
-function renderSetup(codeNeeded: boolean) {
+function renderSetup(codeNeeded: boolean, path = "/") {
   const calls: { url: string; body: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
@@ -28,7 +28,7 @@ function renderSetup(codeNeeded: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <SetupPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -53,6 +53,18 @@ describe("SetupPage", () => {
     renderSetup(true);
     expect(await screen.findByLabelText(/Setup code/)).toBeInTheDocument();
     expect(screen.getByText(/setup-code\.txt/)).toBeInTheDocument();
+  });
+
+  it("says a diagnosis started by the PC Doctor window already runs", async () => {
+    renderSetup(false, "/bench?diagnosing=1");
+    expect(await screen.findByText(/already diagnosing this PC/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/Make your account below to watch it in the Test center/);
+  });
+
+  it("says nothing about a diagnosis otherwise", async () => {
+    renderSetup(false, "/bench");
+    await screen.findByLabelText(/Your name/);
+    expect(screen.queryByText(/already diagnosing/)).not.toBeInTheDocument();
   });
 
   it("can show the password, so a typo is seen without a second box", async () => {
