@@ -2402,7 +2402,15 @@ function Start-BenchJob {
     $busy = Get-BusyReason
     if ($busy) { return $busy }
     if (-not $Id) { $Id = [guid]::NewGuid().ToString() }
-    $job = New-BenchJob -Id $Id -Mode $Mode -Options $Options -Origin $Origin
+    $made = @(New-BenchJob -Id $Id -Mode $Mode -Options $Options -Origin $Origin)
+    # CI (2026-12-20/24): the job read as if it had no label, start time or
+    # tracker, which is what a list holding the job plus stray output looks
+    # like. Keep the job itself and log anything else that came back.
+    $job = $made | Where-Object { $_ -is [hashtable] -and $_.ContainsKey('id') } | Select-Object -Last 1
+    if ($made.Count -ne 1) {
+        Write-LauncherLog ("test center: New-BenchJob gave {0} objects: {1}" -f $made.Count, (($made | ForEach-Object { if ($null -eq $_) { 'null' } else { $_.GetType().FullName + ': ' + (Get-PlainText ([string]$_) 80) } }) -join ' | '))
+    }
+    if (-not $job) { return 'PC Doctor could not set up the test.' }
     $refusal = Get-BenchRefusal -Kind $job.kind
     if ($refusal) { return $refusal }
     $system = 'C'
@@ -2531,6 +2539,11 @@ function Watch-BenchJob {
     # start, state, progress and end.
     $job = $script:benchJob
     if (-not $job) { return }
+    if ($job -isnot [hashtable]) {
+        Write-LauncherLog ("test center: the running job is a {0}, not a job; dropped" -f $job.GetType().FullName)
+        $script:benchJob = $null
+        return
+    }
     if ($job.launch) {
         if (-not (Test-HiddenProcessReady $job.launch)) {
             # Nobody answered the Windows question for 15 minutes.
@@ -2674,7 +2687,7 @@ function Complete-BenchJob {
 function Add-BenchRefused([string]$Id, [string]$Kind, [string]$Problem) {
     # A start request that was refused: a failed job in the status and its
     # history, so the Test center can say why.
-    $job = New-BenchJob -Id $Id -Mode $Kind -Options @{} -Origin 'app'
+    $job = @(New-BenchJob -Id $Id -Mode $Kind -Options @{} -Origin 'app') | Where-Object { $_ -is [hashtable] -and $_.ContainsKey('id') } | Select-Object -Last 1
     Complete-BenchJob -Job $job -State 'failed' -Problem $Problem
 }
 
