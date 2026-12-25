@@ -3,7 +3,8 @@
 // and what nobody tested yet. The run page keeps every detail.
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { api, ApiError, type BenchInfo } from "../api";
 import { ACTIVE_STATES, defaultOptions } from "../bench";
@@ -16,6 +17,7 @@ import {
   detailsLink,
   groupParts,
   missingSteps,
+  runName,
   testedByText,
   testFor,
   toneOf,
@@ -23,6 +25,7 @@ import {
   type PartVerdict,
   type VerdictRun,
 } from "../health";
+import { rememberCheck } from "../myChecks";
 import "./HealthPage.css";
 
 const TONE_ICON: Record<Group["tone"], string> = {
@@ -133,7 +136,7 @@ function RunsUsed({ runs, shared }: { runs: VerdictRun[]; shared: boolean }) {
       </summary>
       <ul>
         {runs.map((run) => {
-          const name = run.label || (run.mode === "capture" ? "Game capture" : "Check");
+          const name = runName(run);
           const when = run.started_at ? formatDateTime(run.started_at) : "";
           return (
             <li key={run.id}>
@@ -161,6 +164,27 @@ export function HealthPage({ shared = false, mine = false }: { shared?: boolean;
   // Only the master on the tested PC can start a test from here.
   const bench = useQuery({ queryKey: ["bench-health"], queryFn: api.bench, enabled: master, retry: false });
   const start = useStart();
+  // A private link opens its own run only: which findings it has decides
+  // the Details links (the run page shares this query).
+  const sharedRun = useQuery({ queryKey: ["shared", key], queryFn: () => api.sharedRun(key), enabled: shared });
+
+  // The PC Doctor window opens a check or diagnosis it sent here with
+  // ?sent=1 (as the run page): remember it as this browser's check and take
+  // the marker out of the address; the signed-in technician gets the full
+  // run's summary instead.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const sent = shared && new URLSearchParams(location.search).get("sent") === "1";
+  const loaded = sharedRun.data;
+  useEffect(() => {
+    if (!sent || !loaded || auth.isLoading) return;
+    if (master) {
+      navigate(`/runs/${encodeURIComponent(loaded.id)}/health`, { replace: true });
+      return;
+    }
+    rememberCheck({ key, at: loaded.captured_at ?? loaded.created_at });
+    navigate(location.pathname, { replace: true });
+  }, [sent, loaded, key, navigate, location.pathname, auth.isLoading, master]);
 
   const runPage = shared ? `/r/${encodeURIComponent(key)}` : `/runs/${encodeURIComponent(id)}`;
   if (verdict.isLoading) return <Loading what="Putting the results together" />;
@@ -194,7 +218,9 @@ export function HealthPage({ shared = false, mine = false }: { shared?: boolean;
   const groups = groupParts(health.parts);
   const steps = missingSteps(health.parts);
   const startable = canStartFrom(bench.data);
-  const linkBase = shared ? { shareKey: key } : { runId: id };
+  const linkBase = shared
+    ? { shareKey: key, sharedCodes: new Set((sharedRun.data?.findings ?? []).map((finding) => finding.code)) }
+    : { runId: id };
   const reportLink = shared ? `/r/${encodeURIComponent(key)}/report` : master ? `/runs/${encodeURIComponent(id)}/report` : null;
 
   return (

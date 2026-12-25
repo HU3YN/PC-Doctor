@@ -205,11 +205,35 @@ export function missingSteps(parts: PartVerdict[]): ("check" | "disk" | "network
   return order.filter((kind) => kinds.has(kind));
 }
 
-/** Where a part's "Details" link goes: its first finding on a run page. */
-export function detailsLink(part: PartVerdict, base: { runId?: string; shareKey?: string }): string | null {
+/** How a result the summary is built from is named in its list: the label,
+ *  else its kind (a guest's list has no labels, and a diagnosis sends five
+ *  results that are not all checks). */
+const RUN_NAME: Record<string, string> = {
+  capture: "Game capture",
+  disk_test: "Disk test",
+  network_test: "Network test",
+  stress: "CPU load test",
+  memory_test: "Memory test",
+};
+
+export function runName(run: Pick<VerdictRun, "label" | "mode">): string {
+  return run.label || RUN_NAME[run.mode] || "Check";
+}
+
+/** Where a part's "Details" link goes: its first finding on a run page.
+ *  A private link opens only its own run, so there the link is given only
+ *  for a finding that run has (`sharedCodes`, its findings' codes): a part
+ *  another step of a diagnosis found is not on it. */
+export function detailsLink(
+  part: PartVerdict,
+  base: { runId?: string; shareKey?: string; sharedCodes?: ReadonlySet<string> },
+): string | null {
+  if (base.shareKey) {
+    const shown = part.finding_codes.find((item) => base.sharedCodes?.has(item));
+    return shown ? `/r/${encodeURIComponent(base.shareKey)}#${findingAnchor(shown)}` : null;
+  }
   const code = part.finding_codes[0];
   const anchor = code ? `#${findingAnchor(code)}` : "";
-  if (base.shareKey) return `/r/${encodeURIComponent(base.shareKey)}${anchor}`;
   const runId = part.run_ids.find((id) => /^[A-Za-z0-9_-]+$/.test(id)) ?? base.runId;
   if (!runId || !/^[A-Za-z0-9_-]+$/.test(runId)) return null;
   return `/runs/${runId}${anchor}`;

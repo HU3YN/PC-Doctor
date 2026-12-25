@@ -84,7 +84,10 @@ describe("health", () => {
   it("links Details to the finding on a run page, never outside the app", () => {
     const disk = DESKTOP_CONFLICT.verdict.parts[0]!;
     expect(detailsLink(disk, { runId: "here" })).toBe("/runs/run-check#finding-storage-disk_errors");
-    expect(detailsLink(disk, { shareKey: "k y" })).toBe("/r/k%20y#finding-storage-disk_errors");
+    expect(detailsLink(disk, { shareKey: "k y", sharedCodes: new Set(["storage.disk_errors"]) })).toBe("/r/k%20y#finding-storage-disk_errors");
+    // A private link opens its own run only: no link to a finding it does not have.
+    expect(detailsLink(disk, { shareKey: "k y", sharedCodes: new Set(["other.code"]) })).toBeNull();
+    expect(detailsLink(disk, { shareKey: "k y" })).toBeNull();
     expect(detailsLink(part({ run_ids: ["../x"], finding_codes: ["a.b"] }), { runId: "r1" })).toBe("/runs/r1#finding-a-b");
     expect(detailsLink(part({ run_ids: ["//evil"] }), { runId: "../x" })).toBeNull();
     expect(findingAnchor("storage.disk_errors")).toBe("finding-storage-disk_errors");

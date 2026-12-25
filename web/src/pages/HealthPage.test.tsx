@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ALL_GOOD, DESKTOP_CONFLICT, FAILING_DRIVE, LAPTOP_WIFI } from "../healthFixtures";
+import { myChecks } from "../myChecks";
 import type { VerdictResponse } from "../health";
 import { HealthPage } from "./HealthPage";
 
@@ -26,7 +27,7 @@ function serve({
   verdict?: VerdictResponse;
   auth?: unknown;
   bench?: unknown;
-  routes?: Record<string, VerdictResponse>;
+  routes?: Record<string, unknown>;
 }) {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -160,5 +161,76 @@ describe("HealthPage", () => {
     serve({});
     show("/runs/nope/health");
     expect(await screen.findByRole("heading", { name: "Run not found" })).toBeInTheDocument();
+  });
+});
+
+// A diagnosis as a guest's link sees it (real runs, 2026-12-19): five
+// results without labels, a part only the network test found and one the
+// check found. The window's link is the check's.
+const DIAGNOSIS: VerdictResponse = {
+  runs: [
+    { id: "run-check", mode: "quick", started_at: "2026-12-20T00:03:24Z", label: "" },
+    { id: "run-disk", mode: "disk_test", started_at: "2026-12-20T00:03:48Z", label: "" },
+    { id: "run-net", mode: "network_test", started_at: "2026-12-20T00:04:57Z", label: "" },
+    { id: "run-cpu", mode: "stress", started_at: "2026-12-20T00:07:26Z", label: "" },
+    { id: "run-mem", mode: "memory_test", started_at: "2026-12-20T00:12:45Z", label: "" },
+  ],
+  verdict: {
+    headline: "No broken parts found. 1 thing to update or change",
+    summary: "1 part tested fine.",
+    worst_action: "update",
+    counts: { update: 1, ok: 1 },
+    parts: [
+      { part: "network_adapter", label: "Network: Intel Wi-Fi 6 AX201", action: "update", confidence: "medium", why: "Network driver is 6 years old.", steps: [], finding_codes: ["network.old_adapter_driver"], run_ids: ["run-net"], tested_by: ["network_test"] },
+      { part: "windows", label: "Windows 11 Pro", action: "ok", confidence: "high", why: "Activated.", steps: [], finding_codes: ["safety.no_restore_point"], run_ids: ["run-check"], tested_by: ["check"] },
+    ],
+  },
+};
+const CHECK_RUN = { id: "run-check", captured_at: "2026-12-20T00:03:24Z", created_at: "2026-12-25T10:00:00Z", findings: [{ code: "safety.no_restore_point" }] };
+
+describe("HealthPage after a diagnosis", () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names each step's result, and links Details only to findings the guest's own run has", async () => {
+    serve({ auth: GUEST, routes: { "/api/shared/key3/verdict": DIAGNOSIS, "/api/shared/key3": CHECK_RUN } });
+    show("/r/key3/health");
+    expect(await screen.findByRole("heading", { name: DIAGNOSIS.verdict.headline })).toBeInTheDocument();
+    const used = within(document.querySelector(".health-runs") as HTMLElement);
+    for (const name of ["Check", "Disk test", "Network test", "CPU load test", "Memory test"]) {
+      expect(used.getByText(name)).toBeInTheDocument();
+    }
+    expect(await screen.findByRole("link", { name: /Details\s*about Windows 11 Pro/ })).toHaveAttribute("href", "/r/key3#finding-safety-no_restore_point");
+    // The network test's finding is not on the check's run: no dead link.
+    expect(screen.queryByRole("link", { name: /Details\s*about Network/ })).not.toBeInTheDocument();
+  });
+
+  it("remembers the window's ?sent=1 link as this browser's check and drops the marker", async () => {
+    serve({ auth: GUEST, routes: { "/api/shared/key3/verdict": DIAGNOSIS, "/api/shared/key3": CHECK_RUN } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Address() {
+      const location = useLocation();
+      return <p data-testid="address">{location.pathname + location.search}</p>;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/r/key3/health?sent=1"]}>
+          <Routes>
+            <Route path="/r/:key/health" element={<><HealthPage shared /><Address /></>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: DIAGNOSIS.verdict.headline })).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent(/^\/r\/key3\/health$/));
+    expect(myChecks()).toEqual([{ key: "key3", at: "2026-12-20T00:03:24Z" }]);
+  });
+
+  it("sends the signed-in technician from the window's link to the full run's summary", async () => {
+    const calls = serve({ auth: MASTER, routes: { "/api/shared/key3/verdict": DIAGNOSIS, "/api/shared/key3": CHECK_RUN, "/api/runs/run-check/verdict": DIAGNOSIS } });
+    show("/r/key3/health?sent=1");
+    expect(await screen.findByRole("link", { name: /All runs/ })).toBeInTheDocument();
+    expect(calls.map((c) => c.url)).toContain("/api/runs/run-check/verdict");
+    expect(myChecks()).toEqual([]);
   });
 });
