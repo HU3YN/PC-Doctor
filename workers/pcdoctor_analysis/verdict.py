@@ -541,6 +541,11 @@ def disks_from_json(document: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _disk_order(disk: dict[str, Any]) -> tuple[int, int]:
+    number = disk.get("number")
+    return (0, number) if isinstance(number, int) else (1, 0)
+
+
 def _time(value: Any) -> float:
     if isinstance(value, datetime):
         moment = value if value.tzinfo else value.replace(tzinfo=UTC)
@@ -639,10 +644,14 @@ class _Context:
             if isinstance(device, dict) and any(device.values()):
                 self.device = device
             disks = run.get("disks")
-            for disk in disks if isinstance(disks, list) else []:
-                if isinstance(disk, dict):
-                    # Every drive seen in any run; a newer run's view wins.
-                    known[str(disk.get("name") or disk.get("number"))] = disk
+            disks = [d for d in disks if isinstance(d, dict)] if isinstance(disks, list) else []
+            twins: dict[str, int] = {}
+            for disk in sorted(disks, key=_disk_order):
+                # Every drive seen in any run; a newer run's view wins. Two
+                # drives of one model in a run are two drives.
+                name = str(disk.get("name") or disk.get("number"))
+                twins[name] = twins.get(name, 0) + 1
+                known[f"{name}#{twins[name]}"] = disk
             facts = run.get("facts") if isinstance(run.get("facts"), dict) else {}
             adapter = facts.get("network_adapter")
             for finding in run.get("findings") or []:
@@ -662,10 +671,14 @@ class _Context:
     def internal_disks(self) -> list[dict[str, Any]]:
         return [d for d in self.disks if (d.get("bus") or "").upper() not in ("USB", "SD", "MMC")]
 
+    def _shared_name(self, disk: dict[str, Any]) -> bool:
+        name = disk.get("name")
+        return bool(name) and sum(1 for d in self.disks if d.get("name") == name) > 1
+
     def disk_key(self, disk: dict[str, Any]) -> str:
         if disk.get("letters"):
             return "storage:" + disk["letters"][0]
-        if disk.get("name"):
+        if disk.get("name") and not self._shared_name(disk):
             return "storage:" + disk["name"]
         return f"storage:disk{disk.get('number')}"
 
@@ -677,18 +690,31 @@ class _Context:
             where = "Drives " if len(letters) > 1 else "Drive "
             where += " and ".join(f"{letter}:" for letter in letters)
             return f"{'USB ' if usb else ''}{where} {name}".replace("USB Drive", "USB drive")
+        if self._shared_name(disk):
+            name += f" (disk {disk.get('number')})"
         return f"USB drive {name}" if usb else f"Drive {name}"
 
-    def key_for_number(self, number: Any) -> tuple[str, str]:
-        for disk in self.disks:
+    def key_for_number(
+        self, number: Any, disks: list[dict[str, Any]] | None = None
+    ) -> tuple[str, str]:
+        # A disk number means a drive in the run that wrote it: Windows can
+        # number the drives differently in another run (a USB drive plugged in).
+        for disk in disks or self.disks:
             if disk.get("number") == number and number is not None:
                 return self.disk_key(disk), self.disk_label(disk)
         return f"storage:disk{number}", f"Disk {number} (not in this PC now)"
 
     def key_for_name(self, name: str) -> tuple[str, str]:
-        for disk in self.disks:
-            if name and disk.get("name") == name:
-                return self.disk_key(disk), self.disk_label(disk)
+        found = [d for d in self.disks if name and d.get("name") == name]
+        if len(found) > 1:
+            # Two drives of the same model: the finding names only the model.
+            where = " or ".join(
+                f"{d['letters'][0]}:" if d.get("letters") else f"disk {d.get('number')}"
+                for d in sorted(found, key=_disk_order)
+            )
+            return f"storage:{name}", f"One of the {len(found)} {name} drives ({where})"
+        for disk in found:
+            return self.disk_key(disk), self.disk_label(disk)
         return f"storage:{name or 'unknown'}", f"Drive {name}" if name else "A drive"
 
     def key_for_letter(self, letter: str, name: str = "") -> tuple[str, str]:
@@ -789,7 +815,11 @@ def _clean_quality(finding: dict[str, Any]) -> str:
     return "high"
 
 
-def _storage_targets(finding: dict[str, Any], ctx: _Context) -> list[tuple[str, str]]:
+def _storage_targets(
+    finding: dict[str, Any], ctx: _Context, run_disks: list[dict[str, Any]] | None = None
+) -> list[tuple[str, str]]:
+    """The drives a storage finding is about; ``run_disks``: the drives of
+    the run it came from."""
     evidence = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
     code = finding.get("code")
     if code in ("storage.slow_disk", "storage.disk_test_errors"):
@@ -803,10 +833,10 @@ def _storage_targets(finding: dict[str, Any], ctx: _Context) -> list[tuple[str, 
     if code == "storage.io_errors":
         numbers = evidence.get("disk_numbers")
         if isinstance(numbers, list) and numbers:
-            return [ctx.key_for_number(n) for n in numbers[:8]]
+            return [ctx.key_for_number(n, run_disks) for n in numbers[:8]]
         return [("storage:unknown", "A drive (Windows did not say which)")]
     if code == "storage.windows_on_hdd" and isinstance(evidence.get("disk_number"), int):
-        return [ctx.key_for_number(evidence["disk_number"])]
+        return [ctx.key_for_number(evidence["disk_number"], run_disks)]
     name = _text(evidence.get("disk"))
     if name:
         return [ctx.key_for_name(name)]
@@ -817,13 +847,16 @@ def _storage_targets(finding: dict[str, Any], ctx: _Context) -> list[tuple[str, 
 
 
 def _part_targets(
-    finding: dict[str, Any], mapping: Mapping, ctx: _Context
+    finding: dict[str, Any],
+    mapping: Mapping,
+    ctx: _Context,
+    run_disks: list[dict[str, Any]] | None = None,
 ) -> list[tuple[str, str]]:
     part = mapping.part
     if part == "by_category":
         part = CATEGORY_PART.get(_text(finding.get("category")), "motherboard_bios")
     if part == "storage":
-        return _storage_targets(finding, ctx)
+        return _storage_targets(finding, ctx, run_disks)
     return [(part, ctx.label(part))]
 
 
@@ -853,13 +886,15 @@ def _statuses(run: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def _run_disks(run: dict[str, Any]) -> list[dict[str, Any]]:
+    disks = run.get("disks")
+    return [d for d in disks if isinstance(d, dict)] if isinstance(disks, list) else []
+
+
 def _run_storage_keys(run: dict[str, Any], ctx: _Context) -> list[str]:
-    disks = run.get("disks") if isinstance(run.get("disks"), list) else []
-    return [
-        ctx.disk_key(d)
-        for d in disks
-        if isinstance(d, dict) and (d.get("bus") or "").upper() not in ("USB", "SD", "MMC")
-    ]
+    # Every drive the run read, USB ones too: a newer check of a USB drive
+    # replaces an older finding about it. Only internal drives are listed.
+    return [ctx.disk_key(d) for d in _run_disks(run)]
 
 
 def _scopes(run: dict[str, Any], code: str, ctx: _Context) -> set[str]:
@@ -872,7 +907,7 @@ def _scopes(run: dict[str, Any], code: str, ctx: _Context) -> set[str]:
         key
         for finding in run.get("findings") or []
         if isinstance(finding, dict) and finding.get("code") == code
-        for key, _ in _storage_targets(finding, ctx)
+        for key, _ in _storage_targets(finding, ctx, _run_disks(run))
     }
     if mapping.test == "disk_test":
         letter = _disk_test_scope(run)
@@ -880,6 +915,16 @@ def _scopes(run: dict[str, Any], code: str, ctx: _Context) -> set[str]:
             keys = {ctx.key_for_letter(letter)[0]}
         return keys or {"*"}
     return keys | set(_run_storage_keys(run, ctx)) or {"*"}
+
+
+def _loaded(code: str, mode: str) -> bool:
+    """Whether a run of ``mode`` put the load on that a temperature check
+    of ``code`` needs (every other check: always)."""
+    if code in THERMAL_UNDER_LOAD:
+        return mode in ("stress", "capture")
+    if code in THERMAL_IN_A_GAME:
+        return mode == "capture"
+    return True
 
 
 def _tested_by(code: str, mode: str) -> str:
@@ -916,11 +961,23 @@ def build_verdict(runs: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
     # The newest run that ran a check decides it: per drive for the drive
     # checks and the disk test, so a test of D: does not undo one of C:.
+    # A temperature check passed with the PC idle does not undo one made
+    # under load: a hot CPU in the CPU test stays after a later quick check.
     scopes = [{code: _scopes(run, code, ctx) for code in _statuses(run)} for run in ordered]
     newest: dict[tuple[str, str], int] = {}
     for index, run_scopes in enumerate(scopes):
+        statuses = _statuses(ordered[index])
+        mode = str(ordered[index].get("mode") or "")
         for code, keys in run_scopes.items():
+            idle_pass = statuses[code] == "passed" and not _loaded(code, mode)
             for key in keys:
+                before = newest.get((code, key))
+                if (
+                    idle_pass
+                    and before is not None
+                    and _loaded(code, str(ordered[before].get("mode") or ""))
+                ):
+                    continue
                 newest[(code, key)] = index
 
     for index, run in enumerate(ordered):
@@ -939,7 +996,7 @@ def build_verdict(runs: Iterable[dict[str, Any]]) -> dict[str, Any]:
                 continue
             for finding in run.get("findings") or []:
                 if isinstance(finding, dict) and finding.get("code") == code:
-                    _add_finding(finding, mapping, run_id, by, ctx, part, current)
+                    _add_finding(finding, mapping, run_id, by, ctx, part, current, _run_disks(run))
 
     # Every part a PC has, so "not tested" is said out loud.
     expected = [p for p in PARTS if p != "storage" and (p != "battery" or ctx.laptop)]
@@ -1007,13 +1064,14 @@ def _add_finding(
     ctx: _Context,
     part: Callable[[str, str], _Part],
     current: set[str],
+    run_disks: list[dict[str, Any]] | None = None,
 ) -> None:
     kind = _classify(finding, mapping)
     severity = str(finding.get("severity") or "info")
     code = str(finding.get("code"))
     title = _text(finding.get("title"))
     evidence = finding.get("evidence") if isinstance(finding.get("evidence"), dict) else {}
-    for key, label in _part_targets(finding, mapping, ctx):
+    for key, label in _part_targets(finding, mapping, ctx, run_disks):
         if "*" not in current and key not in current:
             continue  # a newer run checked this drive again
         entry = part(key, label)
@@ -1206,6 +1264,11 @@ def _finish(entry: _Part, label: str) -> dict[str, Any]:
         out.update(action="ok", confidence=best, why=_join(phrases[:4]))
         if kind in NEEDS_A_TEST and best == "low":
             out.update(action="not_tested", confidence="low")
+    elif out["notes"] and kind not in NEEDS_A_TEST and kind != "storage":
+        # Only notes, such as a battery that has lost a little of its
+        # capacity: the part was read and needs nothing, so it is not
+        # "not tested". A drive or a part that needs a test still is.
+        out.update(action="ok", confidence="low", why=_join(out["notes"][:2]))
     if out["action"] == "not_tested":
         out["why"] = NOT_TESTED_TEXT.get(kind, "Not tested.")
         if entry.weak or entry.covers:
@@ -1242,7 +1305,11 @@ def _short(label: str) -> str:
         return "d" + label[1:]
     if label.startswith(("USB drive", "Disk ")):
         return label
+    if label.startswith(("A ", "One of ")):
+        return label[0].lower() + label[1:]  # "a drive (Windows did not say which)"
     head = label.split(":", 1)[0]
+    if head == "Windows":
+        return head  # a name: not "the windows"
     return "the " + head[0].lower() + head[1:]
 
 

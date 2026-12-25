@@ -414,3 +414,108 @@ def test_a_tests_own_passed_checks_do_not_contradict_its_findings():
     network = by_part(build_verdict(runs("desktop")))["network_adapter"]
     assert network["confidence"] == "medium"
     assert "ran clean" not in network["why"]
+
+
+# ------------------------------------------------- found in review (r11)
+
+
+def test_headline_names_an_unknown_drive_and_windows_properly():
+    unknown = finding("storage.io_errors", "warning", disk_numbers=[])
+    verdict = build_verdict([one_run(unknown, disks=DISKS)])
+    assert verdict["headline"].endswith(": a drive (Windows did not say which)")
+    crash = finding("stability.bluescreen", "warning")
+    crash["category"] = "os"
+    verdict = build_verdict([one_run(crash)])
+    assert verdict["headline"] == "1 part needs a repair or a closer look: Windows"
+
+
+def test_an_idle_check_does_not_undo_heat_found_under_load():
+    passes = [
+        {"code": code, "status": "passed"}
+        for code in ("thermal.cpu_hot", "thermal.cpu_throttling", "thermal.gpu_hot")
+    ]
+    hot = one_run(finding("thermal.cpu_hot", "critical"), mode="stress", id="s")
+    later = one_run(id="q", started_at="2026-12-18T11:00:00Z", checks=passes)
+    cooling = by_part(build_verdict([hot, later]))["cooling"]
+    assert (cooling["action"], cooling["run_ids"]) == ("repair", ["s"])
+    # A hot graphics card in a game stays after a CPU test (the GPU idles).
+    game = one_run(finding("thermal.gpu_hot", "critical"), mode="capture", id="g")
+    stress = one_run(mode="stress", id="st", started_at="2026-12-18T11:00:00Z", checks=passes)
+    assert by_part(build_verdict([game, stress]))["cooling"]["action"] == "repair"
+    # A later load test that runs cool does clear it; so does a later quick
+    # check after a quick check found it.
+    cool = one_run(mode="stress", id="s2", started_at="2026-12-18T12:00:00Z", checks=passes)
+    assert by_part(build_verdict([hot, later, cool]))["cooling"]["action"] == "ok"
+    idle_hot = one_run(finding("thermal.cpu_hot", "warning"), id="q1")
+    assert by_part(build_verdict([idle_hot, later]))["cooling"]["action"] == "not_tested"
+
+
+def test_disk_numbers_are_read_in_the_run_that_wrote_them():
+    # Disk 1 was the WD drive in the first run; a USB stick plugged in later
+    # took number 1. The old disk errors are about the WD drive.
+    first = [
+        {"number": 0, "name": "Samsung", "bus": "NVMe", "letters": ["C"], "system": True},
+        {"number": 1, "name": "WD", "bus": "SATA", "letters": ["D"]},
+    ]
+    second = [
+        first[0],
+        {"number": 2, "name": "WD", "bus": "SATA", "letters": ["D"]},
+        {"number": 1, "name": "Stick", "bus": "USB", "letters": ["E"]},
+    ]
+    errors = finding("storage.io_errors", "warning", disk_numbers=[1])
+    old = one_run(errors, id="a", disks=first, started_at="2026-12-18T09:00:00Z")
+    new = one_run(id="b", disks=second, checks=[{"code": "storage.drive_hot", "status": "passed"}])
+    parts = by_part(build_verdict([old, new]))
+    assert parts["storage:D"]["action"] == "repair"
+    assert "storage:E" not in parts
+
+
+def test_a_newer_check_of_a_usb_drive_replaces_the_older_finding():
+    disks = DISKS + [{"number": 1, "name": "Stick", "bus": "USB", "letters": ["F"]}]
+    full = finding("storage.low_space", "warning", drive="F")
+    old = one_run(full, id="old", disks=disks, started_at="2026-12-18T09:00:00Z")
+    new = one_run(id="new", disks=disks, checks=[{"code": "storage.low_space", "status": "passed"}])
+    parts = by_part(build_verdict([old, new]))
+    assert "storage:F" not in parts  # fixed, and USB drives are not listed otherwise
+    assert parts["storage:C"]["action"] == "ok"
+
+
+def test_two_drives_of_the_same_model_are_two_parts_and_never_guessed():
+    twins = [
+        {"number": 0, "name": "Samsung 870", "bus": "SATA", "letters": ["C"], "system": True},
+        {"number": 1, "name": "Samsung 870", "bus": "SATA", "letters": ["D"]},
+    ]
+    checks = [{"code": "storage.drive_hot", "status": "passed"}]
+    parts = by_part(build_verdict([one_run(disks=twins, checks=checks)]))
+    assert parts["storage:C"]["action"] == parts["storage:D"]["action"] == "ok"
+    # The finding names only the model: which of the two is not known.
+    bad = finding("storage.disk_unhealthy", "critical", disk="Samsung 870")
+    verdict = build_verdict([one_run(bad, disks=twins, checks=checks)])
+    parts = by_part(verdict)
+    failing = parts["storage:Samsung 870"]
+    assert failing["action"] == "replace"
+    assert failing["label"] == "One of the 2 Samsung 870 drives (C: or D:)"
+    assert verdict["headline"] == (
+        "1 part likely needs replacing: one of the 2 Samsung 870 drives (C: or D:)"
+    )
+    assert parts["storage:C"]["action"] != "replace" and parts["storage:D"]["action"] != "replace"
+    # Without drive letters they keep apart by disk number.
+    bare = [dict(d, letters=[]) for d in twins]
+    parts = by_part(build_verdict([one_run(disks=bare, checks=checks)]))
+    assert parts["storage:disk0"]["label"] == "Drive Samsung 870 (disk 0)"
+    assert "storage:disk1" in parts
+
+
+def test_a_part_read_with_only_a_note_is_not_called_not_tested():
+    laptop = {"cpu": "X", "type": "laptop"}
+    worn = finding("power.battery_worn", "info", lost_pct=25)
+    battery = by_part(build_verdict([one_run(worn, device=laptop)]))["battery"]
+    assert (battery["action"], battery["confidence"]) == ("ok", "low")
+    assert "not read" not in battery["why"]
+    assert battery["why"] == "Laptop battery health finding."
+    # A drive or a part that needs a test is still untested with only a note.
+    short = finding("memory.test_errors", "info", errors_total=0, gb_tested=0.1)
+    assert by_part(build_verdict([one_run(short)]))["memory"]["action"] == "not_tested"
+    stopped = finding("storage.disk_test_errors", "info", drive_letter="C", disk_name="Disk A")
+    part = by_part(build_verdict([one_run(stopped, mode="disk_test", disks=DISKS)]))["storage:C"]
+    assert part["action"] == "not_tested"
