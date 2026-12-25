@@ -60,7 +60,15 @@ def test_a_session_groups_exactly_its_own_runs(client):
 
 
 def test_a_bad_session_id_is_refused(client):
-    for bad in ("short", "x" * 65, "has spaces in it, too many", "../../etc/passwd-12345"):
+    for bad in (
+        "short",
+        "x" * 65,
+        "has spaces in it, too many",
+        "../../etc/passwd-12345",
+        "-" * 16,
+        "a" * 36,
+        SESSION.upper(),
+    ):
         response = client.post(
             "/api/runs",
             files={"file": ("h.zip", synth.build("healthy").zip_bytes(), "application/zip")},
@@ -174,10 +182,13 @@ def test_a_revoked_link_and_a_deleted_run_leave_the_summary(client, guest):
 
 def test_the_session_id_is_never_shown_and_its_case_counts(client, guest):
     first = send(guest, "failing_disk", session=SESSION)
-    # The same id in capitals is another session, not a way into this one.
-    upper = send(guest, "bad_ram", session=SESSION.upper())
-    body = guest.get(f"/api/shared/{upper['share_key']}/verdict").json()
-    assert [r["id"] for r in body["runs"]] == [upper["run"]["id"]]
+    # The same id in capitals is refused, not a way into this one.
+    response = guest.post(
+        "/api/runs",
+        files={"file": ("u.zip", synth.build("bad_ram").zip_bytes(), "application/zip")},
+        data={"session": SESSION.upper()},
+    )
+    assert response.status_code == 422
     run_id = first["run"]["id"]
     for answer in (
         str(first),

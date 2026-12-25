@@ -57,9 +57,11 @@ router = APIRouter(prefix="/api/runs", tags=["runs"])
 Db = Annotated[Session, Depends(get_db)]
 Config = Annotated[Settings, Depends(get_settings)]
 
-# A session id the launcher makes up for one work-up ([guid]::NewGuid()).
-# Empty is allowed: a run sent on its own has none.
-SESSION_PATTERN = r"^([A-Za-z0-9-]{16,64})?$"
+# A session id the launcher makes up for one work-up ([guid]::NewGuid()):
+# a lowercase GUID and nothing else, so no fixed or guessable value (16
+# dashes, a word) can join everyone who sends it into one work-up. Empty is
+# allowed: a run sent on its own has none.
+SESSION_PATTERN = r"^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$"
 
 
 def get_run(db: Session, run_id: str) -> Run:
@@ -813,7 +815,7 @@ async def upload_run(
         str,
         Form(
             pattern=SESSION_PATTERN,
-            description="The same random id (16-64 letters, digits or dashes, e.g. a GUID) on "
+            description="The same random lowercase GUID on "
             "every upload of one work-up, so its health summary groups exactly those runs.",
         ),
     ] = "",
