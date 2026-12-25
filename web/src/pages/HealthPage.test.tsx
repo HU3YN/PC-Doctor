@@ -157,6 +157,37 @@ describe("HealthPage", () => {
     expect(screen.queryByRole("heading", { name: /Not tested/ })).not.toBeInTheDocument();
   });
 
+  it("shows labels, reasons and steps from an upload as text, and gives a guest no links to other runs", async () => {
+    const evil = '<img src=x onerror="window.pwned=1">';
+    const hostile: VerdictResponse = {
+      runs: [
+        { id: "run-check", mode: "check", started_at: "2026-12-24T10:00:00Z", label: evil },
+        { id: "javascript:alert(1)", mode: "check", started_at: "2026-12-24T11:00:00Z", label: "" },
+      ],
+      verdict: {
+        ...FAILING_DRIVE.verdict,
+        headline: evil,
+        parts: [{ ...FAILING_DRIVE.verdict.parts[0]!, label: `Drive D: ${evil}`, why: evil, steps: [evil], run_ids: ["javascript:alert(1)"] }],
+      },
+    };
+    serve({ verdict: hostile, auth: GUEST });
+    show("/r/key1/health");
+    expect(await screen.findByRole("heading", { name: evil })).toBeInTheDocument();
+    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getByRole("heading", { name: `Drive D: ${evil}` })).toBeInTheDocument();
+    expect(screen.getAllByText(evil).length).toBeGreaterThanOrEqual(3);
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.getAttribute("href")).toMatch(/^\/r\/key1/);
+    }
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+    serve({ verdict: hostile });
+    show("/runs/run-check/health");
+    await screen.findByRole("heading", { name: evil });
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href") ?? "");
+    expect(hrefs.some((href) => href.includes("javascript"))).toBe(false);
+  });
+
   it("says so when the run is gone", async () => {
     serve({});
     show("/runs/nope/health");

@@ -129,3 +129,63 @@ def test_a_run_whose_upload_is_gone_still_gets_a_verdict(client):
         for p in body["verdict"]["parts"]
     )
     assert client.get("/api/runs/nope/verdict").status_code == 404
+
+
+def test_a_second_upload_of_the_same_file_does_not_open_the_first_work_up(client, guest):
+    # A customer's work-up: two runs with their session id.
+    first = send(guest, "failing_disk", session=SESSION, label="customer")
+    second = send(guest, "bad_ram", session=SESSION, label="customer ram")
+    # Somebody else who got hold of the first zip sends it in, with no
+    # session or with their own: they get a key to that run, but not to the
+    # rest of the customer's work-up.
+    with TestClient(client.app, cookies={}) as other:
+        for session in ("", str(uuid.uuid4())):
+            again = send(other, "failing_disk", session=session, label="someone else")
+            assert again["run"]["id"] == first["run"]["id"]
+            body = other.get(f"/api/shared/{again['share_key']}/verdict").json()
+            assert [r["id"] for r in body["runs"]] == [first["run"]["id"]], session
+            assert body["grouped_by"] == "single"
+            assert parts(body)["memory"]["action"] == "not_tested"
+    # The customer's own retry with the same session still sees the work-up.
+    retry = send(guest, "failing_disk", session=SESSION, label="customer")
+    body = guest.get(f"/api/shared/{retry['share_key']}/verdict").json()
+    assert {r["id"] for r in body["runs"]} == {first["run"]["id"], second["run"]["id"]}
+    body = guest.get(f"/api/shared/{first['share_key']}/verdict").json()
+    assert {r["id"] for r in body["runs"]} == {first["run"]["id"], second["run"]["id"]}
+
+
+def test_a_revoked_link_and_a_deleted_run_leave_the_summary(client, guest):
+    first = send(guest, "failing_disk", session=SESSION)
+    second = send(guest, "bad_ram", session=SESSION)
+    links = client.get(f"/api/runs/{first['run']['id']}/links").json()
+    assert (
+        client.delete(f"/api/runs/{first['run']['id']}/links/{links[0]['id']}").status_code == 204
+    )
+    assert guest.get(f"/api/shared/{first['share_key']}/verdict").status_code == 404
+    assert client.delete(f"/api/runs/{first['run']['id']}").status_code == 204
+    body = guest.get(f"/api/shared/{second['share_key']}/verdict").json()
+    assert [r["id"] for r in body["runs"]] == [second["run"]["id"]]
+    assert parts(body)["memory"]["action"] == "replace"
+    assert not any(
+        p["part"].startswith("storage:") and p["action"] == "replace"
+        for p in body["verdict"]["parts"]
+    )
+
+
+def test_the_session_id_is_never_shown_and_its_case_counts(client, guest):
+    first = send(guest, "failing_disk", session=SESSION)
+    # The same id in capitals is another session, not a way into this one.
+    upper = send(guest, "bad_ram", session=SESSION.upper())
+    body = guest.get(f"/api/shared/{upper['share_key']}/verdict").json()
+    assert [r["id"] for r in body["runs"]] == [upper["run"]["id"]]
+    run_id = first["run"]["id"]
+    for answer in (
+        str(first),
+        client.get("/api/runs").text,
+        client.get(f"/api/runs/{run_id}").text,
+        client.get(f"/api/runs/{run_id}/verdict").text,
+        client.get(f"/api/runs/{run_id}/links").text,
+        guest.get(f"/api/shared/{first['share_key']}").text,
+        guest.get(f"/api/shared/{first['share_key']}/verdict").text,
+    ):
+        assert SESSION not in answer.lower()

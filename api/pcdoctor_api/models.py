@@ -116,6 +116,11 @@ class ShareKey(Base):
     account_id: Mapped[int | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="SET NULL"), index=True
     )
+    # The session id this upload was sent with. The key's health summary
+    # takes in the rest of the run's work-up only when it matches the run's:
+    # somebody who sends in a copy of a customer's zip gets a key to that run,
+    # not to the customer's other runs.
+    session_id: Mapped[str | None] = mapped_column(String(64))
 
     run: Mapped[Run] = relationship(back_populates="share_keys")
 

@@ -864,6 +864,7 @@ async def upload_run(
             auth_service.token_hash(share_key),
             own_label,
             account.id if account is not None else None,
+            session or None,
         )
         if account is not None and result.created:
             result.run.owner_id = account.id
@@ -876,9 +877,18 @@ async def upload_run(
 
 
 def add_share_key(
-    db: Session, run: Run, key_hash: str, label: str, account_id: int | None = None
+    db: Session,
+    run: Run,
+    key_hash: str,
+    label: str,
+    account_id: int | None = None,
+    session_id: str | None = None,
 ) -> None:
-    db.add(ShareKey(run=run, key_hash=key_hash, label=label, account_id=account_id))
+    db.add(
+        ShareKey(
+            run=run, key_hash=key_hash, label=label, account_id=account_id, session_id=session_id
+        )
+    )
 
 
 @router.get("", response_model=RunList)
@@ -1192,8 +1202,14 @@ def read_shared_events(key: str, db: Db) -> dict[str, Any]:
 def read_shared_verdict(key: str, db: Db, settings: Config) -> dict[str, Any]:
     """The health summary for whoever holds this run's private key: the run
     and the runs sent with the same session id (one work-up), never runs
-    picked by hardware, which could be another customer's identical PC."""
+    picked by hardware, which could be another customer's identical PC.
+    Only a key whose upload carried that session id gets the other runs."""
     share = key_for(db, key)
-    runs, grouped_by = verdict_service.related_runs(db, share.run, same_pc=False)
+    if share.session_id and share.session_id == share.run.session_id:
+        runs, grouped_by = verdict_service.related_runs(db, share.run, same_pc=False)
+    else:
+        # This upload was not sent with the run's session (a copy of somebody
+        # else's zip): the run alone, not the rest of their work-up.
+        runs, grouped_by = [share.run], "single"
     labels = {r.id: "" for r in runs if r.id != share.run_id} | {share.run_id: share.label}
     return verdict_service.verdict_for(runs, grouped_by, settings.runs_dir, labels)
