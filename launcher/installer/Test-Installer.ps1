@@ -43,7 +43,8 @@ $logs = Join-Path ([System.IO.Path]::GetTempPath()) "pcdoctor-setup-test-$PID"
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 
 function Get-Server {
-    @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -match 'pcdoctor_api' })
+    # A running PC Doctor: the one-window app (or an old server).
+    @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pcdoctor_api|PCDoctor-App\.ps1' })
 }
 
 function Get-AppsEntry {
@@ -62,19 +63,14 @@ function Invoke-Setup([string]$Name) {
 }
 
 function Start-Installed {
-    # As the Start menu shortcut does, with the data in the usual place.
+    # As the Start menu shortcut does: the PC Doctor window must show.
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($menu)
-    Remove-Item -LiteralPath (Join-Path $homeDir 'server.url') -Force -ErrorAction SilentlyContinue
     Start-Process -FilePath $link.TargetPath -ArgumentList $link.Arguments -WorkingDirectory $link.WorkingDirectory
-    foreach ($i in 1..90) {
-        $urlFile = Join-Path $homeDir 'server.url'
-        if (Test-Path -LiteralPath $urlFile) {
-            $url = (Get-Content -LiteralPath $urlFile -Raw).Trim() -replace 'localhost', '127.0.0.1'
-            try { if ((Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -eq 'ok') { "installed copy answers at $url"; return } } catch { }
-        }
+    foreach ($i in 1..60) {
+        if (@(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'PC Doctor' }).Count) { 'installed copy: the PC Doctor window shows'; return }
         Start-Sleep -Seconds 1
     }
-    Get-Content -LiteralPath (Join-Path $homeDir 'launcher.log') -Tail 20 -ErrorAction SilentlyContinue
+    Get-Content -LiteralPath (Join-Path $homeDir 'launcher-start.log') -Tail 20 -ErrorAction SilentlyContinue
     throw 'The installed copy did not start from its Start menu shortcut.'
 }
 
@@ -123,12 +119,14 @@ try {
         if (-not ($text -match 'installed by Setup: yes')) { throw 'The installed copy does not know it was installed.' }
     }
 
-    # 3. Update over the running copy.
+    # 3. Update over the running copy. A file in the data folder must stay.
+    New-Item -ItemType Directory -Path $homeDir -Force | Out-Null
+    $keep = Join-Path $homeDir 'setup-test-keep.txt'
+    Set-Content -LiteralPath $keep -Value 'keep' -Encoding ASCII
     Start-Installed
     Invoke-Setup 'update'
     if ((Get-Server).Count) { throw 'Setup did not close the running PC Doctor before updating it.' }
-    if (-not (Select-String -LiteralPath (Join-Path $homeDir 'launcher.log') -Pattern 'quit: Setup asked' -Quiet)) { throw 'launcher.log does not say Setup closed PC Doctor.' }
-    if (-not (Test-Path -LiteralPath (Join-Path $homeDir 'data'))) { throw 'The update lost the data folder.' }
+    if (-not (Test-Path -LiteralPath $keep)) { throw 'The update lost the data folder.' }
     foreach ($path in @("$app\python\pythonw.exe", "$app\INSTALLED.txt", $menu, $desktop)) {
         if (-not (Test-Path -LiteralPath $path)) { throw "Missing after the update: $path" }
     }
@@ -152,7 +150,7 @@ try {
     if ((Get-Server).Count) { throw 'PC Doctor was still running after the uninstall.' }
     foreach ($path in @($menu, $desktop, $startup)) { if (Test-Path -LiteralPath $path) { throw "The uninstaller left $path." } }
     if (Get-AppsEntry) { throw 'PC Doctor is still in Settings > Apps after the uninstall.' }
-    if (-not (Test-Path -LiteralPath (Join-Path $homeDir 'data'))) { throw 'The silent uninstall deleted the data folder (it must keep it).' }
+    if (-not (Test-Path -LiteralPath $keep)) { throw 'The silent uninstall deleted the data folder (it must keep it).' }
     'uninstall: closed PC Doctor, removed the program, shortcuts and Settings > Apps entry, kept the data'
     'Setup test passed.'
 } catch {
@@ -160,7 +158,7 @@ try {
     exit 1
 } finally {
     Remove-Item -LiteralPath $startup -Force -ErrorAction SilentlyContinue
-    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|pcdoctor_api' } |
+    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|PCDoctor-App\.ps1|pcdoctor_api' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 # Reached only when every step passed (a failure exits 1 above). Without
