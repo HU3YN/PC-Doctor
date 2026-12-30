@@ -1,11 +1,12 @@
-"""Starts the PC Doctor launcher (the PC Doctor window) with no console window.
+"""Starts PC Doctor (PCDoctor-App.ps1, the one-window diagnosis) with no console window.
 
 Run by pythonw.exe from "PC Doctor.cmd" and the PC Doctor shortcuts.
 pythonw has no console, and CREATE_NO_WINDOW keeps PowerShell from opening
 one, so nothing flashes on screen; the window and its dialogs still show.
-Pass --background (the "Start with Windows" shortcut) to skip the browser,
-or --diagnose (Setup's "Diagnose this PC now") to start the whole diagnosis
-at once. Nothing else on the command line is passed on.
+Pass --diagnose (Setup's "Diagnose this PC now") to start the diagnosis at
+once. --background (an old "Start with Windows" shortcut) starts nothing:
+PC Doctor no longer runs in the background. Nothing else on the command line
+is passed on.
 
 If PowerShell stops at once (on work or school PCs a policy can block
 scripts), nothing would show at all; so this waits a few seconds and, if the
@@ -43,30 +44,32 @@ def launcher_command(here: str, args: list[str], environ: dict[str, str]) -> lis
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        os.path.join(here, "PCDoctor-Tray.ps1"),
+        os.path.join(here, "PCDoctor-App.ps1"),
     ]
     command.extend(launcher_switches(args))
     return command
 
 
 # What start.pyw passes on to the tray script, each only as this exact word.
-SWITCHES = {"--background": "-Background", "--diagnose": "-Diagnose"}
+SWITCHES = {"--diagnose": "-Start"}
 
 
 def launcher_switches(args: list[str]) -> list[str]:
-    """The tray script's switches for these arguments. Only the exact words
-    in SWITCHES count; anything else is dropped, never passed on. With
-    --diagnose the browser opens (it shows the diagnosis), so --background
-    is dropped then."""
-    asked = {arg for arg in args if arg in SWITCHES}
-    if "--diagnose" in asked:
-        return [SWITCHES["--diagnose"]]
-    return [SWITCHES[arg] for arg in sorted(asked)]
+    """The app's switches for these arguments. Only the exact words in
+    SWITCHES count; anything else is dropped, never passed on."""
+    return [SWITCHES["--diagnose"]] if "--diagnose" in args else []
+
+
+def starts_nothing(args: list[str]) -> bool:
+    """An old "Start with Windows" shortcut: nothing to start."""
+    return "--background" in args and "--diagnose" not in args
 
 
 def main() -> None:
     import ctypes
 
+    if starts_nothing(sys.argv[1:]):
+        return
     here = os.path.dirname(os.path.abspath(__file__))
     home = home_dir(dict(os.environ))
     os.makedirs(home, exist_ok=True)

@@ -93,15 +93,13 @@ Source: "INSTALLED.txt"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 ; The same names and target as the shortcuts the PC Doctor window makes for
 ; a copy unzipped by hand, so these replace those instead of adding a pair.
-Name: "{userprograms}\PC Doctor"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\app\launcher\pcdoctor.ico"; Comment: "PC Doctor dashboard"
-Name: "{userdesktop}\PC Doctor"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\app\launcher\pcdoctor.ico"; Comment: "PC Doctor dashboard"; Tasks: desktopicon
+Name: "{userprograms}\PC Doctor"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\app\launcher\pcdoctor.ico"; Comment: "PC Doctor"
+Name: "{userdesktop}\PC Doctor"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\app\launcher\pcdoctor.ico"; Comment: "PC Doctor"; Tasks: desktopicon
 
 [Run]
-; Diagnose first, so its start is the one that runs; the second start then
-; finds PC Doctor running and only brings its window back (with both ticked
-; the launcher sorts it out whichever comes first). Never in a silent install.
+; The one-window app: ticked, it starts the diagnosis at once. Never in a
+; silent install.
 Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"" --diagnose"; WorkingDir: "{app}"; Description: "Diagnose this PC now (about 15 minutes)"; Flags: postinstall nowait skipifsilent
-Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\app\launcher\start.pyw"""; WorkingDir: "{app}"; Description: "Start PC Doctor"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 ; What PC Doctor wrote into its program folder while it ran (results and

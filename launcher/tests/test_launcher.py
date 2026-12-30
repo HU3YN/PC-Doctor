@@ -45,26 +45,26 @@ def test_start_runs_powershell_from_system32():
         .replace("\\", "/")
         .endswith("System32/WindowsPowerShell/v1.0/powershell.exe")
     )
-    assert command[command.index("-File") + 1].endswith("PCDoctor-Tray.ps1")
+    assert command[command.index("-File") + 1].endswith("PCDoctor-App.ps1")
     assert "-NoProfile" in command and "-STA" in command
-    assert "-Background" not in command
+    assert "-Start" not in command
 
 
-def test_start_background_only_when_asked():
+def test_start_background_starts_nothing():
     start = load_start()
-    assert start.launcher_command("x", ["--background"], {})[-1] == "-Background"
-    assert "-Background" not in start.launcher_command("x", ["--other"], {})
+    assert start.starts_nothing(["--background"])
+    assert not start.starts_nothing(["--background", "--diagnose"])
+    assert not start.starts_nothing([])
 
 
 def test_start_passes_on_only_its_own_switches():
     start = load_start()
     switches = start.launcher_switches
     assert switches([]) == []
-    assert switches(["--diagnose"]) == ["-Diagnose"]
-    assert switches(["--background"]) == ["-Background"]
-    # The diagnosis opens the browser, so it wins over --background.
-    assert switches(["--background", "--diagnose"]) == ["-Diagnose"]
-    assert switches(["--diagnose", "--diagnose"]) == ["-Diagnose"]
+    assert switches(["--diagnose"]) == ["-Start"]
+    assert switches(["--background"]) == []
+    assert switches(["--background", "--diagnose"]) == ["-Start"]
+    assert switches(["--diagnose", "--diagnose"]) == ["-Start"]
     # Only the exact words: nothing else reaches PowerShell's command line.
     for other in (
         "--Diagnose",
@@ -76,10 +76,11 @@ def test_start_passes_on_only_its_own_switches():
     ):
         assert switches([other]) == [], other
     command = start.launcher_command("x", ["--diagnose", "-Workup", "check"], {})
-    assert command[-1] == "-Diagnose"
+    assert command[-1] == "-Start"
     assert "-Workup" not in command and "check" not in command
-    # Every switch is one the tray script takes.
-    params = re.search(r"^param\((.*?)^\)", TRAY, re.MULTILINE | re.DOTALL).group(1)
+    # Every switch is one the app script takes.
+    app = (LAUNCHER / "PCDoctor-App.ps1").read_text(encoding="utf-8")
+    params = re.search(r"^param\((.*?)^\)", app, re.MULTILINE | re.DOTALL).group(1)
     for switch in start.SWITCHES.values():
         assert f"[switch]${switch[1:]}" in params, switch
 
@@ -857,7 +858,7 @@ def test_setup_shortcuts_are_the_ones_the_launcher_would_make():
     assert "Join-Path ([Environment]::GetFolderPath('Desktop')) 'PC Doctor.lnk'" in TRAY
     assert '$link.Arguments = "-I $Arguments"' in TRAY
     run = _iss_section("Run")
-    assert 'Description: "Start PC Doctor"' in run
+    assert 'Description: "Diagnose this PC now (about 15 minutes)"' in run
     assert "postinstall" in run and "skipifsilent" in run
 
 
@@ -1542,11 +1543,10 @@ def test_a_question_answered_after_the_job_gave_up_does_not_run_a_hidden_test():
 def test_setup_offers_to_diagnose_the_pc_at_once():
     run = _iss_section("Run")
     lines = [line for line in run.splitlines() if line.startswith("Filename:")]
-    assert len(lines) == 2
-    diagnose, plain = lines
+    assert len(lines) == 1
+    (diagnose,) = lines
     assert 'Description: "Diagnose this PC now (about 15 minutes)"' in diagnose
     assert 'start.pyw"" --diagnose"' in diagnose
-    assert 'Description: "Start PC Doctor"' in plain and "--diagnose" not in plain
     for line in lines:
         # Ticked (no "unchecked"), never in a silent install, Setup does not wait.
         assert "Flags: postinstall nowait skipifsilent" in line

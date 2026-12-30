@@ -178,7 +178,7 @@ if (-not $SkipTesseract) {
 Write-Step 'Launcher'
 $launcherOut = Join-Path $bundle 'app\launcher'
 New-Item -ItemType Directory -Path $launcherOut -Force | Out-Null
-foreach ($name in @('PCDoctor-Tray.ps1', 'start.pyw', 'pcdoctor.ico')) {
+foreach ($name in @('PCDoctor-App.ps1', 'PCDoctor-Tray.ps1', 'start.pyw', 'pcdoctor.ico')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $launcherOut
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'PC Doctor.cmd') -Destination $bundle

@@ -754,7 +754,7 @@ jobs:
           if ($bad) { Write-Error "Non-ASCII characters in: $($bad.Name -join ', ')"; exit 1 }
           $cmd = [System.IO.File]::ReadAllText('launcher/PC Doctor.cmd')
           if ($cmd -notmatch "`r`n" -or $cmd -match "(?<!`r)`n") { Write-Error 'PC Doctor.cmd must use CRLF line endings'; exit 1 }
-          foreach ($script in 'launcher/Build-Portable.ps1', 'launcher/PCDoctor-Tray.ps1', 'launcher/installer/Install-InnoSetup.ps1', 'launcher/installer/Build-Installer.ps1', 'launcher/installer/Test-Installer.ps1') {
+          foreach ($script in 'launcher/Build-Portable.ps1', 'launcher/PCDoctor-App.ps1', 'launcher/PCDoctor-Tray.ps1', 'launcher/installer/Install-InnoSetup.ps1', 'launcher/installer/Build-Installer.ps1', 'launcher/installer/Test-Installer.ps1') {
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $errors | ForEach-Object { Write-Error "${script}: $($_.Message) (line $($_.Extent.StartLineNumber))" }; exit 1 }
@@ -794,73 +794,43 @@ jobs:
           }
           if ($check.ExitCode -ne 0) { Get-Content "$env:PCDOCTOR_HOME\launcher.log" -ErrorAction SilentlyContinue; exit 1 }
 
-      # The way a user starts it: double-click "PC Doctor.cmd" (pythonw ->
-      # start.pyw -> the tray, no console). A second start must not start a
-      # second server.
-      - name: Double-click start, shortcuts, and a second start
+      # The one-window app (PCDoctor-App.ps1), run for real from the
+      # unzipped bundle: every test (check, drive, a 1-minute CPU stress
+      # test, memory), then the results page from the bundle's Python. It
+      # closes by itself (-AutoClose) and fails if any test or the page did.
+      - name: Run the PC Doctor app's whole diagnosis
         shell: powershell
         run: |
           $bundle = "$env:RUNNER_TEMP\unzipped\PCDoctor"
-          $homeDir = Join-Path $env:LOCALAPPDATA 'PC Doctor'
-          $servers = { @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -match 'pcdoctor_api' }) }
-          try {
-            Start-Process -FilePath "$bundle\PC Doctor.cmd" -WorkingDirectory $bundle
-            $url = $null
-            foreach ($i in 1..90) {
-              if (Test-Path "$homeDir\server.url") {
-                $url = (Get-Content "$homeDir\server.url" -Raw).Trim() -replace 'localhost', '127.0.0.1'
-                try { if ((Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -eq 'ok') { break } } catch { }
-              }
-              Start-Sleep 1
-            }
-            if (-not $url -or (Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -ne 'ok') {
-              if (Test-Path "$homeDir\server.log") { Get-Content "$homeDir\server.log" -Tail 30 }
-              throw 'PC Doctor.cmd did not start the server'
-            }
-            "server answers at $url"
-            foreach ($link in @("$([Environment]::GetFolderPath('Desktop'))\PC Doctor.lnk", "$([Environment]::GetFolderPath('Programs'))\PC Doctor.lnk")) {
-              if (-not (Test-Path $link)) { throw "no shortcut at $link" }
-              "shortcut: $link"
-            }
-            if (@(& $servers).Count -ne 1) { throw "expected 1 server, found $(@(& $servers).Count)" }
-            # The PC Doctor window: shown on start, hidden (not closed) by its
-            # X button, brought back by starting PC Doctor again.
-            $window = { @(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'PC Doctor' }) }
-            foreach ($i in 1..20) { if ((& $window).Count) { break }; Start-Sleep 1 }
-            if (-not (& $window).Count) { throw 'the PC Doctor window did not appear' }
-            'window shown'
-            Add-Type -Namespace Win -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);'
-            # WM_SYSCOMMAND SC_CLOSE, the X button. Polled, with the time
-            # printed, and sent again every 3 s while the window is still
-            # there: a click that arrives while the window is still being
-            # laid out can be lost (failed once 2026-12-13 and once 2026-12-15
-            # on a busy runner, passing on a re-run both times).
-            $closed = [Diagnostics.Stopwatch]::StartNew()
-            $sent = 0
-            foreach ($i in 1..30) {
-              $open = @(& $window)
-              if (-not $open.Count) { break }
-              if ($i % 6 -eq 1) { [void][Win.User]::PostMessage($open[0].MainWindowHandle, 0x0112, [IntPtr]0xF060, [IntPtr]::Zero); $sent++ }
-              Start-Sleep -Milliseconds 500
-            }
-            "close sent $sent time(s)"
-            if ((& $window).Count) { throw 'the X button did not hide the window within 15 seconds' }
-            "the window hid $([int]$closed.Elapsed.TotalMilliseconds) ms after the X button"
-            if ((Invoke-RestMethod "$url/api/health" -TimeoutSec 3).status -ne 'ok') { throw 'closing the window stopped the server' }
-            'X hides the window, the server keeps running'
-            Start-Process -FilePath "$bundle\PC Doctor.cmd" -WorkingDirectory $bundle
-            foreach ($i in 1..20) { if ((& $window).Count) { break }; Start-Sleep 1 }
-            if (-not (& $window).Count) { throw 'starting PC Doctor again did not bring the window back' }
-            Start-Sleep 5
-            if (@(& $servers).Count -ne 1) { throw "a second start made $(@(& $servers).Count) servers" }
-            'a second start brought the window back and kept one server'
-            $log = Join-Path $homeDir 'launcher.log'
-            if (Test-Path $log) { Get-Content $log }
-            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'error:' -Quiet)) { throw 'the launcher logged an error' }
-          } finally {
-            Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'PCDoctor-Tray\.ps1|pcdoctor_api' } |
-              ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          $env:PCDOCTOR_HOME = "$env:RUNNER_TEMP\app-home"
+          $out = "$env:RUNNER_TEMP\app-out.txt"; $err = "$env:RUNNER_TEMP\app-err.txt"
+          $app = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err `
+            -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$bundle\app\launcher\PCDoctor-App.ps1`"", '-Start', '-AutoClose', '-CpuSeconds', '60'
+          $null = $app.Handle
+          # The window must show while it runs.
+          $shown = $false
+          foreach ($i in 1..60) {
+            if (@(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'PC Doctor' }).Count) { $shown = $true; break }
+            Start-Sleep 1
           }
+          $finished = $app.WaitForExit(2400000)
+          Get-Content $out, $err -ErrorAction SilentlyContinue
+          $session = Get-ChildItem "$env:PCDOCTOR_HOME\diagnoses" -Directory -ErrorAction SilentlyContinue | Select-Object -Last 1
+          if ($session) {
+            Get-ChildItem $session.FullName -Force | ForEach-Object { $_.Name }
+            Get-Content (Join-Path $session.FullName 'steps.txt') -ErrorAction SilentlyContinue
+            Get-Content (Join-Path $session.FullName 'report-error.txt') -ErrorAction SilentlyContinue
+          }
+          if (-not $finished) { Write-Error 'the app did not finish within 40 minutes'; exit 1 }
+          if (-not $shown) { Write-Error 'the PC Doctor window never showed'; exit 1 }
+          if ($app.ExitCode -ne 0) { Write-Error "the app ended with code $($app.ExitCode)"; exit 1 }
+          $report = Join-Path $session.FullName 'report.html'
+          $html = [IO.File]::ReadAllText($report)
+          foreach ($want in 'What to do', 'Specs', 'Test results', 'CPU stress test', 'Memory test') {
+            if ($html -notmatch [regex]::Escape($want)) { Write-Error "the results page has no '$want'"; exit 1 }
+          }
+          if (@(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -match 'Watch-PCDoctor|Test-PCDoctor' }).Count) { Write-Error 'a test was left running'; exit 1 }
+          'the whole diagnosis ran and the results page is complete'
 
       # The Setup (launcher/installer): built from the zip with the pinned
       # Inno Setup, then installed, checked, updated over while running and

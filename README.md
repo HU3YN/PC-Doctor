@@ -14,18 +14,19 @@ on that page, under Assets, click `PCDoctor-Setup-<version>.exe`.
    protected your PC": click **More info**, then **Run anyway** (the Setup
    is not code-signed; the release page has its SHA-256 to check it).
 2. **Run** it: click Install, then Finish with **Diagnose this PC now**
-   ticked. No administrator rights are needed to install. When the
-   diagnosis starts, Windows asks "Do you want to allow this app to make
-   changes to your device?" for Windows PowerShell: click **Yes** (once).
-3. **Wait for the report**, about 15 minutes. PC Doctor checks the PC, then
-   tests the drive, the network, the CPU and the memory by itself; you can
-   walk away. Your browser then shows one page: what is wrong, which parts
-   are likely failing and should be replaced, what to repair, update or
-   change, what is working, and what was not tested.
+   ticked. Windows asks "Do you want to allow this app to make changes to
+   your device?" for Windows PowerShell: click **Yes** (once).
+3. **Watch or walk away**, about 15 minutes. One PC Doctor window reads the
+   specs and Windows' crash history, tests the drive speed, stresses the
+   CPU (live temperature, watts, clock and calculation errors on screen)
+   and tests the memory. When it is done, the same window shows the
+   results: what to replace or fix, the specs, temperatures, test results
+   and every crash or error found. **Save report** keeps a copy.
 
-The first time, the browser also asks you to pick a name and a password for
-PC Doctor on this PC; the diagnosis does not wait for it. To run it again
-later: the **Diagnose this PC** button in the PC Doctor window.
+No browser, account or server is involved, and nothing is uploaded. To run
+it again: open PC Doctor from the Start menu and press **Start**. Results
+are kept in `%LOCALAPPDATA%\PC Doctor\diagnoses`. The GPU is checked
+(name, driver, crash history, temperature) but not load-tested.
 
 > Working name. "PC-Doctor" is also the name of an existing commercial
 > diagnostics product, so pick another before publishing this widely.
