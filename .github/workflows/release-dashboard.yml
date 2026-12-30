@@ -63,7 +63,8 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path dist/PCDoctor-dashboard-windows.zip), "$env:RUNNER_TEMP\unzipped")
           $env:PCDOCTOR_HOME = "$env:RUNNER_TEMP\pcdoctor-home"
-          & "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-Tray.ps1" -Check
+          # The whole diagnosis, as in CI: every test, then the results page.
+          & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP\unzipped\PCDoctor\app\launcher\PCDoctor-App.ps1" -Start -AutoClose -CpuSeconds 60
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Build the Setup from that zip (Inno Setup, pinned)
@@ -135,8 +136,7 @@ jobs:
           $versions
 
           Python is the Python Software Foundation's Windows build (nuget.org
-          package "python"), Tesseract is UB Mannheim's Windows build (unpacked,
-          not installed); both pinned by SHA-256 in launcher/portable.json and
+          package "python"), pinned by SHA-256 in launcher/portable.json and
           checked by this build. The collector inside carries PresentMon and the
           temperature tools, pinned and checked as in the collector release.
           The Setup is built with Inno Setup (pinned in

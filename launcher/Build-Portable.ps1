@@ -1,40 +1,33 @@
 <#
 .SYNOPSIS
-    Builds the portable PC Doctor dashboard for Windows: one zip with Python,
-    the built dashboard, the collector and Tesseract inside, so the master PC
-    needs nothing installed.
+    Builds PC Doctor for Windows: one zip with a trimmed Python, the
+    analysis, the collector and the one-window app, so the PC needs nothing
+    installed.
 
 .DESCRIPTION
-    Runs on Windows (GitHub Actions or your own PC) with Node.js 20+ for the
-    dashboard build and 7-Zip for unpacking Tesseract. Every third-party file
-    is downloaded from its publisher and checked against the SHA-256 pinned in
-    portable.json (Python, Tesseract), api\requirements.lock (every Python
-    package, as in the Docker image) or temperature-tools.json and
-    Get-Tools.ps1 (the collector's tools).
+    Runs on Windows (GitHub Actions or your own PC). Every third-party file
+    is downloaded from its publisher and checked against the SHA-256 pinned
+    in portable.json (Python) or temperature-tools.json and Get-Tools.ps1
+    (the collector's tools). The analysis needs only Python's standard
+    library, so no Python package is downloaded.
 
     The zip holds one folder, PCDoctor:
 
       PC Doctor.cmd        double-click to start
       README.txt
-      python\              Python with the PC Doctor server installed
-      tesseract\           Tesseract OCR (photo reading)
-      app\web\             the built dashboard
-      app\collector\       the collector offered for download
-      app\launcher\        the tray launcher and its icon
+      python\              Python with the PC Doctor analysis
+      app\collector\       the tests and checks
+      app\launcher\        the PC Doctor window and its icon
 
 .PARAMETER Output
     Folder for the zip. Default: dist (under the repository).
-
-.PARAMETER SkipTesseract
-    Leave Tesseract out (photo reading then says it is not installed).
 
 .EXAMPLE
     .\launcher\Build-Portable.ps1
 #>
 [CmdletBinding()]
 param(
-    [string]$Output,
-    [switch]$SkipTesseract
+    [string]$Output
 )
 
 $ErrorActionPreference = 'Stop'
@@ -105,80 +98,45 @@ $python = Join-Path $bundle 'python\python.exe'
 & $python -I --version
 Invoke-Checked 'Python'
 
-# 2. The PC Doctor server and the analysis into that Python (not editable: the
-#    bundle must not point back at this checkout). Every dependency at the
-#    exact version and SHA-256 in api\requirements.lock, wheels only, as the
-#    Docker image does; then this repository's two packages, built with the
-#    locked setuptools and nothing else downloaded. The lock has the photo,
-#    AI helper and queue extras, so ANTHROPIC_API_KEY in .env works here too.
-Write-Step 'PC Doctor server packages'
-& $python -I -m ensurepip --default-pip
-Invoke-Checked 'ensurepip'
-& $python -I -m pip install --disable-pip-version-check --no-warn-script-location --no-cache-dir `
-    --require-hashes --only-binary ':all:' -r (Join-Path $repo 'api\requirements.lock')
-Invoke-Checked 'pip install (locked dependencies)'
-& $python -I -m pip install --disable-pip-version-check --no-warn-script-location --no-cache-dir `
-    --no-deps --no-build-isolation (Join-Path $repo 'workers') (Join-Path $repo 'api')
-Invoke-Checked 'pip install (PC Doctor)'
-& $python -I -m pip check --disable-pip-version-check
-Invoke-Checked 'pip check'
-# No quotes inside: Windows PowerShell strips them from native arguments.
-# Importing main builds the app, so give it a throwaway data folder.
-$env:PCDOCTOR_DATA_DIR = Join-Path $work 'import-check'
-& $python -I -c 'import pcdoctor_api.main, pcdoctor_analysis, pytesseract, PIL, anthropic'
-Invoke-Checked 'Importing the server'
-Remove-Item Env:\PCDOCTOR_DATA_DIR
+# 2. The analysis (standard library only) into that Python's site-packages,
+#    a copy, so the bundle never points back at this checkout.
+Write-Step 'PC Doctor analysis'
+$sitePackages = Join-Path $bundle 'python\Lib\site-packages'
+Copy-Item -LiteralPath (Join-Path $repo 'workers\pcdoctor_analysis') -Destination $sitePackages -Recurse
+& $python -I -c 'import pcdoctor_analysis.report'
+Invoke-Checked 'Importing the analysis'
 
-# 3. The dashboard.
-Write-Step 'Dashboard'
-$web = Join-Path $repo 'web'
-if (-not (Test-Path -LiteralPath (Join-Path $web 'dist\index.html'))) {
-    & cmd.exe /d /c "npm --prefix `"$web`" ci --no-audit --no-fund && npm --prefix `"$web`" run build"
-    Invoke-Checked 'Building the dashboard'
-}
-New-Item -ItemType Directory -Path (Join-Path $bundle 'app') -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $web 'dist') -Destination (Join-Path $bundle 'app\web') -Recurse
-
-# 4. The collector, with PresentMon and the temperature tools (pinned).
+# 3. The collector, with PresentMon and the temperature tools (pinned).
 Write-Step 'Collector and its tools'
 $collector = Join-Path $repo 'collector'
 & $python -I (Join-Path $repo 'api\pcdoctor_api\services\collector_build.py') fetch-tools $collector
 Invoke-Checked 'Fetching the collector tools'
+New-Item -ItemType Directory -Path (Join-Path $bundle 'app') -Force | Out-Null
 $collectorOut = Join-Path $bundle 'app\collector'
 Copy-Item -LiteralPath $collector -Destination $collectorOut -Recurse
 Remove-Item -LiteralPath (Join-Path $collectorOut 'tests') -Recurse -Force -ErrorAction SilentlyContinue
-# The same check the release workflow makes: the download must carry the tools.
 & $python -I (Join-Path $repo 'api\pcdoctor_api\services\collector_build.py') --require-presentmon `
     --require-temperature-tools $collectorOut (Join-Path $work 'collector-check.zip')
 Invoke-Checked 'Checking the collector'
 
-# 5. Tesseract: unpacked from the installer with 7-Zip, never run.
-if (-not $SkipTesseract) {
-    Write-Step "Tesseract $($pins.tesseract.version)"
-    $sevenZip = @('C:\Program Files\7-Zip\7z.exe', 'C:\Program Files (x86)\7-Zip\7z.exe') |
-        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $sevenZip) { throw '7-Zip is needed to unpack Tesseract (or run with -SkipTesseract).' }
-    $setup = Join-Path $work 'tesseract-setup.exe'
-    Get-Pinned $pins.tesseract $setup
-    $tesseract = Join-Path $bundle 'tesseract'
-    & $sevenZip x $setup "-o$tesseract" -y | Out-Null
-    Invoke-Checked 'Unpacking Tesseract'
-    foreach ($leftover in @('$PLUGINSDIR', 'tesseract-uninstall.exe', 'winpath.exe')) {
-        $path = Join-Path $tesseract $leftover
-        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
-    }
-    & (Join-Path $tesseract 'tesseract.exe') --version
-    Invoke-Checked 'Tesseract'
-    if (-not (Test-Path -LiteralPath (Join-Path $tesseract 'tessdata\eng.traineddata'))) {
-        throw 'Tesseract was unpacked without its English language data.'
-    }
+# 4. Trim Python to what the app runs: no pip, headers, import libraries,
+#    Tk, SQLite or the venv and ensurepip packages.
+Write-Step 'Trimming Python'
+$pythonDir = Join-Path $bundle 'python'
+foreach ($leftover in @('include', 'libs', 'Scripts', 'tcl', 'Lib\ensurepip', 'Lib\venv', 'Lib\idlelib', 'Lib\tkinter', 'Lib\turtledemo', 'Lib\test', 'Lib\sqlite3', 'Lib\pydoc_data', 'DLLs\sqlite3.dll', 'DLLs\_sqlite3.pyd', 'DLLs\_tkinter.pyd', 'DLLs\tcl86t.dll', 'DLLs\tk86t.dll')) {
+    $path = Join-Path $pythonDir $leftover
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
 }
+Get-ChildItem -LiteralPath $sitePackages -Force | Where-Object { $_.Name -ne 'pcdoctor_analysis' -and $_.Name -ne 'README.txt' } |
+    Remove-Item -Recurse -Force
+& $python -I -c 'import pcdoctor_analysis.report, json, zipfile, csv, html, argparse'
+Invoke-Checked 'Importing the analysis after trimming'
 
 # 6. The launcher.
 Write-Step 'Launcher'
 $launcherOut = Join-Path $bundle 'app\launcher'
 New-Item -ItemType Directory -Path $launcherOut -Force | Out-Null
-foreach ($name in @('PCDoctor-App.ps1', 'PCDoctor-Tray.ps1', 'start.pyw', 'pcdoctor.ico')) {
+foreach ($name in @('PCDoctor-App.ps1', 'start.pyw', 'pcdoctor.ico')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $launcherOut
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'PC Doctor.cmd') -Destination $bundle
@@ -188,8 +146,7 @@ try { $commit = (& git -C $repo rev-parse --short HEAD 2>$null) } catch { }
 $version = (Select-String -LiteralPath (Join-Path $repo 'api\pyproject.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 Set-Content -LiteralPath (Join-Path $bundle 'VERSION.txt') -Encoding ASCII -Value @(
     "PC Doctor dashboard $version $commit",
-    "Python $($pins.python.version)",
-    $(if ($SkipTesseract) { 'Tesseract: not included' } else { "Tesseract $($pins.tesseract.version)" })
+    "Python $($pins.python.version)"
 )
 
 # 7. The zip and its SHA-256.

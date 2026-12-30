@@ -12,6 +12,7 @@ import importlib.machinery
 import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,15 +110,18 @@ def test_every_pin_is_complete_and_used():
     assert "Invoke-WebRequest -Uri" not in BUILD
 
 
-def test_python_packages_come_from_the_hashed_lock():
-    installs = [line for line in BUILD.splitlines() if "-m pip install" in line]
-    assert installs
-    block = BUILD[BUILD.index("-m pip install") :]
-    assert "--require-hashes" in block.split("Invoke-Checked")[0]
-    assert "requirements.lock" in block.split("Invoke-Checked")[0]
-    # The second install is this repository's own packages only, no deps.
-    second = block.split("Invoke-Checked")[1]
-    assert "--no-deps" in second and "--no-build-isolation" in second
+def test_the_bundle_downloads_no_python_packages():
+    # The analysis needs only the standard library: it is copied in, and
+    # nothing is installed from a package index.
+    assert "-m pip install" not in BUILD
+    assert "workers\\pcdoctor_analysis" in BUILD
+    assert "'PCDoctor-Tray.ps1'" not in BUILD
+    analysis = REPO / "workers" / "pcdoctor_analysis"
+    for path in analysis.rglob("*.py"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"(?:from|import) ([a-z_]+)", line)
+            if match and match.group(1) not in ("pcdoctor_analysis", "__future__"):
+                assert match.group(1) in sys.stdlib_module_names, (path, line)
 
 
 def test_bundled_python_always_runs_isolated():

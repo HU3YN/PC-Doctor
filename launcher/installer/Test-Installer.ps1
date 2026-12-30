@@ -8,9 +8,8 @@
     1. A silent install for this user: the program files, the Start menu and
        desktop shortcuts, the Settings > Apps entry, and a start-with-Windows
        shortcut that a copy unzipped elsewhere made now starts this copy.
-    2. Unless -SkipCheck: the installed copy's own PCDoctor-Tray.ps1 -Check
-       (server, window, Check this PC, CPU load test, update check), with
-       its data in a throwaway folder, and it must find its folder safe.
+    2. (The diagnosis itself is run on the unzipped copy by CI and the
+       release build; -SkipCheck is kept for the release workflow.)
     3. Start it from its Start menu shortcut, then run Setup again: Setup
        must close it first and keep the data folder.
     4. Start it again, then the silent uninstall: it must close it, remove
@@ -87,7 +86,7 @@ try {
         throw "After the install the start-with-Windows shortcut starts '$($link.TargetPath) $($link.Arguments)'."
     }
     'install: the start-with-Windows shortcut now starts the installed copy'
-    foreach ($path in @("$app\python\pythonw.exe", "$app\app\launcher\PCDoctor-Tray.ps1", "$app\VERSION.txt", "$app\INSTALLED.txt", "$app\unins000.exe", $menu, $desktop)) {
+    foreach ($path in @("$app\python\pythonw.exe", "$app\app\launcher\PCDoctor-App.ps1", "$app\VERSION.txt", "$app\INSTALLED.txt", "$app\unins000.exe", $menu, $desktop)) {
         if (-not (Test-Path -LiteralPath $path)) { throw "Missing after the install: $path" }
     }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($menu)
@@ -97,27 +96,6 @@ try {
     $entry = Get-AppsEntry
     if (-not $entry) { throw 'PC Doctor is not in Settings > Apps (HKCU).' }
     "Settings > Apps: $((Get-ItemProperty -LiteralPath $entry.PSPath).DisplayName) $((Get-ItemProperty -LiteralPath $entry.PSPath).DisplayVersion)"
-
-    # 2. The installed copy's own check, its data in a throwaway folder (the
-    #    check deletes that folder at its end).
-    if (-not $SkipCheck) {
-        $checkHome = Join-Path $logs 'check-home'
-        $out = Join-Path $logs 'check-out.txt'
-        $err = Join-Path $logs 'check-err.txt'
-        $env:PCDOCTOR_HOME = $checkHome
-        try {
-            $check = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err `
-                -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$app\app\launcher\PCDoctor-Tray.ps1`"", '-Check'
-            $null = $check.Handle   # without this, Windows PowerShell can lose the exit code
-            $finished = $check.WaitForExit(480000)
-        } finally { Remove-Item Env:\PCDOCTOR_HOME -ErrorAction SilentlyContinue }
-        $text = @(Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue)
-        $text
-        if (-not $finished) { throw 'The installed copy''s -Check did not finish in 8 minutes.' }
-        if ($check.ExitCode -ne 0) { Get-Content -LiteralPath (Join-Path $checkHome 'launcher.log') -ErrorAction SilentlyContinue; throw 'The installed copy''s -Check failed.' }
-        if (-not ($text -contains 'folder open to other accounts: no')) { throw 'The installed copy found its folder open to other accounts.' }
-        if (-not ($text -match 'installed by Setup: yes')) { throw 'The installed copy does not know it was installed.' }
-    }
 
     # 3. Update over the running copy. A file in the data folder must stay.
     New-Item -ItemType Directory -Path $homeDir -Force | Out-Null
